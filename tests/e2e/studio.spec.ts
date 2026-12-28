@@ -1,0 +1,180 @@
+import { test, expect } from "@playwright/test";
+import sharp from "sharp";
+import { Batch, type Page } from "@genny/contracts";
+test.use({ extraHTTPHeaders: { "x-genny-owner": "fixture" } });
+test("compose, recover, reroll and branch without changing ancestors", async ({
+  page,
+  request,
+}, info) => {
+  const label = info.project.name;
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).first().click();
+  await click("Library");
+  const drawer = page.getByRole("dialog");
+  const role = drawer.getByRole("combobox");
+  for (const r of ["character", "pose", "scene", "prompt", "prompt2"]) {
+    const kind = r.startsWith("prompt") ? "prompt" : r;
+    await role.selectOption(kind);
+    await drawer.getByPlaceholder("Name", { exact: true }).fill(label + r);
+    if (kind === "prompt")
+      await drawer.getByPlaceholder("Saved prompt").fill(label + r + " ink");
+    else
+      await drawer.locator("[type=file]").setInputFiles({
+        name: r + ".png",
+        mimeType: "image/png",
+        buffer: await sharp({
+          create: {
+            width: 10,
+            height: r.length,
+            channels: 3,
+            background: "red",
+          },
+        })
+          .png()
+          .toBuffer(),
+      });
+    await click("Save " + kind);
+    await expect(
+      drawer.getByText("+ " + label + r, { exact: true }),
+    ).toBeVisible();
+  }
+  await click("Done");
+  await page.reload();
+  await click("Library");
+  for (const r of ["character", "pose", "scene", "prompt", "prompt2"]) {
+    await role.selectOption(r.startsWith("prompt") ? "prompt" : r);
+    await click("+ " + label + r);
+  }
+  await click("Done");
+  const model = page.getByLabel("Model");
+  await model.selectOption({ index: 1 });
+  await expect(page.getByText(/Switch to base/)).toBeVisible();
+  await model.selectOption({ index: 0 });
+  async function history() {
+    const data: Page<Batch> = await (
+      await request.get("/api/v1/batches")
+    ).json();
+    return data.items.map((b) => Batch.parse(b));
+  }
+  async function generate(n = 4) {
+    await click("Preview prompts");
+    await expect(page.getByText(/bytes left/)).toHaveCount(n);
+    const response = page.waitForResponse(
+      (r) =>
+        r.url().endsWith("/batches") &&
+        r.request().method() === "POST" &&
+        r.status() === 202,
+    );
+    await click("Generate " + n);
+    const batch = Batch.parse(await (await response).json());
+    await expect
+      .poll(
+        async () => (await history()).find((b) => b.id === batch.id)?.status,
+        { timeout: 12000 },
+      )
+      .toBe("complete");
+    await expect(page.locator(".photo")).toHaveCount(n);
+    return (await history()).find((b) => b.id === batch.id)!;
+  }
+  let lost = false;
+  await page.route("**/api/v1/batches", async (route) => {
+    if (!lost && route.request().method() === "POST") {
+      lost = true;
+      await route.fetch();
+      return route.abort();
+    }
+    await route.continue();
+  });
+  const first = await generate();
+  expect(first.snapshot.inputs).toHaveLength(3);
+  expect(
+    new Set(first.slots.map((s) => s.attempts[0].effectivePrompt)).size,
+  ).toBe(4);
+  await click("Library");
+  await drawer
+    .getByText("+ " + label + "character", { exact: true })
+    .locator("..")
+    .getByText("Archive")
+    .click();
+  await expect(
+    drawer.getByText("+ " + label + "character", { exact: true }),
+  ).toHaveCount(0);
+  await click("Done");
+  await click("↻ Reroll 4");
+  const reroll = await generate();
+  expect(reroll.sourceBatchId).toBe(first.id);
+  expect(
+    reroll.snapshot.directives.some((d) =>
+      new Set(first.snapshot.directives).has(d),
+    ),
+  ).toBe(false);
+  await click("← Source batch");
+  await page.getByText("Vary 4", { exact: true }).nth(1).click();
+  const variation = await generate();
+  expect(variation.parentOutputId).toBe(first.slots[1].outputId);
+  await click("Refine 1");
+  await page.getByLabel("Change instruction").fill("Cooler light");
+  const refined = await generate(1);
+  expect(refined.parentOutputId).toBe(variation.slots[0].outputId);
+  await page.reload();
+  await expect(page.locator(".photo")).toHaveCount(1);
+  const batches = (await history()).filter((b) =>
+    b.snapshot.text.includes(label + "prompt ink"),
+  );
+  expect(batches.flatMap((b) => b.slots)).toHaveLength(13);
+  expect(batches.at(-1)).toEqual(first);
+  await page.locator(".history").nth(3).click();
+  await click("Vary 4");
+  expect((await generate()).sourceBatchId).toBe(first.id);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+test("preview each reference subset and text alone", async ({
+  request,
+}, info) => {
+  const headers = { origin: "http://127.0.0.1:4179" };
+  const assets = (await (await request.get("/api/v1/assets")).json()).items;
+  for (let bits = 0; bits < 8; bits++) {
+    const draft: Record<string, unknown> = {
+      model: "qwen-image-21",
+      freeText: bits ? "" : "Winter",
+      savedPromptIds: [],
+    };
+    for (const [i, role] of ["character", "pose", "scene"].entries()) {
+      const file = await sharp({
+        create: { width: 2, height: 2, channels: 3, background: "blue" },
+      })
+        .png()
+        .toBuffer();
+      if (bits === 0)
+        assets.unshift(
+          await (
+            await request.post("/api/v1/assets", {
+              headers,
+              multipart: {
+                role,
+                name: "subset-" + info.project.name,
+                file: { name: "ref.png", mimeType: "image/png", buffer: file },
+              },
+            })
+          ).json(),
+        );
+      draft[role] =
+        bits & (1 << i)
+          ? [assets.find((a: { role: string }) => a.role === role).id]
+          : [];
+    }
+    const result = await request.post("/api/v1/preview", {
+      headers,
+      data: { kind: "grid", draft },
+    });
+    expect(result.ok()).toBe(true);
+    expect((await result.json()).effectivePrompts[0]).toContain(
+      bits ? "Compose one coherent image" : "Winter",
+    );
+  }
+});

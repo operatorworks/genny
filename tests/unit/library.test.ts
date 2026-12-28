@@ -1,0 +1,237 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import sharp from "sharp";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { base, type Command, type RecipeDraft } from "@genny/contracts";
+import { publish, saveAsset } from "../../apps/server/src/assets.js";
+import { digest } from "../../apps/server/src/common.js";
+import { Store } from "../../apps/server/src/store.js";
+import { resolveRecipe } from "../../apps/server/src/recipes.js";
+import { Queue } from "../../apps/server/src/queue.js";
+import { Profiles } from "../../apps/server/src/inference/profiles.js";
+import { makeConfig } from "../fixtures/profiles.js";
+
+let root: string;
+let store: Store;
+const empty: RecipeDraft = {
+  model: base,
+  character: [],
+  pose: [],
+  scene: [],
+  savedPromptIds: [],
+  freeText: "",
+};
+const image = () =>
+  sharp({
+    create: { width: 12, height: 16, channels: 3, background: "orange" },
+  });
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "library-"));
+  store = new Store(root);
+});
+afterEach(() => {
+  store.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("two roles can share one normalized and rotated file across restarts", async () => {
+  const bytes = await image()
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+  const a = await saveAsset(store, bytes, "Face", "character");
+  const b = await saveAsset(store, bytes, "Gesture", "pose");
+  expect(a.id).not.toBe(b.id);
+  expect(a).toMatchObject({ width: 16, height: 12 });
+  expect(store.db.prepare("SELECT count(*) n FROM blobs").get()?.n).toBe(1);
+  const png = store.image(a.id);
+  const meta = await sharp(png).metadata();
+  expect(meta.format).toBe("png");
+  expect(meta.exif).toBeUndefined();
+  store.close();
+  store = new Store(root);
+  expect(statSync(root).mode & 0o777).toBe(0o700);
+  expect(store.image(b.id)).toEqual(png);
+  expect(store.db.prepare("PRAGMA foreign_keys").get()?.foreign_keys).toBe(1);
+  expect(store.db.prepare("PRAGMA journal_mode").get()?.journal_mode).toBe(
+    "wal",
+  );
+  expect(store.db.prepare("PRAGMA synchronous").get()?.synchronous).toBe(2);
+  const path = join(store.blobs, digest(png) + ".png");
+  writeFileSync(path, "broken");
+  expect(() => store.image(a.id)).toThrow(/verification/);
+  rmSync(path);
+  expect(() => store.image(a.id)).toThrow(/unavailable/);
+});
+
+test("refuses newer schema versions without rewriting them", () => {
+  store.db.exec("PRAGMA user_version=2");
+  expect(() => new Store(root)).toThrow(/Unsupported/);
+  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(2);
+});
+
+test("failed database commit leaves an orphan that a later upload safely reuses", async () => {
+  const png = await image().png().toBuffer();
+  const register = await publish(store, png);
+  expect(() =>
+    store.tx(() => {
+      register();
+      throw Error("abort");
+    }),
+  ).toThrow("abort");
+  expect(store.db.prepare("SELECT * FROM blobs").get()).toBeUndefined();
+  expect(store.page("assets").items).toHaveLength(0);
+  expect(store.read(digest(png))).toEqual(png);
+  const saved = await saveAsset(store, png, "Recovery", "scene");
+  expect(store.image(saved.id)).toEqual(png);
+});
+
+test("malformed, unsupported and oversized images are rejected", async () => {
+  const save = (bytes: Buffer) => saveAsset(store, bytes, "Bad", "scene");
+  await expect(save(Buffer.from("not an image"))).rejects.toMatchObject({
+    status: 422,
+  });
+  await expect(save(await image().gif().toBuffer())).rejects.toMatchObject({
+    status: 422,
+  });
+  await expect(save(Buffer.alloc(20 * 1024 * 1024 + 1))).rejects.toMatchObject({
+    status: 413,
+  });
+  const animation = await sharp(
+    Buffer.concat([Buffer.alloc(12), Buffer.alloc(12, 255)]),
+    {
+      raw: { width: 2, height: 4, channels: 3, pageHeight: 2 },
+    },
+  )
+    .webp({ delay: [100, 100] })
+    .toBuffer();
+  await expect(save(animation)).rejects.toMatchObject({ status: 422 });
+  const oversized = await sharp({
+    create: { width: 5000, height: 5001, channels: 3, background: "blue" },
+  })
+    .png()
+    .toBuffer();
+  await expect(save(oversized)).rejects.toMatchObject({ status: 413 });
+  expect(store.page("assets").items).toHaveLength(0);
+});
+
+test("pagination remains stable during inserts and edits", () => {
+  const first = store.prompt("First", "Early");
+  for (let i = 0; i < 25; i++) store.prompt("Item " + i, "Prompt");
+  const page = store.page("prompts");
+  store.prompt("Latest", "New");
+  store.patch("prompts", first.id, { name: "Old" });
+  const tail = store.page("prompts", page.cursor);
+  expect(tail.items.map((p) => p.name)).toEqual(["Item 0", "Old"]);
+  expect(tail.cursor).toBeUndefined();
+});
+
+test("photos alone work while empty grids, wrong roles and ten inputs fail", async () => {
+  const scene = await saveAsset(
+    store,
+    await image().webp().toBuffer(),
+    "Forest",
+    "scene",
+  );
+  const resolve = (fields: Partial<RecipeDraft>) =>
+    resolveRecipe(store, { kind: "grid", draft: { ...empty, ...fields } });
+  expect(resolve({ scene: [scene.id] }).text).toContain(
+    "Compose one coherent image using the numbered references.",
+  );
+  expect(() => resolve({})).toThrow(/Add a prompt/);
+  expect(() => resolve({ pose: [scene.id] })).toThrow(/matching/);
+  expect(() =>
+    resolve({ scene: Array(9).fill(scene.id), pose: [scene.id] }),
+  ).toThrow(/nine/);
+  expect(() =>
+    resolveRecipe(store, {
+      kind: "vary",
+      parentOutputId: scene.id,
+      draft: empty,
+    }),
+  ).toThrow(/completed/);
+});
+
+test("archived inputs outlive a grid, variation and refinement", async () => {
+  const profiles = new Profiles(makeConfig(root));
+  const queue = new Queue(
+    store,
+    profiles,
+    () => {},
+    () => {
+      throw Error("unexpected dispatch failure");
+    },
+  );
+  async function generate(command: Command) {
+    const { directives, revision, digest } = await queue.preview(command);
+    const batch = await queue.submit(randomUUID(), {
+      command,
+      directives,
+      expectedRevision: revision,
+      digest,
+    });
+    for (const _slot of batch.slots) await queue.tick();
+    const done = store.batch(batch.id);
+    expect(done.status).toBe("complete");
+    return done;
+  }
+  const bytes = await image().png().toBuffer();
+  const face = await saveAsset(store, bytes, "Face", "character");
+  const pose = await saveAsset(store, bytes, "Posture", "pose");
+  const scene = await saveAsset(store, bytes, "Setting", "scene");
+  const a = store.prompt("Style", "Ink");
+  const b = store.prompt("Time", "Autumn");
+  const draft = {
+    ...empty,
+    character: [face.id],
+    pose: [pose.id],
+    scene: [scene.id],
+    savedPromptIds: [b.id, a.id],
+    freeText: "Clouds",
+  };
+  const grid = await generate({ kind: "grid", draft });
+  expect(grid.snapshot.text.startsWith("Autumn\nInk\nClouds")).toBe(true);
+  store.patch("prompts", a.id, { name: "Edited", archived: true });
+  store.patch("assets", face.id, { archived: true });
+  await expect(queue.preview({ kind: "grid", draft })).rejects.toMatchObject({
+    status: 409,
+  });
+  const reroll = resolveRecipe(store, { kind: "reroll", batchId: grid.id });
+  expect(reroll.prompts).toEqual([b, a]);
+  expect(reroll.text).toEqual(grid.snapshot.text);
+  expect(reroll.exclude).toEqual(grid.snapshot.directives);
+  const first = grid.slots[1].outputId!;
+  const variation = await generate({
+    kind: "vary",
+    parentOutputId: first,
+    draft,
+  });
+  expect(variation.snapshot.text).toMatch(
+    /identity from image 2[\s\S]*posture from image 3[\s\S]*setting from image 4/,
+  );
+  const second = variation.slots[2].outputId!;
+  const refined = await generate({
+    kind: "refine",
+    parentOutputId: second,
+    draft,
+    instruction: "Add fog",
+  });
+  const replay = resolveRecipe(store, { kind: "reroll", batchId: refined.id });
+  expect(replay.text).toContain("Add fog");
+  expect(replay.parentOutputId).toBe(second);
+  expect(replay.inputs.map((i) => i.asset.id)).toEqual([
+    second,
+    face.id,
+    pose.id,
+    scene.id,
+  ]);
+  store.close();
+  store = new Store(root);
+  expect(store.batch(refined.id).sourceBatchId).toBe(variation.id);
+  expect(store.batch(variation.id).sourceBatchId).toBe(grid.id);
+  expect(store.batch(grid.id)).toEqual(grid);
+  expect(store.page("assets").items).toHaveLength(3);
+}, 30000);

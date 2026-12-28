@@ -1,0 +1,15 @@
+{
+  "name": "@genny/server",
+  "type": "module",
+  "private": true,
+  "version": "0.1.0",
+  "dependencies": {
+    "fastify": "5.12.10",
+    "@fastify/multipart": "10.1.10",
+    "@fastify/static": "11.0.0",
+    "@genny/contracts": "*",
+    "@operatorworks/switchboard": "file:../../vendor/switchboard/switchboard-b13f1fbcf1a2f220620c14e19c0d3f36ccb16216.tgz",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  }
+}

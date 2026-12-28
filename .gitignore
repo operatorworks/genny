@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env*
+data/
+*.sqlite*
+test-results/
+playwright-report/
+.DS_Store
+/.agents/plans/image-studio/

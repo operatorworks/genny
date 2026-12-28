@@ -1,0 +1,104 @@
+#!/usr/bin/python3 -BS
+"""Standalone Spark protocol double. Only invoked by disposable test installations."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import struct
+import subprocess
+import sys
+import time
+import zlib
+
+state = Path(os.environ["OP_SPARK_STATE"])
+root = Path(os.environ["OP_MODEL_ROOT"])
+model = "qwen-image-21"
+count = int(state.name)
+settings = dict(width=512, height=512, steps=25, seed=42)
+
+
+def action(inputs):
+    result = dict(defaults=settings, dimensions=[dict(width=512, height=512)],
+                  steps=dict(min=25, max=25), seed=dict(min=42, max=42), maxPromptBytes=2048)
+    if inputs:
+        result["inputs"] = dict(min=inputs,max=inputs,maxBytes=8<<20,types=["image/png"])
+    return result
+
+
+if sys.argv[1:] == ["describe"]:
+    if (state / "describe.json").exists():
+        print((state / "describe.json").read_text())
+    else:
+        actions = {"edit": action(count)}
+        if count == 1:
+            actions["generate"] = action(0)
+        print(json.dumps(dict(version=1, complete=True, models=[
+            dict(id=model, label="Fake Qwen", state="ready", actions=actions)])))
+    sys.exit()
+
+assert sys.argv[1:] == ["run"]
+job = json.loads(Path("request.json").read_text())
+inputs = job["inputs"]
+assert job["settings"] == settings and job["model"] == model
+assert len(inputs) == (0 if job["action"] == "generate" else count)
+assert inputs == ["input-%d.png" % i for i in range(len(inputs))]
+assert len(job["prompt"].encode()) <= 2048
+job["hashes"] = [hashlib.sha256(Path(i).read_bytes()).hexdigest() for i in inputs]
+job["cwd"] = os.getcwd()
+with (root / "jobs.jsonl").open("a") as log:
+    print(json.dumps(job), file=log)
+Path("request.json").write_text("{}")
+mode = (root/"mode").read_text().strip() if (root/"mode").exists() else ""
+if mode == "check-lock":
+    import fcntl
+    with open(os.environ["OP_SPARK_GPU_LOCK"], "a") as lease:
+        try:
+            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            (root/"released").touch()
+        except BlockingIOError:
+            (root/"overlap").touch()
+            sys.exit(1)
+if mode == "busy":
+    sys.exit(75)
+if mode == "earlyoom":
+    sys.exit(77)
+if mode != "nostart":
+    print('{"event":"started"}', flush=True)
+if mode == "signal":
+    os.kill(os.getpid(), signal.SIGKILL)
+if mode == "twice":
+    print('{"event":"started"}')
+if mode == "latebusy":
+    sys.exit(75)
+if mode == "oom":
+    sys.exit(77)
+if mode == "fail":
+    sys.exit(1)
+if mode == "slow":
+    time.sleep(.5)
+if mode == "detach":
+    subprocess.Popen([sys.executable, "-c",
+        "import fcntl,sys,time,pathlib; f=open(sys.argv[1],'a'); fcntl.flock(f,2); pathlib.Path(sys.argv[2]).touch(); time.sleep(300)",
+        os.environ["OP_SPARK_GPU_LOCK"], str(root/"held")], start_new_session=True,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+if mode in ("detach", "timeout"):
+    time.sleep(300)
+if mode == "symlink":
+    Path("result.png").symlink_to("request.json")
+    sys.exit()
+if mode == "invalid":
+    Path("result.png").write_text("bad")
+    sys.exit()
+
+
+def chunk(kind, payload):
+    return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload))
+
+
+color = hashlib.sha256(job["prompt"].encode()).digest()[:3]
+n = 128 if mode == "wrongsize" else 512
+Path("result.png").write_bytes(b"\x89PNG\r\n\x1a\n"
+    + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 2, 0, 0, 0))
+    + chunk(b"IDAT", zlib.compress((b"\0"+color*n)*n))
+    + chunk(b"IEND", b""))

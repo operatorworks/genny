@@ -1,0 +1,153 @@
+import Fastify, { type FastifyRequest } from "fastify";
+import multipart from "@fastify/multipart";
+import files from "@fastify/static";
+import { z } from "zod";
+import { Role, SavedPrompt, Command, Submit, id, name } from "@genny/contracts";
+import { Problem } from "./common.js";
+import { Queue } from "./queue.js";
+import { saveAsset } from "./assets.js";
+import { events } from "./events.js";
+import { fileURLToPath } from "node:url";
+
+export const webRoot = fileURLToPath(
+  new URL("../../web/dist/", import.meta.url),
+);
+export function requireOwner(
+  req: FastifyRequest,
+  owner: string,
+  origin: string,
+) {
+  if (!owner || req.headers["x-genny-owner"] !== owner)
+    throw new Problem(401, "unauthorized", "Sign in through the private proxy");
+  if (
+    (((req.method !== "GET" && req.method !== "HEAD") ||
+      req.headers.origin !== undefined) &&
+      req.headers.origin !== origin) ||
+    req.headers["sec-fetch-site"] === "cross-site"
+  )
+    throw new Problem(403, "origin", "Use the studio origin");
+}
+const key = (req: FastifyRequest) =>
+  z
+    .string()
+    .regex(/^[\w.-]{1,128}$/)
+    .parse(req.headers["idempotency-key"]);
+const params = z.strictObject({ id });
+const change = z
+  .strictObject({ name: name.optional(), archived: z.boolean().optional() })
+  .refine((c) => Object.keys(c).length > 0);
+export function routes(
+  queue: Queue,
+  stream: ReturnType<typeof events>,
+  owner: string,
+  origin: string,
+  serveWeb = true,
+) {
+  const app = Fastify({ bodyLimit: 128 * 1024 });
+  const { store } = queue;
+  app.addHook("onRequest", async (req, reply) => {
+    reply.header("cache-control", "private, no-store");
+    reply.header("x-content-type-options", "nosniff");
+    reply.header(
+      "content-security-policy",
+      "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
+    );
+    requireOwner(req, owner, origin);
+  });
+  app.setErrorHandler((error, _, reply) => {
+    const status =
+      error instanceof Problem
+        ? error.status
+        : error instanceof z.ZodError
+          ? 422
+          : error instanceof Error &&
+              "statusCode" in error &&
+              error.statusCode === 413
+            ? 413
+            : error instanceof Error &&
+                "statusCode" in error &&
+                Number(error.statusCode) < 500
+              ? 422
+              : 503;
+    reply
+      .code(status)
+      .send(
+        error instanceof Problem
+          ? { code: error.code, message: error.message }
+          : {
+              code:
+                status === 413
+                  ? "oversize"
+                  : status === 422
+                    ? "invalid"
+                    : "unavailable",
+              message:
+                status === 413
+                  ? "Upload exceeds 20 MiB"
+                  : status === 422
+                    ? "Check fields, names and input limits"
+                    : "Studio unavailable",
+            },
+      );
+  });
+  app.setNotFoundHandler((_, reply) =>
+    reply.code(404).send({ code: "missing", message: "Not found" }),
+  );
+  if (serveWeb) app.register(files, { root: webRoot });
+  app.register(multipart, {
+    limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 2, parts: 4 },
+  });
+  const api = "/api/v1/";
+  app.get(api + "profiles", () => queue.profiles.list());
+  for (const table of ["assets", "prompts", "batches"] as const) {
+    app.get(api + table, async (req) =>
+      store.page(
+        table,
+        z
+          .strictObject({
+            cursor: z.coerce.number().int().positive().optional(),
+          })
+          .parse(req.query).cursor,
+      ),
+    );
+    if (table !== "batches")
+      app.patch(api + table + "/:id", async (req) =>
+        store.patch(table, params.parse(req.params).id, change.parse(req.body)),
+      );
+  }
+  app.post(api + "assets", async (req) => {
+    const fields: Record<string, unknown> = Object.create(null);
+    let bytes: Buffer | undefined;
+    for await (const part of req.parts()) {
+      if (part.type === "file") bytes = await part.toBuffer();
+      else fields[part.fieldname] = part.value;
+    }
+    const input = z.strictObject({ role: Role, name }).parse(fields);
+    if (!bytes) throw new Problem(422, "file", "Choose a photo");
+    return saveAsset(store, bytes, input.name, input.role);
+  });
+  app.get(api + "assets/:id/image", async (req, reply) =>
+    reply.type("image/png").send(store.image(params.parse(req.params).id)),
+  );
+  app.post(api + "prompts", async (req) => {
+    const p = SavedPrompt.pick({ name: true, text: true }).parse(req.body);
+    return store.prompt(p.name, p.text);
+  });
+  app.post(api + "preview", (req) => queue.preview(Command.parse(req.body)));
+  app.get(api + "batches/:id", async (req) =>
+    store.batch(params.parse(req.params).id),
+  );
+  app.post(api + "batches", async (req, reply) => {
+    const batch = await queue.submit(key(req), Submit.parse(req.body));
+    return reply.code(202).send(batch);
+  });
+  app.post(api + "batches/:id/slots/:index/retry", async (req, reply) => {
+    const { id, index } = params
+      .extend({ index: z.string().regex(/^[0-3]$/) })
+      .parse(req.params);
+    z.strictObject({}).optional().parse(req.body);
+    return reply.code(202).send(await queue.retry(key(req), id, Number(index)));
+  });
+  app.get(api + "events", (_, reply) => stream.connect(reply));
+  return app;
+}
