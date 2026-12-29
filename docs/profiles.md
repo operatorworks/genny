@@ -120,3 +120,20 @@ Both large-image failures remain unexplained. One diagnostic run recorded a work
 Across those six attempts we sampled Linux MemAvailable every 100 ms during queue execution. The largest observed drop was 14.16 GiB rounded up to hundredths. The lowest reading was 89.1 GiB. The formula gives 19 GiB before the 36 GiB minimum. Retain the 36 GiB allowance above the 35 GiB reserve pending further trials. Sampling can miss shorter peaks.
 
 A general extraction returned text, but live work arrived during the run. The isolation check halted the trial and we excluded that sample. Resume in an exclusive window with a disposable library and private fixtures. Controlled cold and warm measurements, the remaining extraction roles, paired generations and blind owner scoring are still pending. No visual threshold or comparison between image and text representations has been established.
+
+### M4 Max compatibility trial on 2026-12-29 UTC
+
+This trial used an isolated copy of Genny at `8af7d6b`, a 64 GiB M4 Max, PyTorch 2.14.1 and Transformers 5.27.1. We verified the copied vision checkpoint and three base model components against the Spark manifests. The macOS worker used CPU BF16 with eight threads. The production service, CUDA checks and Linux admission policy were unchanged.
+
+Two initial Metal loads stopped under memory pressure. System swap usage rose from approximately 4.5 GiB to 6.6 GiB. The following CPU runs used Genny's queue and a separate database. A fresh process read the same synthetic geometric scene for each extraction. Sampling at roughly one second showed no further swap growth during those CPU extractions.
+
+| Input | Completed | Time from queue tick to completion |
+| --- | --- | --- |
+| 512 × 512, one per prompt role | 10 of 10 | 19.0–29.8 s |
+| 5000 × 5000, artistic style | 2 of 2 | 74.2 s and 79.6 s |
+
+All twelve returned nonempty text. The three style responses matched exactly. This fixture contains no people. It checks transport and repeatability, and cannot establish the accuracy of appearance descriptions or explain the two earlier Spark failures.
+
+We also ran one text-only pair with the original base weights, 512 × 512 output, 25 Euler steps, simple scheduler, CFG 4, a shared seed and the first of four fixed directions. Both requests used Genny's recipe resolver and prompt compiler. Only the treatment included the extracted style text. Neither sent source pixels. We used the pinned worker's graph settings and ComfyUI `25c0ed2` nodes directly. This bypassed Spark's CUDA launcher and the live benchmark API.
+
+An initial encoder load triggered the local swap guard. We then bound the encoder and diffusion parameters directly to file-backed tensors and ran encoding, sampling and decoding in separate CPU processes. Swap use stayed near 7.4 GiB during this pass. Sampling took 334 seconds for the control and 343 seconds for the treatment. Both outputs decoded as distinct, nonblank PNGs. Visual inspection showed a more graphic rendering and changed framing in the treatment. This single unblinded pair provides no owner score, identity check or evidence of isolated style control.
