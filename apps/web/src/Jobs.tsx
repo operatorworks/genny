@@ -43,8 +43,13 @@ export function Action({
   label: string;
   reload: () => void;
 }) {
-  const mounted=useRef(false);
-  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[path]);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, [path]);
   const [busy, setBusy] = useState(false),
     [error, report] = useState("");
   return (
@@ -60,7 +65,7 @@ export function Action({
           report("");
           try {
             const result = await api<JobSummary>(path, {}, key);
-            if(mounted.current)success?.(result);
+            if (mounted.current) success?.(result);
             if (pendingKeys.get(path)?.key === key) pendingKeys.delete(path);
           } catch (e) {
             report((e as Error).message);

@@ -1,3 +1,4 @@
+import { Timeline } from "./RecentRail.js";
 import { useEffect, useRef, useState } from "react";
 import {
   type Asset,
@@ -6,7 +7,7 @@ import {
   type SavedPrompt,
   roleName,
 } from "@genny/contracts";
-import { api,ApiError } from "./api.js";
+import { api, ApiError } from "./api.js";
 import { Action, Review, type Reviews, type JobLists } from "./Jobs.js";
 import { PromptRoleOptions } from "./PromptReference.js";
 type Description = Extract<JobSummary, { kind: "describe" }>;
@@ -78,8 +79,9 @@ export function useDescription(
         "assets/" + choice.assetId + "/describe",
         { role: choice.role },
         key,
-      ).catch(error=>{
-        if(error instanceof ApiError&&error.status<500) keys.current.delete(intent);
+      ).catch((error) => {
+        if (error instanceof ApiError && error.status < 500)
+          keys.current.delete(intent);
         throw error;
       });
       keys.current.delete(intent);
@@ -150,7 +152,10 @@ export function DescribePanel({
         <fieldset disabled={busy}>
           <label className="drop">
             {photo ? (
-              <img src={photo.imageUrl} alt={photo.name} />
+              <>
+                <img src={photo.imageUrl} alt={photo.name} />
+                Replace photo
+              </>
             ) : (
               "Upload a photo"
             )}
@@ -196,7 +201,7 @@ export function DescribePanel({
             </select>
           </label>
           <button
-            className="primary"
+            className={job?.state === "succeeded" ? undefined : "primary"}
             disabled={!photo || (!state.retrying && vision !== true)}
             onClick={state.describe}
           >
@@ -229,8 +234,15 @@ export function DescribePanel({
           </p>
         ) : (
           <>
-            <p role="status">
-              {job.cancelRequested ? "Stopping…" : job.state}{" "}
+            <p
+              role="status"
+              className={job.state === "succeeded" ? "ready" : undefined}
+            >
+              {job.cancelRequested
+                ? "Stopping…"
+                : job.state === "succeeded"
+                  ? "Ready for review"
+                  : job.state}{" "}
               {job.waitReason ?? job.reason}
             </p>
             {jobs.active.some((j) => j.id === job.id) &&
@@ -246,7 +258,8 @@ export function DescribePanel({
             ) : (
               job.retryable && (
                 <Action
-                  key={job.id} path={"jobs/describe/" + job.id + "/retry"}
+                  key={job.id}
+                  path={"jobs/describe/" + job.id + "/retry"}
                   label="Retry"
                   reload={reload}
                   success={(next) => {
@@ -278,7 +291,7 @@ export function DescribePanel({
       </section>
       <section className="recent">
         <h2>Pending review</h2>
-        <div className="timeline">
+        <Timeline controls={jobs.review.length > 1}>
           {jobs.review.map(
             (j) =>
               j.kind === "describe" && (
@@ -288,7 +301,7 @@ export function DescribePanel({
                 </button>
               ),
           )}
-        </div>
+        </Timeline>
       </section>
     </>
   );

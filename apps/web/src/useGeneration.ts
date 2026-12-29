@@ -40,22 +40,43 @@ export function generation(
     kind !== "reroll" &&
     !profile?.available &&
     profiles.some((p) => p.model === base && p.count === total && p.available);
-  function validate(){
-    if(kind==="reroll"&&!items.some(b=>b.id===edit.source))return "Choose a source batch.";
-    if((kind==="vary"||kind==="refine")&&(!parent||!items.some(b=>b.slots.some(s=>s.outputId===parent))))return "Choose a finished image.";
-    if(instruction.trim().length>2048)return "Shorten the instruction to 2048 characters.";
-    if(edit.overflow!==undefined)return "Shorten the main prompt to 2048 characters or replace it.";
-    if(draft.directives&&!Directives.safeParse(draft.directives).success)return "Give all four directions distinct text, up to 2048 characters each.";
-    const [problem]=castIssues(draft);
-    if(problem)return problem;
-    if(count>9)return "Remove references to keep nine or fewer.";
-    if(switchToBase)return "Turbo unavailable for these inputs. Switch to base Qwen to keep your references.";
-    if(!total&&!draft.freeText.trim()&&!draft.savedPromptIds.length&&!draft.cast)return "Write a prompt or add a reference.";
-    if(kind==="refine"&&!instruction.trim())return "Describe the change to make.";
-    if(!profile?.available)return profile?.reason??"No qualified profile for these inputs. Change model or reference count.";
+  function validate() {
+    if (kind === "reroll" && !items.some((b) => b.id === edit.source))
+      return "Choose a source batch.";
+    if (
+      (kind === "vary" || kind === "refine") &&
+      (!parent ||
+        !items.some((b) => b.slots.some((s) => s.outputId === parent)))
+    )
+      return "Choose a finished image.";
+    if (instruction.trim().length > 2048)
+      return "Shorten the instruction to 2048 characters.";
+    if (edit.overflow !== undefined)
+      return "Shorten the main prompt to 2048 characters or replace it.";
+    if (draft.directives && !Directives.safeParse(draft.directives).success)
+      return "Give all four directions distinct text, up to 2048 characters each.";
+    const [problem] = castIssues(draft);
+    if (problem) return problem;
+    if (count > 9) return "Remove references to keep nine or fewer.";
+    if (switchToBase)
+      return "Turbo unavailable for these inputs. Switch to base Qwen to keep your references.";
+    if (
+      !total &&
+      !draft.freeText.trim() &&
+      !draft.savedPromptIds.length &&
+      !draft.cast
+    )
+      return "Write a prompt or add a reference.";
+    if (kind === "refine" && !instruction.trim())
+      return "Describe the change to make.";
+    if (!profile?.available)
+      return (
+        profile?.reason ??
+        "No qualified profile for these inputs. Change model or reference count."
+      );
     return "";
   }
-  const issue=validate();
+  const issue = validate();
   const locked = kind === "reroll";
   const command: Command =
     kind === "grid"

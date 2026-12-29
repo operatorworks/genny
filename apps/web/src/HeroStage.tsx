@@ -170,7 +170,11 @@ export function HeroStage({
         {result && (
           <>
             <button
-              disabled={g.blocked || !slot?.outputId}
+              disabled={
+                g.blocked ||
+                !slot?.outputId ||
+                (edit.kind === "refine" && edit.parent === slot.outputId)
+              }
               onClick={() => result.branch("refine")}
             >
               Edit

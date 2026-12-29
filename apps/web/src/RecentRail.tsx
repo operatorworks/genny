@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, type ReactNode } from "react";
 import {
   imageUrl,
   roleName,
@@ -6,6 +6,44 @@ import {
   type SavedPrompt,
 } from "@genny/contracts";
 import type { Selection } from "./HeroStage.js";
+export function Timeline({
+  children,
+  controls = true,
+}: {
+  children: ReactNode;
+  controls?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const move = (direction: number) => {
+    const el = ref.current;
+    if (el) el.scrollBy({ left: direction * el.clientWidth * 0.85 });
+  };
+  return (
+    <div className="scroller">
+      {controls && (
+        <button
+          className="pager"
+          aria-label="Scroll left"
+          onClick={() => move(-1)}
+        >
+          ‹
+        </button>
+      )}
+      <div className="timeline" ref={ref}>
+        {children}
+      </div>
+      {controls && (
+        <button
+          className="pager"
+          aria-label="Scroll right"
+          onClick={() => move(1)}
+        >
+          ›
+        </button>
+      )}
+    </div>
+  );
+}
 export function RecentRail({
   items,
   selection,
@@ -62,7 +100,7 @@ export function RecentRail({
       {!groups.size && !saved?.length && (
         <p>{query ? "No matches" : "No results yet"}</p>
       )}
-      <div className="timeline">
+      <Timeline controls={!prompts && items.length > 1}>
         {!!saved?.length && (
           <section>
             <h3>Saved descriptions</h3>
@@ -115,7 +153,7 @@ export function RecentRail({
             </div>
           </section>
         ))}
-      </div>
+      </Timeline>
     </section>
   );
 }

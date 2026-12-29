@@ -253,7 +253,7 @@ function Studio() {
     <>
       <nav>
         <div>
-          <b>✳</b> Genny <span>Image studio</span>
+          <b>✳︎</b> Genny <span>Image studio</span>
         </div>
         <div className="tabs">
           {pages.map((name) => (

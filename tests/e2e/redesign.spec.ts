@@ -119,9 +119,12 @@ test("stage, keyboard, third result and explicit Turbo edit switch", async ({
   await mode(page, "Library");
   await expect(page.locator(".library .history").first()).toBeVisible();
   await shot(page, info, "library");
-  await page.locator(".library .history").first().click();
+  await button(page, "Batch " + batch.id.slice(0, 8) + " · result 3").click();
+  await expect(
+    page.getByRole("link", { name: "Download PNG" }),
+  ).toHaveAttribute("href", "/api/v1/assets/" + edit.parentOutputId + "/image");
   await expect(page.getByRole("dialog")).toBeVisible();
-  await shot(page,info,"inspector");
+  await shot(page, info, "inspector");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /Activity/ }).focus();
   await page.keyboard.press("Enter");
@@ -332,4 +335,56 @@ test("description receipt survives navigation, cancellation and successor retry"
   await expect(page.getByLabel("Generated prompt")).toHaveValue("A gold boat", {
     timeout: 15000,
   });
+});
+test("cancel unrelated work while editing a finished third slot without changing its parent", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  await prompt(page).fill("A still life");
+  const original = await generate(page);
+  await expect(page.locator(".photo")).toHaveCount(4, { timeout: 15000 });
+  const before = await (
+    await request.get("/api/v1/batches/" + original.id)
+  ).json();
+  const headers = { origin };
+  expect((await request.post("/fixture/pause", { headers })).ok()).toBeTruthy();
+  try {
+    await prompt(page).fill("Another scene");
+    const unrelated = await generate(page);
+    await page
+      .locator(".recent")
+      .getByRole("button", { name: new RegExp(original.id.slice(0, 8)) })
+      .click();
+    await expect(prompt(page)).toHaveValue("Another scene");
+    await page.locator(".strip button").nth(2).click();
+    await button(page, "Edit").click();
+    const instruction = page.getByLabel("Change instruction");
+    await instruction.fill("Add a window");
+    await page.getByRole("button", { name: /Activity/ }).click();
+    const group = page
+      .getByRole("dialog")
+      .locator("details")
+      .filter({ hasText: unrelated.id.slice(0, 8) })
+      .first();
+    await group.getByRole("button", { name: "Cancel remaining" }).click();
+    await expect
+      .poll(
+        async () =>
+          (await (await request.get("/api/v1/batches/" + unrelated.id)).json())
+            .status,
+      )
+      .toBe("cancelled");
+    await page.keyboard.press("Escape");
+    await expect(instruction).toHaveValue("Add a window");
+    await expect(page.locator(".hero img")).toHaveAttribute(
+      "src",
+      "/api/v1/assets/" + before.slots[2].outputId + "/image",
+    );
+    expect(
+      await (await request.get("/api/v1/batches/" + original.id)).json(),
+    ).toEqual(before);
+  } finally {
+    await request.post("/fixture/resume", { headers });
+  }
 });

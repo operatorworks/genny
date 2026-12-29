@@ -68,7 +68,7 @@ export function Composer({
   const directions = draft.directives ?? ["", "", "", ""];
   let ordinal = parent ? 1 : 0;
   return (
-    <aside>
+    <aside className={kind === "refine" ? "edit" : undefined}>
       <header>
         <h2>
           {
@@ -164,18 +164,17 @@ export function Composer({
               );
               return (
                 <option key={model} value={model} disabled={!row?.available}>
-                  {model === base
-                    ? "Qwen Image 2.1"
-                    : "Turbo Heretic · Evaluation only"}
-                  {!row?.available
-                    ? " · " + (row?.reason ?? "Unavailable")
-                    : ""}
+                  {model === base ? "Qwen Image 2.1" : "Turbo Heretic"}
+                  {!row?.available ? " · Unavailable" : ""}
                 </option>
               );
             })}
           </select>
         </label>
-        <small>
+        <small className={profile?.available ? "ready" : "unavailable"}>
+          {draft.model === turbo && "Evaluation only · "}
+          {generation.total} image {generation.total === 1 ? "input" : "inputs"}{" "}
+          ·{" "}
           {profile?.available
             ? "● Ready · " + profile.settings?.width + " px"
             : (profile?.reason ?? "Profile unavailable")}
@@ -192,9 +191,7 @@ export function Composer({
         <details>
           <summary>
             References{" "}
-            <small>
-              {count} photos · {draft.savedPromptIds.length} prompts
-            </small>
+            <small>{count + draft.savedPromptIds.length} selected</small>
           </summary>
           <header>
             <strong>References · {9 - count} left</strong>
@@ -473,14 +470,16 @@ export function Composer({
         )}
       </details>{" "}
       {issue && <small role="status">{issue}</small>}
-      {generation.error && <p role="alert">{generation.error}</p>}
+      {generation.error && !generation.uncertain && (
+        <p role="alert">{generation.error}</p>
+      )}
       {message && <p role="alert">{message}</p>}
       {generation.conflict && (
         <button onClick={generation.reload}>Reload profiles and library</button>
       )}
       {generation.uncertain && (
-        <p role="alert">
-          This batch may already exist.{" "}
+        <p role="alert" className="recovery">
+          The server did not confirm this batch. It may already exist.{" "}
           <a href="#/library">Check recent results</a>{" "}
           <button onClick={generation.discard}>Discard pending request</button>
         </p>
