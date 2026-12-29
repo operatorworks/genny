@@ -229,3 +229,67 @@ test("reconnect after gateway error, edit long prompt and retry a failed tile", 
   expect(latest.slots.map((s) => s.attempts.length)).toEqual([2, 1, 1, 1]);
   expect(drops).toBe(2);
 });
+test("generate with Turbo, vary and refine the same result with base Qwen", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  const model = page.getByLabel("Model");
+  const base = "qwen-image-21",
+    turbo = "qwen-image-21-turbo-heretic";
+  async function generate(count: number) {
+    await page.getByRole("button", { name: "Preview prompts" }).click();
+    const posted = page.waitForResponse(
+      (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
+    );
+    await page.getByText("Generate " + count, { exact: true }).click();
+    const { id } = Batch.parse(await (await posted).json());
+    const read = async () =>
+      Batch.parse(await (await request.get("/api/v1/batches/" + id)).json());
+    await expect
+      .poll(async () => (await read()).status, { timeout: 10000 })
+      .toBe("complete");
+    await expect(page.locator(".photo")).toHaveCount(count);
+    return read();
+  }
+  await model.selectOption(turbo);
+  await page
+    .getByLabel("Prompt", { exact: true })
+    .fill("Tiny robot among wildflowers");
+  const original = await generate(4);
+  expect(original.snapshot.settings.steps).toBe(8);
+  expect(original.snapshot.draft.model).toBe(turbo);
+  const parent = original.slots[1].outputId;
+  const bytes = await (
+    await request.get("/api/v1/assets/" + parent + "/image")
+  ).body();
+  for (const count of [4, 1]) {
+    await page
+      .getByRole("button", {
+        name: count === 4 ? "Vary 4" : "Refine 1",
+        exact: true,
+      })
+      .nth(1)
+      .click();
+    await model.selectOption(base);
+    if (count === 1)
+      await page
+        .getByLabel("Change instruction")
+        .fill("Change the sky to pink");
+    const branch = await generate(count);
+    expect(branch.snapshot.draft.model).toBe(base);
+    expect(branch.snapshot.settings.steps).toBe(25);
+    expect(branch.sourceBatchId).toBe(original.id);
+    expect(branch.parentOutputId).toBe(parent);
+    expect(branch.snapshot.inputs[0].preparedHash).toBe(
+      createHash("sha256").update(bytes).digest("hex"),
+    );
+    await page.getByText("← Source batch").click();
+    await expect(page.locator(".photo")).toHaveCount(4);
+  }
+  expect(
+    Batch.parse(
+      await (await request.get("/api/v1/batches/" + original.id)).json(),
+    ),
+  ).toEqual(original);
+});

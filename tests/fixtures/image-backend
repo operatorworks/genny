@@ -40,6 +40,10 @@ if sys.argv[1:] == ["describe"]:
 assert sys.argv[1:] == ["run"]
 job = json.loads(Path("request.json").read_text())
 inputs = job["inputs"]
+if "OP_TURBO_MODEL_ROOT" in os.environ:
+    assert job["action"] == "generate" and not inputs
+    model = "qwen-image-21-turbo-heretic"
+    settings["steps"] = 8
 assert job["settings"] == settings and job["model"] == model
 assert len(inputs) == (0 if job["action"] == "generate" else count)
 assert inputs == ["input-%d.png" % i for i in range(len(inputs))]
