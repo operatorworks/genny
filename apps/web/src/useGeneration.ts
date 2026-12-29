@@ -55,7 +55,7 @@ export function generation(
       return "Shorten the main prompt to 2048 characters or replace it.";
     if (draft.directives && !Directives.safeParse(draft.directives).success)
       return "Give all four directions distinct text, up to 2048 characters each.";
-    const [problem] = castIssues(draft);
+    const [problem] = kind === "reroll" ? [] : castIssues(draft);
     if (problem) return problem;
     if (count > 9) return "Remove references to keep nine or fewer.";
     if (switchToBase)

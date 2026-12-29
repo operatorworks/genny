@@ -1,5 +1,6 @@
 import {
   roles,
+  type Cast,
   imageIds,
   type RecipeSnapshot,
   type Asset,
@@ -30,6 +31,10 @@ export function editSnapshot({ draft, prompts }: RecipeSnapshot) {
     },
     overflow: freeText.length > 2048 ? freeText : undefined,
   };
+}
+
+export function unbindPhoto(cast: Cast): Cast {
+  return { ...cast, photoIndex: undefined, signature: undefined };
 }
 
 type Selection = { draft: RecipeDraft; conflicts: string[]; error?: string };

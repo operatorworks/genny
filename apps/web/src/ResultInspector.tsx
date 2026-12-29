@@ -1,4 +1,4 @@
-import { roleName, imageUrl } from "@genny/contracts";
+import { castSubject, roleName, imageUrl } from "@genny/contracts";
 import { interactionLabels } from "./CastEditor.js";
 import { editSnapshot } from "./draft.js";
 import { Strip, metadata, type ResultProps } from "./HeroStage.js";
@@ -73,7 +73,7 @@ export function ResultInspector(
                       .map((person, i) => {
                         const photo =
                           batchDraft.draft.character.length &&
-                          (batchCast.photoIndex ?? 0) === i;
+                          castSubject(batchCast) === i;
                         const label = photo ? " · Photo" : "";
                         const features =
                           photo && batchCast.signature

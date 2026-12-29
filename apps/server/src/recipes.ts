@@ -1,5 +1,6 @@
 import {
   roles,
+  castTraitRoles,
   roleName,
   promptRoles,
   imageIds,
@@ -146,9 +147,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
   for (const role of promptRoles) {
     const prompt = prompts.find((p) => p.role === role);
     if (!prompt) continue;
-    const personal =
-      draft.cast &&
-      ["body", "expression", "outfit", "object", "hair"].includes(role);
+    const personal = draft.cast && castTraitRoles.includes(role);
     if (personal) traits.push(prompt);
     else lines.push(roleName(role) + ": " + prompt.text);
   }

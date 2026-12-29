@@ -1,5 +1,5 @@
 import { roleName, type Asset, type SavedPrompt } from "@genny/contracts";
-import { applyCharacterProfile } from "./draft.js";
+import { applyCharacterProfile, unbindPhoto } from "./draft.js";
 import { CastEditor } from "./CastEditor.js";
 import {
   roles,
@@ -285,10 +285,7 @@ export function Composer({
                           return;
                         change({
                           character: ids,
-                          cast: {
-                            people: draft.cast.people,
-                            interaction: draft.cast.interaction,
-                          },
+                          cast: unbindPhoto(draft.cast),
                         });
                       } else {
                         change({ [r]: ids });

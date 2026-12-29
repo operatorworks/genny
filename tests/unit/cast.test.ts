@@ -1,6 +1,6 @@
 import { renderCast } from "../../apps/server/src/cast.js";
 import { randomUUID } from "node:crypto";
-import { RecipeDraft, base } from "@genny/contracts";
+import { Command, RecipeDraft, base } from "@genny/contracts";
 import { expect, it } from "vitest";
 
 const people = ["a man holding a lantern", "a woman with a notebook"];
@@ -49,6 +49,13 @@ it("keeps contact instructions and identity local to the selected pair", () => {
   };
   const text = renderCast("A reunion.", pair);
   expect(text).toContain("embrace");
+  expect(text).toContain("both faces");
+  const hands = renderCast("", { ...pair, interaction: "hands" }, undefined, [
+    { role: "body", text: "tall" },
+  ]);
+  expect(hands).toContain("clasped hands");
+  expect(hands).toContain("a pianist in blue (Body: tall)");
+  expect(hands).not.toContain("image 1");
   expect(text).not.toMatch(/image [12]|visually separated/);
   const withParent = renderCast(
     "A reunion.",
@@ -65,4 +72,32 @@ it("keeps contact instructions and identity local to the selected pair", () => {
   expect(withParent).toContain(
     "person on the left has a completely distinct face",
   );
+});
+
+it("rejects punctuation-only new person descriptions without invalidating old drafts", () => {
+  const draft = {
+    ...empty,
+    cast: { people: ["...", "a singer"], interaction: "hug" },
+  };
+  expect(RecipeDraft.safeParse(draft).success).toBe(true);
+  for (const kind of ["grid", "vary", "refine"]) {
+    const meta =
+      kind === "grid"
+        ? {}
+        : {
+            parentOutputId: randomUUID(),
+            ...(kind === "refine" ? { instruction: "daylight" } : {}),
+          };
+    expect(Command.safeParse({ kind, ...meta, draft }).success).toBe(false);
+    expect(
+      Command.safeParse({
+        kind,
+        ...meta,
+        draft: {
+          ...draft,
+          cast: { ...draft.cast, people: ["歌手", "a pianist"] },
+        },
+      }).success,
+    ).toBe(true);
+  }
 });

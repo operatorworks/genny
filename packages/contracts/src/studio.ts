@@ -74,14 +74,25 @@ export const Directives = z
   .array(z.string().trim().min(1).max(2048))
   .length(4)
   .refine((a) => new Set(a).size === 4);
+export const maxPersonChars = 512;
+export const maxSignatureChars = 200;
+export const castTraitRoles: readonly PromptRole[] = [
+  "body",
+  "hair",
+  "expression",
+  "outfit",
+  "object",
+];
+export const blockedCastRoles = roles.filter((role) => role !== "character");
+
 export const Interaction = z.enum(["hug", "kiss", "hands"]);
 export type Interaction = z.infer<typeof Interaction>;
 export const Cast = z
   .strictObject({
-    people: z.array(z.string().trim().min(1).max(512)).min(2).max(3),
+    people: z.array(z.string().trim().min(1).max(maxPersonChars)).min(2).max(3),
     interaction: Interaction.optional(),
     photoIndex: z.int().nonnegative().optional(),
-    signature: z.string().trim().min(1).max(200).optional(),
+    signature: z.string().trim().min(1).max(maxSignatureChars).optional(),
   })
   .refine(
     ({ people, photoIndex, interaction }) =>
@@ -89,6 +100,10 @@ export const Cast = z
       (photoIndex === undefined || photoIndex < people.length),
   );
 export type Cast = z.infer<typeof Cast>;
+export function castSubject(cast: Cast) {
+  return cast.photoIndex ?? 0;
+}
+
 export const RecipeDraft = z
   .strictObject({
     cast: Cast.optional(),
@@ -104,13 +119,10 @@ export const RecipeDraft = z
     directives: Directives.optional(),
   })
   .refine(
-    ({ cast, character, pose, scene, outfit, object }) =>
+    ({ cast, character, ...rest }) =>
       !cast ||
       (character.length <= 1 &&
-        !pose.length &&
-        !scene.length &&
-        !outfit?.length &&
-        !object?.length &&
+        blockedCastRoles.every((role) => !rest[role]?.length) &&
         (character.length === 1 ||
           (cast.photoIndex === undefined && !cast.signature))),
   );
@@ -118,9 +130,16 @@ export type RecipeDraft = z.infer<typeof RecipeDraft>;
 export function imageIds(draft: RecipeDraft, role: (typeof roles)[number]) {
   return draft[role] ?? [];
 }
-const branch = { parentOutputId: id, draft: RecipeDraft };
+export function describesPerson(value: string) {
+  return /[\p{L}\p{N}]/u.test(value);
+}
+const newDraft = RecipeDraft.refine(
+  (draft) => !draft.cast || draft.cast.people.every(describesPerson),
+  "Describe each person in words.",
+);
+const branch = { parentOutputId: id, draft: newDraft };
 export const Command = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("grid"), draft: RecipeDraft }),
+  z.strictObject({ kind: z.literal("grid"), draft: newDraft }),
   z.strictObject({
     kind: z.literal("reroll"),
     batchId: id,

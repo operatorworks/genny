@@ -1,4 +1,9 @@
-import { roleName, type Cast, type SavedPrompt } from "@genny/contracts";
+import {
+  castSubject,
+  roleName,
+  type Cast,
+  type SavedPrompt,
+} from "@genny/contracts";
 
 type Trait = Pick<SavedPrompt, "role" | "text">;
 function describe({ role, text }: Trait) {
@@ -18,13 +23,23 @@ export function renderCast(
 ) {
   if (cast.interaction)
     return renderPair(scene, cast, cast.interaction, image, traits);
-  const { people, photoIndex = 0, signature } = cast;
+  const { people, signature } = cast;
+  const photoIndex = castSubject(cast);
   const positions =
     people.length === 2 ? ["left", "right"] : ["left", "center", "right"];
   const lines = [
-    `Count: exactly ${people.length} adults, left to right, visually separated, no extra people.`,
+    image === undefined
+      ? `Count: exactly ${people.length} distinct adults, the only subjects in the entire frame, close together in the foreground of one continuous scene, left to right.`
+      : `Count: exactly ${people.length} adults, left to right, visually separated, no extra people.`,
   ];
-  if (scene.trim()) lines.push("Scene: " + sentence(scene));
+  const setting = scene.trim() ? sentence(scene) : "";
+  if (image === undefined)
+    lines.push(
+      "Scene: " +
+        (setting ? setting + " " : "") +
+        "One shared, quiet, completely unoccupied setting with clear empty background space from edge to edge, softly out of focus behind them.",
+    );
+  else if (setting) lines.push("Scene: " + setting);
   const others: string[] = [];
   people.forEach((description, i) => {
     const person = "Person " + (i + 1);
@@ -75,7 +90,8 @@ function renderPair(
   image: number | undefined,
   traits: Trait[],
 ) {
-  const { people, photoIndex = 0, signature } = cast;
+  const { people, signature } = cast;
+  const photoIndex = castSubject(cast);
   const { lead, bridge } = contact[action];
   const descriptions = people.map((text, i) => {
     const person = text
@@ -97,6 +113,14 @@ function renderPair(
       ? person + " (" + details.join("; ").replace(/\s+/g, " ") + ")"
       : person;
   });
+  if (image === undefined) {
+    const [left, right] = descriptions;
+    const setting = scene.trim() ? sentence(scene) + " " : "";
+    if (action === "hands")
+      return `Square upper-body portrait showing two adults with complete heads and faces in full view from the tops of their heads down through their chests, with open space above both heads. ${setting}Standing side by side, ${left} is on the left and ${right} is on the right, with both full heads and faces clearly visible in the upper half of the square frame. Between their shoulders at chest and shoulder height, they raise a single pair of clasped hands together directly below their faces so both complete heads, their clothing, and their raised clasped hands fit naturally in one compact portrait.`;
+    if (action === "hug")
+      return `A warm portrait of exactly two adults, both faces fully visible to the camera, cheek to cheek in a close hug. ${setting}On the left is ${left}. On the right is ${right}. They smile gently with their arms wrapped around each other in a mutual embrace, their faces side by side in the same frame.`;
+  }
   let text = `${lead}: on the left is ${descriptions[0]}, and on the right is ${descriptions[1]}, ${bridge}. Keep each person's exact described clothing and natural anatomically connected pose.`;
   if (image !== undefined)
     text += ` The person on the ${photoIndex === 0 ? "right" : "left"} has a completely distinct face unrelated to image ${image}.`;

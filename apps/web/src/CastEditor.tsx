@@ -1,5 +1,12 @@
+import { unbindPhoto } from "./draft.js";
 import {
   imageIds,
+  describesPerson,
+  castSubject,
+  maxPersonChars,
+  maxSignatureChars,
+  castTraitRoles,
+  blockedCastRoles,
   Interaction,
   type Asset,
   type Cast,
@@ -11,11 +18,6 @@ export const interactionLabels: Record<Interaction, string> = {
   kiss: "Kissing on the lips",
   hands: "Holding hands",
 };
-
-const MAX_PERSON_CHARS = 512;
-const MAX_SIGNATURE_CHARS = 200;
-
-const blockedCastRoles = ["pose", "outfit", "scene", "object"] as const;
 
 export function slotLabel(index: number, count: number): string {
   if (count === 2) return index === 0 ? "Left person" : "Right person";
@@ -61,7 +63,7 @@ export function castIssues(draft: RecipeDraft): string[] {
   }
 
   const emptySlots = cast.people
-    .map((p, i) => (p.trim() ? "" : slotLabel(i, cast.people.length)))
+    .map((p, i) => (describesPerson(p) ? "" : slotLabel(i, cast.people.length)))
     .filter(Boolean);
   if (emptySlots.length > 0) {
     issues.push(`Describe every person (${emptySlots.join(", ")}).`);
@@ -103,7 +105,7 @@ export function CastEditor({
   }
 
   const effectivePhotoIndex = hasSingleCharacter
-    ? (cast.photoIndex ?? 0)
+    ? castSubject(cast)
     : undefined;
   const { people } = cast;
 
@@ -115,7 +117,7 @@ export function CastEditor({
         : order.indexOf(effectivePhotoIndex);
     onChange(
       photoIndex < 0
-        ? { people: next, interaction: cast?.interaction }
+        ? unbindPhoto({ ...cast, people: next })
         : { ...cast, people: next, photoIndex },
     );
   }
@@ -188,11 +190,28 @@ export function CastEditor({
           </select>
         </label>
       )}
+      {!locked && (
+        <small className="cast-note">
+          {cast.interaction === "hands"
+            ? hasSingleCharacter
+              ? "Waist-up view with both faces and joined hands."
+              : "Upper-body portrait with hands clasped at chest height."
+            : cast.interaction === "hug"
+              ? hasSingleCharacter
+                ? "Close embrace with arms around each other."
+                : "Cheek-to-cheek portrait with both faces visible."
+              : cast.interaction === "kiss"
+                ? "Close kiss with both faces turned inward."
+                : hasSingleCharacter
+                  ? "Each person has a separate position."
+                  : "The group fills the foreground against a soft, quiet background."}
+        </small>
+      )}
       {cast.people.map((person, index) => {
         const label = slotLabel(index, cast.people.length);
         const rowId = "cast-person-" + index;
         const isBound = hasSingleCharacter && effectivePhotoIndex === index;
-        const over = person.length > MAX_PERSON_CHARS;
+        const over = person.length > maxPersonChars;
         return (
           <div key={index}>
             {!cast.interaction && cast.people.length === 2 && index === 1 && (
@@ -244,7 +263,7 @@ export function CastEditor({
               <textarea
                 id={rowId}
                 rows={2}
-                maxLength={MAX_PERSON_CHARS}
+                maxLength={maxPersonChars}
                 placeholder={
                   cast.interaction
                     ? index === 0
@@ -263,7 +282,7 @@ export function CastEditor({
                 }
               />
               <small className={over ? "cast-meta cast-over" : "cast-meta"}>
-                {person.length} / {MAX_PERSON_CHARS}
+                {person.length} / {maxPersonChars}
               </small>
             </div>
           </div>
@@ -296,7 +315,7 @@ export function CastEditor({
           <input
             id="cast-signature"
             type="text"
-            maxLength={MAX_SIGNATURE_CHARS}
+            maxLength={maxSignatureChars}
             placeholder="e.g. round glasses, freckles, silver nose ring"
             value={signature}
             onChange={(e) =>
@@ -308,21 +327,22 @@ export function CastEditor({
           />
           <small
             className={
-              signature.length > MAX_SIGNATURE_CHARS
+              signature.length > maxSignatureChars
                 ? "cast-meta cast-over"
                 : "cast-meta"
             }
           >
             Short visible features for {characterName} · {signature.length} /{" "}
-            {MAX_SIGNATURE_CHARS}
+            {maxSignatureChars}
           </small>
         </div>
       )}
 
       <small className="cast-note cast-scope-note">
         Use up to one character photo. Describe poses, clothes and props in each
-        row. Saved body, hair, expression, outfit and object prompts apply to
-        the {hasSingleCharacter ? "person with the photo" : "left person"}.
+        row. Saved {new Intl.ListFormat("en").format(castTraitRoles)} prompts
+        apply to the{" "}
+        {hasSingleCharacter ? "person with the photo" : "left person"}.
       </small>
     </div>
   );
