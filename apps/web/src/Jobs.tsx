@@ -1,5 +1,7 @@
-import { useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import {
+  roleName,
+  canRetryState,
   imageUrl,
   type JobSummary,
   type JobDetail,
@@ -7,8 +9,8 @@ import {
   type Asset,
   type Batch,
 } from "@genny/contracts";
+import { recentJobs } from "./useStudioData.js";
 import { api, ApiError } from "./api.js";
-import { roleName } from "./draft.js";
 
 export function TextCost({ text }: { text: string }) {
   const bytes = new TextEncoder().encode(text).length;
@@ -74,7 +76,7 @@ type Edit = ReviewEdit & {
   error?: string;
   busy?: boolean;
   key?: string;
-  remote?: ReviewEdit;
+  conflict?: boolean;
 };
 type Task = Extract<JobDetail, { kind: "describe" }>;
 function draft(task: Task): ReviewEdit {
@@ -85,8 +87,17 @@ function draft(task: Task): ReviewEdit {
   };
 }
 export function useReviews(saved: () => void) {
-  const edits = useRef<Record<string, Edit>>({});
   const [, render] = useState(0);
+  const tasks = useRef<Record<string, Task>>({});
+  const remember = useCallback((task: Task) => {
+    const current = tasks.current[task.id];
+    if (!current || task.revision > current.revision) {
+      tasks.current[task.id] = task;
+      render((n) => n + 1);
+    }
+  }, []);
+  const edits = useRef<Record<string, Edit>>({});
+
   function change(id: string, edit?: Edit) {
     if (edit) edits.current[id] = edit;
     else delete edits.current[id];
@@ -104,11 +115,13 @@ export function useReviews(saved: () => void) {
         await api(path + "/review/save", { revision, text, name }, key);
         saved();
       } else
-        await api(
-          path + "/review",
-          { revision, text, name },
-          undefined,
-          "PATCH",
+        remember(
+          await api<Task>(
+            path + "/review",
+            { revision, text, name },
+            undefined,
+            "PATCH",
+          ),
         );
       change(id);
     } catch (e) {
@@ -116,8 +129,11 @@ export function useReviews(saved: () => void) {
       change(id, { ...local, key, busy: false, error });
       if (e instanceof ApiError && e.status === 409) {
         const remote = await api<Task>(path).catch(() => undefined);
-        if (remote && edits.current[id]?.revision === local.revision)
-          change(id, { ...edits.current[id], remote: draft(remote) });
+        if (remote) {
+          remember(remote);
+          if (edits.current[id]?.revision === local.revision)
+            change(id, { ...edits.current[id], conflict: true });
+        }
       }
     }
   }
@@ -136,7 +152,13 @@ export function useReviews(saved: () => void) {
       window.removeEventListener("beforeunload", warn);
     };
   }, []);
-  return { edits: edits.current, change, persist };
+  return {
+    edits: edits.current,
+    change,
+    persist,
+    tasks: tasks.current,
+    remember,
+  };
 }
 type Reviews = ReturnType<typeof useReviews>;
 function Review({
@@ -148,21 +170,22 @@ function Review({
   reviews: Reviews;
   name?: string;
 }) {
-  const [task, set] = useState<Task>(),
-    [error, report] = useState("");
+  const { remember } = reviews;
+  const task = reviews.tasks[id];
+  const [error, report] = useState("");
   const local = reviews.edits[id];
   const [version, reload] = useState(0);
   useEffect(() => {
     let closed = false;
     api<Task>("jobs/describe/" + id)
       .then((t) => {
-        if (!closed) set(t);
+        if (!closed) remember(t);
       })
       .catch((e) => report(e.message));
     return () => {
       closed = true;
     };
-  }, [id, version, !!local]);
+  }, [id, version, remember]);
   if (!task)
     return error ? (
       <button onClick={() => reload((n) => n + 1)}>Retry · {error}</button>
@@ -177,6 +200,7 @@ function Review({
     reviews.change(id, {
       ...value,
       ...patch,
+      conflict: undefined,
       key: undefined,
       error: undefined,
     });
@@ -202,11 +226,11 @@ function Review({
       </label>
       {task.target !== "general" && <TextCost text={value.text} />}
       {local?.error && <p role="alert">{local.error}</p>}
-      {local?.remote && (
+      {local?.conflict && !task.savedPromptId && (
         <details open>
-          <summary>Newer server draft · {local.remote.name}</summary>
-          <p>{local.remote.text}</p>
-          <button onClick={() => edit({ revision: local.remote!.revision })}>
+          <summary>Newer server draft · {task.editedName}</summary>
+          <p>{task.editedText}</p>
+          <button onClick={() => edit({ revision: task.revision })}>
             Keep local edits against this revision
           </button>
           <button onClick={() => reviews.change(id)}>Load server draft</button>
@@ -249,13 +273,38 @@ export function Jobs({
   reload,
   reviews,
 }: {
-  jobs: JobLists;
+  jobs: JobLists & { cursor?: number };
   batches: Batch[];
   assets: Asset[];
   navigate: (id: string) => void;
   reload: () => void;
   reviews: Reviews;
 }) {
+  const [older, showOlder] = useState<Awaited<ReturnType<typeof recentJobs>>>();
+  const [loading, setLoading] = useState(false),
+    [error, report] = useState("");
+  const cursor = older ? older.cursor : jobs.cursor;
+  async function loadMore() {
+    if (!cursor || loading) return;
+    setLoading(true);
+    report("");
+    try {
+      const page = await recentJobs(cursor);
+      showOlder({
+        items: [...(older?.items ?? []), ...page.items],
+        cursor: page.cursor,
+      });
+    } catch (e) {
+      report((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  const recent = [
+    ...new Map(
+      [...(older?.items ?? []), ...jobs.recent].map((j) => [j.id, j]),
+    ).values(),
+  ].sort((a, b) => b.dispatchSeq - a.dispatchSeq);
   const focus = new URLSearchParams(location.hash.split("?")[1]).get("task");
   useEffect(() => {
     if (focus)
@@ -275,7 +324,7 @@ export function Jobs({
         row.kind === "describe"
           ? assets.find((a) => a.id === row.assetId)
           : undefined;
-      const retry = ["cancelled", "failed", "interrupted"].includes(row.state);
+
       return (
         <div className="job" key={row.id} id={"job-" + row.id}>
           <strong>
@@ -305,7 +354,7 @@ export function Jobs({
               {row.reason === "stale" && (
                 <a href="#/library">Request a fresh description</a>
               )}
-              {retry && !row.successorId && row.reason !== "stale" && (
+              {row.retryable && (
                 <Action
                   path={"jobs/describe/" + row.id + "/retry"}
                   label="Retry"
@@ -351,7 +400,11 @@ export function Jobs({
                 {active && (
                   <Action
                     path={"batches/" + id + "/cancel"}
-                    intent={list.map((row) => row.id).join("/")}
+                    intent={
+                      batch
+                        ? batchIntent(batch)
+                        : list.map((row) => row.id).join("/")
+                    }
                     label="Cancel remaining"
                     reload={reload}
                   />
@@ -362,9 +415,7 @@ export function Jobs({
                   {line(row)}
                   {row.kind === "generate" &&
                     batch?.slots[row.slot].attempts.at(-1)?.id === row.id &&
-                    ["cancelled", "failed", "interrupted"].includes(
-                      row.state,
-                    ) && (
+                    canRetryState(row.state) && (
                       <Action
                         path={"batches/" + id + "/slots/" + row.slot + "/retry"}
                         intent={row.id}
@@ -387,10 +438,16 @@ export function Jobs({
       {section("Pending review", jobs.review)}
       {section(
         "Recent",
-        jobs.recent.filter(
+        recent.filter(
           (row) => row.kind === "generate" || row.review !== "pending",
         ),
       )}
+      {cursor && (
+        <button disabled={loading} onClick={() => void loadMore()}>
+          Load more recent jobs
+        </button>
+      )}
+      {error && <p role="alert">{error}</p>}
     </main>
   );
 }

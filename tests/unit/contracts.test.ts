@@ -90,6 +90,7 @@ test("task events and listings exclude results and execution options", () => {
     assetId: id,
     target: "palette",
     review: "pending",
+    retryable: false,
     state: "succeeded",
     cancelRequested: false,
     createdAt: new Date().toISOString(),

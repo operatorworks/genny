@@ -1,9 +1,9 @@
-import { selectEntry, editSnapshot, roleName } from "./draft.js";
+import { selectEntry, editSnapshot } from "./draft.js";
 import { Jobs, useReviews } from "./Jobs.js";
 import type { Asset, SavedPrompt } from "@genny/contracts";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { base, type Batch } from "@genny/contracts";
+import { roleName, base, type Batch } from "@genny/contracts";
 import { Composer, type Editing } from "./Composer.js";
 import { History } from "./History.js";
 import { BatchGrid } from "./BatchGrid.js";
@@ -66,7 +66,7 @@ function Studio() {
     offline,
     metadataDown,
     libraryDown,
-  } = useStudioData();
+  } = useStudioData(page === "Jobs");
   const reviews = useReviews(() => {
     reloadJobs();
     void refresh().catch(() => {});

@@ -1,5 +1,6 @@
 import {
   roles,
+  roleName,
   promptRoles,
   imageIds,
   type Asset,
@@ -142,14 +143,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
   const lines = draft.freeText.trim() ? [draft.freeText] : [];
   for (const role of promptRoles) {
     const prompt = prompts.find((p) => p.role === role);
-    if (prompt)
-      lines.push(
-        (role === "style"
-          ? "Artistic style"
-          : role[0].toUpperCase() + role.slice(1)) +
-          ": " +
-          prompt.text,
-      );
+    if (prompt) lines.push(roleName(role) + ": " + prompt.text);
   }
   if (!lines.length) {
     if (!inputs.length)

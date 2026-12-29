@@ -228,7 +228,7 @@ test("reconnect after gateway error, edit long prompt and retry a failed tile", 
     }
     await route.continue();
   });
-  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  const retry = page.locator(".tile").first().getByRole("button", { name: "Retry", exact: true });
   await expect(retry).toBeVisible();
   await retry.click();
   await expect(page.locator(".photo")).toHaveCount(4, { timeout: 12000 });
@@ -367,11 +367,30 @@ test("turn a prompt reference into an edited reusable prompt", async ({
     (r) => r.url().endsWith("/review") && r.request().method() === "PATCH",
   );
   await review.getByRole("button", { name: "Save draft" }).click();
-  expect((await patch).ok()).toBeTruthy();
+  const patched = await patch;
+  expect(patched.ok()).toBeTruthy();
+  const { revision } = await patched.json();
+  await expect(review.getByLabel("Generated prompt")).toHaveValue(
+    "A gold boat at sunset",
+  );
   await page.reload();
   await expect(review.getByLabel("Generated prompt")).toHaveValue(
     "A gold boat at sunset",
   );
+  const other = await page.request.patch(patched.url(), {
+    headers: { origin: new URL(page.url()).origin },
+    data: { revision, name: title, text: "Changed in another tab" },
+  });
+  expect(other.ok()).toBeTruthy();
+  await review.getByLabel("Generated prompt").fill("Local version");
+  await review.getByRole("button", { name: "Save draft" }).click();
+  await expect(review.getByText("Changed in another tab")).toBeVisible();
+  await expect(review.getByLabel("Generated prompt")).toHaveValue(
+    "Local version",
+  );
+  await review.getByRole("button", { name: /Keep local/ }).click();
+  await expect(review.getByText("Changed in another tab")).toHaveCount(0);
+  await review.getByLabel("Generated prompt").fill("A gold boat at sunset");
   const saved = page.waitForResponse((r) => r.url().endsWith("/review/save"));
   await review.getByRole("button", { name: "Save to prompts" }).click();
   expect((await saved).ok()).toBeTruthy();

@@ -4,13 +4,14 @@ import {
   type Submit,
   type RecipeSnapshot,
   type Preview,
-  type JobState,
+  canRetryState,
 } from "@genny/contracts";
-import { Problem, digest } from "./common.js";
+import { Problem, keyConflict, digest } from "./common.js";
 import { Jobs, table, type JobRow } from "./jobs.js";
 import { resolveRecipe } from "./recipes.js";
 import { insertAsset, publish } from "./assets.js";
 import { compile, prepare } from "./inference/compile.js";
+import { ProfileUnavailable } from "./inference/profiles.js";
 import type { ChildControl } from "./inference/child.js";
 import { describeImage } from "./inference/vision.js";
 import { poseGuide } from "./inference/pose.js";
@@ -20,13 +21,10 @@ const stale = () =>
   new Problem(409, "stale", "Recipe changed. Review a new preview.");
 const delays = [2000, 4000, 8000, 16000, 32000];
 export class Queue extends Jobs {
-  private working = false;
-
   private replay(key: string, body: string) {
     const row = this.db.prepare("SELECT * FROM requests WHERE key=?").get(key);
     if (!row) return;
-    if (row.body_hash !== body)
-      throw new Problem(409, "key_conflict", "This key was already used");
+    if (row.body_hash !== body) throw keyConflict();
     return this.store.batch(String(row.resource_id));
   }
   private async resolve(command: Command, submit?: Submit) {
@@ -205,7 +203,7 @@ export class Queue extends Jobs {
     if (existing) return existing;
     const current = this.store.batch(batch);
     const prior = current.slots[index]?.attempts.at(-1);
-    if (!prior || !["failed", "interrupted", "cancelled"].includes(prior.state))
+    if (!prior || !canRetryState(prior.state))
       throw new Problem(
         409,
         "ineligible",
@@ -229,58 +227,6 @@ export class Queue extends Jobs {
     });
     if (event) this.notify(event);
     return this.store.batch(batch);
-  }
-  recover() {
-    // The single-owner service starts only after supervisor cleanup.
-    for (const row of this.rows("state IN ('dispatching','running')")) {
-      this.transition(
-        row,
-        row.cancel_requested ? "cancelled" : "interrupted",
-        row.cancel_requested ? undefined : "restart",
-      );
-    }
-  }
-  private transition(
-    job: JobRow,
-    target: JobState,
-    reason?: string,
-    next = 0,
-    extra?: () => void,
-  ) {
-    const event = this.store.tx(() => {
-      const changed = this.db
-        .prepare(
-          `UPDATE ${table(job)} SET
-        state=?,reason=?,updated_at=?,next_at=?,busy=busy+?,cancel_requested=0
-        WHERE id=? AND state=? AND cancel_requested=?`,
-        )
-        .run(
-          target,
-          reason ?? null,
-          Date.now(),
-          next,
-          reason === "busy" && next ? 1 : 0,
-          job.id,
-          job.state,
-          Number(target === "cancelled"),
-        );
-      if (!changed.changes) return;
-      extra?.();
-      job.state = target;
-      return this.invalidate(job);
-    });
-    if (event) this.notify(event);
-    return !!event;
-  }
-  stop() {
-    this.stopped = true;
-  }
-  get active() {
-    return this.working;
-  }
-  private current(job: JobRow) {
-    const row = this.lookup(job.kind, job.id);
-    return row.state === job.state && !row.cancel_requested;
   }
   private async execute(job: JobRow, control: ChildControl) {
     if (job.kind === "describe") {
@@ -307,97 +253,73 @@ export class Queue extends Jobs {
       profile,
       slots[job.idx].attempts.at(-1)!.effectivePrompt,
       inputs,
-      control.started,
       this.timeout,
-      control.admitted,
-      control.running,
-      control.signal,
+      control,
     );
   }
-  async tick() {
-    if (this.working || this.stopped) return;
-    this.working = true;
+  protected async dispatch(job: JobRow, control: ChildControl) {
+    let result;
     try {
-      const head = this.head();
-      if (!head || head.wait) return;
-      const { job } = head;
-      const abort = new AbortController();
-      this.controller = { kind: job.kind, id: job.id, cancellation: abort };
-      const control: ChildControl = {
-        signal: abort.signal,
-        admitted: () =>
-          this.current(job) && !this.paused(job.model) && this.admitted(job),
-        running: () =>
-          this.current(job) && (!this.memory || this.memory.running()),
-        started: () => {
-          if (!this.transition(job, "running")) abort.abort();
-        },
-      };
-      let result;
-      try {
-        result = await this.execute(job, control);
-      } catch (error) {
-        if (!(error instanceof Problem)) throw error;
-        result = error.code;
-      }
-      if (result === "uncertain") throw Error("Uncertain child termination");
+      result = await this.execute(job, control);
+    } catch (error) {
+      if (!(error instanceof Problem)) throw error;
+      result = error;
+    }
+    if (result === "uncertain") throw Error("Uncertain child termination");
+    if (!this.current(job)) {
+      this.transition(job, "cancelled");
+      return;
+    }
+    if (result instanceof ProfileUnavailable) {
+      this.transition(job, "queued", "unavailable", Date.now() + 30000);
+    } else if (result instanceof Problem) {
+      this.transition(job, "failed", result.code);
+    } else if (result === "deferred") {
+      if (job.state !== "queued") this.transition(job, "queued");
+    } else if (result === "busy") {
+      const { busy } = this.db
+        .prepare(`SELECT busy FROM ${table(job)} WHERE id=?`)
+        .get(job.id)!;
+      const delay = delays[Number(busy)];
+      if (delay) this.transition(job, "queued", "busy", Date.now() + delay);
+      else this.transition(job, "failed", "busy");
+    } else if (result === "resource_exhausted") {
+      this.transition(job, "failed", result, 0, () => {
+        this.db
+          .prepare("INSERT OR REPLACE INTO pauses VALUES(?,?)")
+          .run(job.model, Date.now() + 60000);
+      });
+      await this.profiles.list(true);
+    } else if (typeof result === "string") {
+      this.transition(job, "failed", result);
+    } else if (Buffer.isBuffer(result)) {
+      if (job.kind !== "generate") throw Error("Unexpected image result");
+      const insert = await publish(this.store, result);
       if (!this.current(job)) {
         this.transition(job, "cancelled");
         return;
       }
-      if (result === "deferred") {
-        if (job.state !== "queued") this.transition(job, "queued");
-      } else if (result === "unavailable" || result === "vision") {
-        this.transition(job, "queued", "unavailable", Date.now() + 30000);
-      } else if (result === "busy") {
-        const { busy } = this.db
-          .prepare(`SELECT busy FROM ${table(job)} WHERE id=?`)
-          .get(job.id)!;
-        const delay = delays[Number(busy)];
-        if (delay) this.transition(job, "queued", "busy", Date.now() + delay);
-        else this.transition(job, "failed", "busy");
-      } else if (result === "resource_exhausted") {
-        this.transition(job, "failed", result, 0, () => {
-          this.db
-            .prepare("INSERT OR REPLACE INTO pauses VALUES(?,?)")
-            .run(job.model, Date.now() + 60000);
-        });
-        await this.profiles.list(true);
-      } else if (typeof result === "string") {
-        this.transition(job, "failed", result);
-      } else if (Buffer.isBuffer(result)) {
-        const insert = await publish(this.store, result);
-        if (!this.current(job)) {
-          this.transition(job, "cancelled");
-          return;
-        }
-        this.transition(job, "succeeded", undefined, 0, () => {
-          insert();
-          const asset = insertAsset(
-            this.store,
-            digest(result),
-            "Result " + (job.idx + 1),
-            "output",
-          );
-          this.db
-            .prepare("UPDATE slots SET output_asset=? WHERE batch=? AND idx=?")
-            .run(asset.id, job.batch, job.idx);
-        });
-      } else {
-        this.transition(job, "succeeded", undefined, 0, () => {
-          this.db
-            .prepare(
-              "UPDATE library_tasks SET generated_text=?,edited_text=? WHERE id=?",
-            )
-            .run(result.text, result.text, job.id);
-        });
-      }
-    } catch {
-      this.stop();
-      this.fatal();
-    } finally {
-      this.controller = undefined;
-      this.working = false;
+      this.transition(job, "succeeded", undefined, 0, () => {
+        insert();
+        const asset = insertAsset(
+          this.store,
+          digest(result),
+          "Result " + (job.idx + 1),
+          "output",
+        );
+        this.db
+          .prepare("UPDATE slots SET output_asset=? WHERE batch=? AND idx=?")
+          .run(asset.id, job.batch, job.idx);
+      });
+    } else {
+      if (job.kind !== "describe") throw Error("Unexpected description result");
+      this.transition(job, "succeeded", undefined, 0, () => {
+        this.db
+          .prepare(
+            "UPDATE library_tasks SET generated_text=?,edited_text=? WHERE id=?",
+          )
+          .run(result.text, result.text, job.id);
+      });
     }
   }
 }

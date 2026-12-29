@@ -82,7 +82,7 @@ Use Python 3.11 or later for this command. Lock down the directory before starti
 
 ## Reference role release evidence
 
-**Release blocked.** No real model outputs or owner scores have been collected for this candidate. The following table records the scope of the outstanding private trials. Every row has zero scored candidate tiles. A successful transport test cannot establish likeness or visual accuracy.
+**Private deployment approved for trials.** Owner scoring is pending. No role has passed visual qualification. The following table records the scope of the outstanding private trials. Every row has zero scored candidate tiles. A successful transport test cannot establish likeness or visual accuracy.
 
 | Role | Candidate representation | Decision pending evidence |
 | --- | --- | --- |

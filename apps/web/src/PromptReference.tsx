@@ -1,12 +1,12 @@
-import { useEffect, useCallback, useState, useRef } from "react";
+import { useState, useRef } from "react";
 import {
+  roleName,
   promptRoles,
   type Asset,
   type PromptRole,
   type JobSummary,
 } from "@genny/contracts";
 import { api } from "./api.js";
-import { roleName } from "./draft.js";
 import type { JobLists } from "./Jobs.js";
 export function PromptRoleOptions() {
   return promptRoles.map((r) => (
@@ -18,11 +18,15 @@ export function PromptRoleOptions() {
 export function PromptReference({
   asset,
   initial,
+  available,
+  check,
   jobs,
   reload,
 }: {
   asset: Asset;
   initial: PromptRole;
+  available?: boolean;
+  check: () => void;
   jobs: JobLists;
   reload: () => void;
 }) {
@@ -30,15 +34,6 @@ export function PromptReference({
     [error, report] = useState(""),
     [busy, set] = useState(false),
     [submitted, show] = useState("");
-  const [available, ready] = useState<boolean>();
-  const check = useCallback(() => {
-    void api<{ available: boolean }>("vision")
-      .then((v) => ready(v.available))
-      .catch(() => ready(false));
-  }, []);
-  useEffect(() => {
-    check();
-  }, [check]);
   const version = useRef(0),
     keys = useRef(new Map<string, string>());
   async function run() {

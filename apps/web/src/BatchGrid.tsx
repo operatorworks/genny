@@ -1,6 +1,6 @@
 import { Action, batchIntent } from "./Jobs.js";
 import { useState, useRef } from "react";
-import { imageUrl, type Batch } from "@genny/contracts";
+import { canRetryState, imageUrl, type Batch } from "@genny/contracts";
 import { api } from "./api.js";
 export function BatchGrid({
   batch,
@@ -16,7 +16,13 @@ export function BatchGrid({
   const full = useRef<HTMLDialogElement>(null);
   const [url, show] = useState(""),
     [error, report] = useState("");
-  const keys = useRef(new Map<string, string>());
+  function reload() {
+    if (!batch) return;
+    report("");
+    void api<Batch>("batches/" + batch.id)
+      .then(done)
+      .catch((e) => report(e.message));
+  }
   return (
     <>
       {batch?.status === "active" && (
@@ -24,11 +30,7 @@ export function BatchGrid({
           path={"batches/" + batch.id + "/cancel"}
           label="Cancel remaining"
           intent={batchIntent(batch)}
-          reload={() =>
-            void api<Batch>("batches/" + batch.id)
-              .then(done)
-              .catch((e) => report(e.message))
-          }
+          reload={reload}
         />
       )}
       <div className="grid">
@@ -36,23 +38,6 @@ export function BatchGrid({
           const slot = batch?.slots[i],
             attempt = slot?.attempts.at(-1),
             id = slot?.outputId;
-          async function retry() {
-            if (!batch || !attempt) return;
-            const key = keys.current.get(attempt.id) ?? crypto.randomUUID();
-            keys.current.set(attempt.id, key);
-            report("");
-            try {
-              done(
-                await api(
-                  "batches/" + batch.id + "/slots/" + i + "/retry",
-                  {},
-                  key,
-                ),
-              );
-            } catch (e) {
-              report((e as Error).message);
-            }
-          }
           return (
             <article key={i} className="tile">
               {id ? (
@@ -82,9 +67,16 @@ export function BatchGrid({
                         {attempt.cancelRequested ? "Stopping…" : attempt.state}{" "}
                         {attempt.reason}
                       </span>
-                      {["failed", "interrupted", "cancelled"].includes(
-                        attempt.state,
-                      ) && <button onClick={retry}>Retry</button>}
+                      {batch && canRetryState(attempt.state) && (
+                        <Action
+                          path={
+                            "batches/" + batch.id + "/slots/" + i + "/retry"
+                          }
+                          intent={attempt.id}
+                          label="Retry"
+                          reload={reload}
+                        />
+                      )}
                     </>
                   )}
                 </div>

@@ -281,9 +281,14 @@ async function discover(
   };
 }
 
+export class ProfileUnavailable extends Problem {
+  constructor(code: "unavailable" | "vision", message: string) {
+    super(503, code, message);
+  }
+}
+
 function unavailable() {
-  return new Problem(
-    503,
+  return new ProfileUnavailable(
     "unavailable",
     "No qualified profile for this model and reference count.",
   );
@@ -392,8 +397,7 @@ export class Profiles {
   vision() {
     const { visionRoot, visionManifestHash, runtime, gpuLock } = this.read();
     if (!visionRoot || !visionManifestHash)
-      throw new Problem(
-        503,
+      throw new ProfileUnavailable(
         "vision",
         "The local vision model or manifest is not configured.",
       );
@@ -408,8 +412,7 @@ export class Profiles {
           this.verified = undefined;
           if (Date.now() >= this.retryAfter) void this.verifyVision();
         }
-        throw new Problem(
-          503,
+        throw new ProfileUnavailable(
           "vision",
           "Vision checkpoint unavailable or still being verified. Try again later.",
         );

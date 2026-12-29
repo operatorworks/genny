@@ -123,6 +123,13 @@ it("fits to approved Turbo dimensions before enforcing byte limits", async () =>
     prepare(png, { ...p, source: { width: -1, height: 1 } }),
   ).rejects.toMatchObject({ status: 422 });
 });
+const control = () => ({
+  signal: new AbortController().signal,
+  admitted: () => true,
+  running: () => true,
+  started: vi.fn(),
+});
+
 it("spools ordered files in a fresh private cwd and removes settled work", async () => {
   const p = await profiles.select(base, 3);
   const inputs = await Promise.all(
@@ -132,10 +139,10 @@ it("spools ordered files in a fresh private cwd and removes settled work", async
         .toBuffer(),
     ),
   );
-  const started = vi.fn();
-  const output = await runJob(root, p, "winter", inputs, started, 3000);
+  const child = control();
+  const output = await runJob(root, p, "winter", inputs, 3000, child);
   expect(Buffer.isBuffer(output)).toBe(true);
-  expect(started).toHaveBeenCalledOnce();
+  expect(child.started).toHaveBeenCalledOnce();
   const record = JSON.parse(readFileSync(join(root, "jobs.jsonl"), "utf8"));
   expect(record.hashes).toEqual(inputs.map(digest));
   expect(record.cwd).toContain("/job-");
@@ -163,8 +170,8 @@ it.each([
       p,
       "winter",
       [],
-      () => {},
       mode === "timeout" ? 250 : 3000,
+      control(),
     ),
   ).toBe(expected);
 });
@@ -188,7 +195,7 @@ it("checks Turbo dimensions and byte budget against the accepted projection", ()
 it("does not start if evidence is withdrawn while spooling inputs", async () => {
   const p = await profiles.select(base, 0);
   rmSync(join(root, "1/qualified-images", base + ".json"));
-  expect(await runJob(root, p, "winter", [], () => {}, 3000)).toBe("failed");
+  expect(await runJob(root, p, "winter", [], 3000, control())).toBe("failed");
   expect(existsSync(join(root, "jobs.jsonl"))).toBe(false);
 });
 
@@ -197,7 +204,7 @@ it("does not dispatch a removed profile after selection", async () => {
   const config = JSON.parse(readFileSync(file, "utf8"));
   config.profiles.shift();
   writeFileSync(file, JSON.stringify(config));
-  expect(await runJob(root, p, "winter", [], () => {}, 3000)).toBe("failed");
+  expect(await runJob(root, p, "winter", [], 3000, control())).toBe("failed");
   expect(existsSync(join(root, "jobs.jsonl"))).toBe(false);
 });
 
@@ -206,16 +213,10 @@ it("stops a worker if the monitored reserve is lost and requires recovery", asyn
   writeFileSync(join(root, "mode"), "timeout");
   const check = vi.fn(() => false);
   expect(
-    await runJob(
-      root,
-      profile,
-      "winter",
-      [],
-      () => {},
-      5000,
-      () => true,
-      check,
-    ),
+    await runJob(root, profile, "winter", [], 5000, {
+      ...control(),
+      running: check,
+    }),
   ).toBe("uncertain");
   expect(check).toHaveBeenCalledOnce();
 });

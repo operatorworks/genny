@@ -1,4 +1,4 @@
-import { invokeChild } from "./child.js";
+import { invokeChild, type ChildControl } from "./child.js";
 import { constants } from "node:fs";
 import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,11 +16,8 @@ type Outcome =
 async function invoke(
   cwd: string,
   profile: Profile,
-  started: () => void,
   timeoutMs: number,
-  admitted: () => boolean,
-  running: () => boolean,
-  signal: AbortSignal,
+  control: ChildControl,
 ): Promise<Outcome> {
   let received = false;
   const status = await invokeChild({
@@ -29,7 +26,7 @@ async function invoke(
     cwd,
     env: profile.env,
     timeoutMs,
-    control: { started, admitted, running, signal },
+    control,
     onLine(line) {
       if (received) return false;
       try {
@@ -40,7 +37,7 @@ async function invoke(
         return false;
       }
       received = true;
-      started();
+      control.started();
       return true;
     },
   });
@@ -86,11 +83,8 @@ export async function runJob(
   profile: Profile,
   prompt: string,
   inputs: Buffer[],
-  started: () => void,
   timeoutMs: number,
-  admitted: () => boolean = () => true,
-  running: () => boolean = () => true,
-  signal = new AbortController().signal,
+  control: ChildControl,
 ): Promise<Buffer | Exclude<Outcome, "result">> {
   if (
     inputs.length !== profile.count ||
@@ -114,15 +108,7 @@ export async function runJob(
     );
     profile.assertCurrent();
     settled = false;
-    const status = await invoke(
-      cwd,
-      profile,
-      started,
-      timeoutMs,
-      admitted,
-      running,
-      signal,
-    );
+    const status = await invoke(cwd, profile, timeoutMs, control);
     settled = status !== "uncertain";
     if (status !== "result") return status;
     return await result(join(cwd, "result.png"), profile);

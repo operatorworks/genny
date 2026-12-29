@@ -40,6 +40,11 @@ export const promptRoles = [
 ] as const;
 export const PromptRole = z.enum(promptRoles);
 export type PromptRole = z.infer<typeof PromptRole>;
+export function roleName(role: string) {
+  return role === "style"
+    ? "Artistic style"
+    : role[0].toUpperCase() + role.slice(1);
+}
 export const SavedPrompt = z.strictObject({
   ...entry,
   role: PromptRole.default("general"),
@@ -144,6 +149,9 @@ export const JobState = z.enum([
   "cancelled",
 ]);
 export type JobState = z.infer<typeof JobState>;
+export function canRetryState(state: JobState) {
+  return state === "failed" || state === "interrupted" || state === "cancelled";
+}
 export const Attempt = z.strictObject({
   id,
   state: JobState,
@@ -226,6 +234,7 @@ const description = z.strictObject({
   kind: z.literal("describe"),
   assetId: id,
   target: PromptRole,
+  retryable: z.boolean(),
   successorId: id.optional(),
   review: z.enum(["none", "pending", "saved"]),
 });

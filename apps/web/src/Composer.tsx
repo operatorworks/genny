@@ -1,5 +1,10 @@
-import { imageIds, type Asset, type SavedPrompt } from "@genny/contracts";
-import { roleName, applyCharacterProfile } from "./draft.js";
+import {
+  roleName,
+  imageIds,
+  type Asset,
+  type SavedPrompt,
+} from "@genny/contracts";
+import { applyCharacterProfile } from "./draft.js";
 import {
   Directives,
   roles,
@@ -204,6 +209,7 @@ export function Composer({
                 if (!profile) return;
                 let result = applyCharacterProfile(draft, profile, library);
                 if (
+                  !result.error &&
                   result.conflicts.length &&
                   !window.confirm(
                     "Replace " +
@@ -276,7 +282,7 @@ export function Composer({
                     : ++ordinal + " · " + r}{" "}
                   / {asset?.name ?? prompt?.name}
                 </span>
-                {i > 0 && (
+                {r !== "savedPromptIds" && i > 0 && (
                   <button
                     aria-label="Move earlier"
                     onClick={() => {

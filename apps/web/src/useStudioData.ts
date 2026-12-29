@@ -6,12 +6,19 @@ import {
   type Asset,
   type CharacterProfile,
   JobSummary,
+  type Page,
   type SavedPrompt,
 } from "@genny/contracts";
 import { all, api, merge, prefix } from "./api.js";
 import type { Library } from "./ReferenceLibrary.js";
 
-export function useStudioData() {
+export async function recentJobs(cursor?: number) {
+  const page = await api<Page<JobSummary>>(
+    "jobs?view=recent" + (cursor ? "&cursor=" + cursor : ""),
+  );
+  return { items: JobSummary.array().parse(page.items), cursor: page.cursor };
+}
+export function useStudioData(jobsOpen: boolean) {
   const [items, setItems] = useState<Batch[]>([]);
   const [library, setLibrary] = useState<Library>({
     assets: [],
@@ -27,6 +34,7 @@ export function useStudioData() {
     active: [] as JobSummary[],
     review: [] as JobSummary[],
     recent: [] as JobSummary[],
+    cursor: undefined as number | undefined,
   });
   const [jobsDown, jobsError] = useState(false);
   const reloadJobs = useRef<() => void>(() => {});
@@ -51,6 +59,9 @@ export function useStudioData() {
   const active = items.some((b) => b.status === "active");
   const poll = useRef(false);
   poll.current = active || historyDown || streamDown;
+  const pollJobs = useRef(false);
+  pollJobs.current =
+    jobsOpen || active || jobs.active.length > 0 || jobsDown || streamDown;
   const retryMetadata = useRef(false);
   retryMetadata.current = metadataDown || libraryDown;
   useEffect(() => {
@@ -104,10 +115,15 @@ export function useStudioData() {
         const [active, review, recent] = await Promise.all([
           list("active"),
           list("review"),
-          list("recent"),
+          recentJobs(),
         ]);
         if (!closed && !again) {
-          setJobs({ active, review, recent });
+          setJobs({
+            active,
+            review,
+            recent: recent.items,
+            cursor: recent.cursor,
+          });
           jobsError(false);
         }
       } catch {
@@ -159,7 +175,7 @@ export function useStudioData() {
     metadata();
     void sync();
     const reconcile = setInterval(() => {
-      if (!loading) void jobsSync();
+      if (pollJobs.current && !loading) void jobsSync();
       if (poll.current && !fetching) void sync();
       if (retryMetadata.current) metadata();
     }, 10000);
@@ -174,6 +190,9 @@ export function useStudioData() {
       stream.close();
     };
   }, [refresh]);
+  useEffect(() => {
+    if (jobsOpen) reloadJobs.current();
+  }, [jobsOpen]);
   return {
     items,
     jobs,

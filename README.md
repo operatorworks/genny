@@ -24,7 +24,7 @@ A character profile copies a character and optional body, hair and outfit select
 
 **Jobs** lists queued and running tiles and descriptions, reviews and recent results. One worker runs at a time. Cancel an individual job or choose **Cancel remaining** on a grid to keep finished images. Stopping a running worker can briefly disconnect the studio. Wait for reconnection and check Jobs before retrying. Retry creates new work. Reroll keeps the original prompts and prepared images, including older stacked prompts. Vary and refine copy those older texts into one editable field. Shorten overlong text or replace it before generating.
 
-This branch is a qualification candidate. See [release evidence](docs/profiles.md#reference-role-release-evidence) before installation.
+The private deployment is authorized for qualification. Visual fidelity remains unscored. See [release evidence](docs/profiles.md#reference-role-release-evidence) before installation.
 
 ## Development
 

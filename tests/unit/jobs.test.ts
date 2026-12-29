@@ -141,6 +141,7 @@ test("busy yields to eligible work, bounded retries and archived frozen data", a
   expect(queue.job("describe", task.id)).toMatchObject({
     state: "failed",
     reason: "busy",
+    retryable: true,
   });
   const retry = queue.retryDescription("r", task.id);
   expect(queue.retryDescription("r", task.id).id).toBe(retry.id);
@@ -209,6 +210,7 @@ test("checkpoint verification can defer a claim, a different extractor cannot re
   expect(queue.job("describe", task.id)).toMatchObject({
     state: "failed",
     reason: "stale",
+    retryable: false,
   });
   expect(existsSync(join(root, "vision.jsonl"))).toBe(false);
   expect(() => queue.retryDescription("stale", task.id)).toThrow(/fresh/);
@@ -259,6 +261,7 @@ test("a worker that exits cleanly with excessive output fails only its own task"
   await queue.tick();
   expect(queue.job("describe", task.id)).toMatchObject({
     successorId: successor.id,
+    retryable: false,
   });
   expect(queue.job("describe", successor.id).state).toBe("succeeded");
 });

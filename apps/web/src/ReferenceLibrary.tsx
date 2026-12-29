@@ -2,10 +2,10 @@ import { TextCost } from "./Jobs.js";
 import { CharacterProfiles } from "./CharacterProfiles.js";
 import type { CharacterProfile, PromptRole } from "@genny/contracts";
 import type { JobLists } from "./Jobs.js";
-import { roleName } from "./draft.js";
 import { PromptRoleOptions } from "./PromptReference.js";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import {
+  roleName,
   libraryRoles,
   type Role,
   type Asset,
@@ -46,6 +46,15 @@ export function ReferenceLibrary({
     [query, search] = useState(""),
     [message, report] = useState(""),
     [busy, setBusy] = useState(false);
+  const [available, ready] = useState<boolean>();
+  const check = useCallback(() => {
+    void api<{ available: boolean }>("vision")
+      .then((v) => ready(v.available))
+      .catch(() => ready(false));
+  }, []);
+  useEffect(() => {
+    if (role === "prompt-reference") check();
+  }, [check, role]);
   useEffect(() => {
     modal.current?.showModal();
   }, [dialog]);
@@ -217,6 +226,8 @@ export function ReferenceLibrary({
                       <PromptReference
                         asset={a}
                         initial={target}
+                        available={available}
+                        check={check}
                         jobs={jobs}
                         reload={reload}
                       />

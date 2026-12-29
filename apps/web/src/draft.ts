@@ -9,11 +9,6 @@ import {
 } from "@genny/contracts";
 import type { Library } from "./ReferenceLibrary.js";
 
-export function roleName(role: string) {
-  return role === "style"
-    ? "Artistic style"
-    : role[0].toUpperCase() + role.slice(1);
-}
 export function editSnapshot({ draft, prompts }: RecipeSnapshot) {
   const general = new Map(
     prompts.filter((p) => p.role === "general").map((p) => [p.id, p.text]),

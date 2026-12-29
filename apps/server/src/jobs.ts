@@ -10,9 +10,11 @@ import {
   type PromptRole,
   type ReviewEdit,
   type StudioEvent,
+  canRetryState,
 } from "@genny/contracts";
-import { Problem, digest } from "./common.js";
+import { Problem, keyConflict, digest } from "./common.js";
 import type { Store } from "./store.js";
+import type { ChildControl } from "./inference/child.js";
 import type { Profiles } from "./inference/profiles.js";
 import type { memoryGuard } from "./inference/memory.js";
 
@@ -25,33 +27,50 @@ const filters = {
 };
 export type JobRow = {
   id: string;
-  kind: JobKind;
   dispatch_seq: number;
   state: JobState;
   cancel_requested: number;
   created_at: number;
   next_at: number;
   reason: string | null;
-  batch: string;
-  idx: number;
-  ordinal: number;
-  asset_id: string;
-  target: PromptRole;
-  saved_prompt_id: string | null;
-  successor_id: string | null;
-  extractor_revision: string | null;
-  origin: string;
   model: string;
   image_count: number;
-};
-
-export const table = (job: JobRow) =>
-  job.kind === "generate" ? "attempts" : "library_tasks";
+} & (
+  | {
+      kind: "generate";
+      batch: string;
+      idx: number;
+      ordinal: number;
+      origin: string;
+      asset_id: null;
+      target: null;
+      saved_prompt_id: null;
+      successor_id: null;
+      extractor_revision: null;
+    }
+  | {
+      kind: "describe";
+      batch: null;
+      idx: null;
+      ordinal: null;
+      origin: "prompt-reference";
+      asset_id: string;
+      target: PromptRole;
+      saved_prompt_id: string | null;
+      successor_id: string | null;
+      extractor_revision: string;
+    }
+);
+const tables = {
+  generate: "attempts",
+  describe: "library_tasks",
+} satisfies Record<JobKind, string>;
+export const table = (job: JobRow) => tables[job.kind];
 type Head = { job: JobRow; wait?: string };
 
-export class Jobs {
-  protected stopped = false;
-  protected controller?: {
+export abstract class Jobs {
+  private stopped = false;
+  private controller?: {
     id: string;
     kind: JobKind;
     cancellation: AbortController;
@@ -67,6 +86,93 @@ export class Jobs {
   get db() {
     return this.store.db;
   }
+  private working = false;
+
+  protected abstract dispatch(
+    job: JobRow,
+    control: ChildControl,
+  ): Promise<void>;
+
+  recover() {
+    // The single-owner service starts only after supervisor cleanup.
+    for (const row of this.rows("state IN ('dispatching','running')")) {
+      this.transition(
+        row,
+        row.cancel_requested ? "cancelled" : "interrupted",
+        row.cancel_requested ? undefined : "restart",
+      );
+    }
+  }
+  protected transition(
+    job: JobRow,
+    target: JobState,
+    reason?: string,
+    next = 0,
+    extra?: () => void,
+  ) {
+    const event = this.store.tx(() => {
+      const changed = this.db
+        .prepare(
+          `UPDATE ${table(job)} SET
+        state=?,reason=?,updated_at=?,next_at=?,busy=busy+?,cancel_requested=0
+        WHERE id=? AND state=? AND cancel_requested=?`,
+        )
+        .run(
+          target,
+          reason ?? null,
+          Date.now(),
+          next,
+          reason === "busy" && next ? 1 : 0,
+          job.id,
+          job.state,
+          Number(target === "cancelled"),
+        );
+      if (!changed.changes) return;
+      extra?.();
+      job.state = target;
+      return this.invalidate(job);
+    });
+    if (event) this.notify(event);
+    return !!event;
+  }
+  stop() {
+    this.stopped = true;
+  }
+  get active() {
+    return this.working;
+  }
+  protected current(job: JobRow) {
+    const row = this.lookup(job.kind, job.id);
+    return row.state === job.state && !row.cancel_requested;
+  }
+  async tick() {
+    if (this.working || this.stopped) return;
+    this.working = true;
+    try {
+      const head = this.head();
+      if (!head || head.wait) return;
+      const { job } = head;
+      const abort = new AbortController();
+      this.controller = { kind: job.kind, id: job.id, cancellation: abort };
+      const control: ChildControl = {
+        signal: abort.signal,
+        admitted: () =>
+          this.current(job) && !this.paused(job.model) && this.admitted(job),
+        running: () =>
+          this.current(job) && (!this.memory || this.memory.running()),
+        started: () => {
+          if (!this.transition(job, "running")) abort.abort();
+        },
+      };
+      await this.dispatch(job, control);
+    } catch {
+      this.stop();
+      this.fatal();
+    } finally {
+      this.controller = undefined;
+      this.working = false;
+    }
+  }
   protected changed(batchId: string) {
     const { revision } = this.db
       .prepare(
@@ -75,7 +181,7 @@ export class Jobs {
       .get(batchId)!;
     return { batchId, revision: Number(revision) };
   }
-  protected invalidate(row: JobRow): StudioEvent {
+  private invalidate(row: JobRow): StudioEvent {
     if (row.kind === "generate") return this.changed(row.batch);
     const { revision } = this.db
       .prepare(
@@ -84,17 +190,20 @@ export class Jobs {
       .get(Date.now(), row.id)!;
     return { taskId: row.id, revision: Number(revision) };
   }
-  protected rows(where: string, ...params: SQLInputValue[]) {
+  private rows(where: string, ...params: SQLInputValue[]) {
     return this.db
       .prepare("SELECT * FROM jobs WHERE " + where)
       .all(...params) as JobRow[];
   }
-  protected lookup(kind: JobKind, id: string) {
+  protected lookup<K extends JobKind>(
+    kind: K,
+    id: string,
+  ): Extract<JobRow, { kind: K }> {
     const row = this.rows("kind=? AND id=?", kind, id)[0];
     if (!row) throw missing();
-    return row;
+    return row as Extract<JobRow, { kind: K }>;
   }
-  protected paused(model: string) {
+  private paused(model: string) {
     return (
       this.stopped ||
       this.profiles.paused(model) ||
@@ -103,13 +212,13 @@ export class Jobs {
         .get(model, Date.now())
     );
   }
-  protected admitted(job: JobRow) {
+  private admitted(job: JobRow) {
     if (!this.memory) return true;
     return job.kind === "describe"
       ? this.memory.admit(0, true)
       : this.memory.admit(job.image_count);
   }
-  protected head(): Head | undefined {
+  private head(): Head | undefined {
     const running = this.rows(
       "state IN ('dispatching','running') ORDER BY dispatch_seq LIMIT 1",
     )[0];
@@ -131,7 +240,37 @@ export class Jobs {
       return { job, wait: !this.admitted(job) ? "memory" : undefined };
     }
   }
-  private summary(row: JobRow, head?: Head): JobSummary {
+  // Verify the current checkpoint at most once per page of retry candidates.
+  private revisionReader() {
+    let revision: string | null | undefined;
+    return () => {
+      if (revision === undefined) {
+        try {
+          revision = this.profiles.vision().revision;
+        } catch (error) {
+          if (!(error instanceof Problem)) throw error;
+          revision = null;
+        }
+      }
+      return revision;
+    };
+  }
+  private retryBlock(row: JobRow, revision: () => string | null) {
+    if (
+      row.kind !== "describe" ||
+      !canRetryState(row.state) ||
+      row.successor_id ||
+      this.pending(row.asset_id, row.target)
+    )
+      return "This job cannot be retried.";
+    if (row.reason === "stale" || revision() !== row.extractor_revision)
+      return "Check the extractor and request a fresh description in Library.";
+  }
+  private summary(
+    row: JobRow,
+    head?: Head,
+    revision = this.revisionReader(),
+  ): JobSummary {
     const queued = row.state === "queued";
     const delayed = queued && row.next_at > Date.now();
     let waitReason;
@@ -167,6 +306,7 @@ export class Jobs {
             kind: row.kind,
             assetId: row.asset_id,
             target: row.target,
+            retryable: !this.retryBlock(row, revision),
             successorId: row.successor_id ?? undefined,
             review: row.saved_prompt_id
               ? "saved"
@@ -188,7 +328,8 @@ export class Jobs {
       cursor ?? (asc ? 0 : Number.MAX_SAFE_INTEGER),
     );
     const head = asc ? this.head() : undefined;
-    const items = rows.slice(0, 24).map((r) => this.summary(r, head));
+    const revision = this.revisionReader();
+    const items = rows.slice(0, 24).map((r) => this.summary(r, head, revision));
     return rows.length > 24
       ? { items, cursor: items.at(-1)!.dispatchSeq }
       : { items };
@@ -234,8 +375,7 @@ export class Jobs {
         .prepare("SELECT * FROM library_requests WHERE key=?")
         .get(requestKey);
       if (prior) {
-        if (prior.body_hash !== hash)
-          throw conflict("This key was already used.");
+        if (prior.body_hash !== hash) throw keyConflict();
         return String(prior.task_id);
       }
       const id = create();
@@ -276,19 +416,8 @@ export class Jobs {
   retryDescription(key: string, id: string) {
     const taskId = this.request("retry", key, { id }, () => {
       const prior = this.lookup("describe", id);
-      if (
-        !["failed", "interrupted", "cancelled"].includes(prior.state) ||
-        this.pending(prior.asset_id, prior.target) ||
-        prior.successor_id
-      )
-        throw conflict("This job cannot be retried.");
-      if (
-        prior.reason === "stale" ||
-        this.profiles.vision().revision !== prior.extractor_revision
-      )
-        throw conflict(
-          "The extractor changed. Request a fresh description in Library.",
-        );
+      const block = this.retryBlock(prior, this.revisionReader());
+      if (block) throw conflict(block);
       const task = randomUUID();
       this.db
         .prepare(
@@ -346,8 +475,7 @@ export class Jobs {
       const receipt = this.db
         .prepare("SELECT * FROM cancel_requests WHERE key=?")
         .get(key);
-      if (receipt && receipt.body_hash !== hash)
-        throw conflict("This key was already used.");
+      if (receipt && receipt.body_hash !== hash) throw keyConflict();
       if (kind === "batch") this.store.batch(id);
       else this.lookup(kind, id);
       const rows =
