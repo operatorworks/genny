@@ -34,3 +34,9 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$GENNY_POSE_PYTHON" -IB tests/pose-fea
 ```
 
 Each oriented PNG needs a sibling .observed file replacing the extension. Supply a JSON array of people. Each person is an object mapping decimal landmark indices to independently marked pixel pairs. Include all visible major joints and contact points. Set a sibling .corrected only for manual corrections, using the full array of 33 pixel pairs or nulls per figure. Review raw and corrected results separately. The report is written exclusively, so use a new report path on each run. Count mismatches fail the raw image. The screen requires four raw images including a pair and trio meeting 90% per figure within 5% of the source diagonal and all annotated points correct after edits. This checks detector feasibility independently of generation. It does not test the future editor or qualify arbitrary photos.
+
+## Anatomy experiments
+
+The owner rejected the earlier full-frame study for implausible grips, build drift and disconnected thighs. Versions 7 and 8 extend the portrait crop through the shirt hem and connect the upper thighs below the hip landmarks. Version 7 drew fingers directly. Heretic reproduced their outlines. Version 8 uses shaded overlapping palms, a wider range of torso widths and a separate width estimate for the legs.
+
+On Spark, both variants failed visual inspection on the same three diagnostic scenes (standing pair, standing trio and seated pair). The revised standing figures had more continuous hips. Merged fingers persisted. The portrait-based build estimate still depends on the sleeves and framing. These trials do not qualify the renderer. Preserve the original inputs and the private diagnostic journals separately from any future blind run.
