@@ -829,3 +829,19 @@ aside label[for="main-prompt"] {
     font-size: 17px;
   }
 }
+
+.filters {
+  margin: 14px 0;
+}
+.filters button {
+  padding: 6px 10px;
+}
+.inspector section + section {
+  padding-top: 14px;
+}
+.inspector[open] {
+  padding-bottom: 28px;
+}
+.create {
+  overflow-anchor: none;
+}

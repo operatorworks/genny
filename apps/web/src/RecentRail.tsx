@@ -62,17 +62,20 @@ export function RecentRail({
   blocked: boolean;
 }) {
   const [query, search] = useState("");
+  const [filter, setFilter] = useState("All");
   const match = (s: string) =>
     s.toLowerCase().includes(query.trim().toLowerCase());
   const groups = Map.groupBy(
-    items.filter((b) =>
-      match(
-        [
-          b.snapshot.text,
-          b.snapshot.instruction,
-          ...b.snapshot.prompts.map((p) => p.name),
-        ].join(" "),
-      ),
+    items.filter(
+      (b) =>
+        filter !== "Descriptions" &&
+        match(
+          [
+            b.snapshot.text,
+            b.snapshot.instruction,
+            ...b.snapshot.prompts.map((p) => p.name),
+          ].join(" "),
+        ),
     ),
     (b) =>
       new Date(b.createdAt).toLocaleDateString(undefined, {
@@ -82,7 +85,7 @@ export function RecentRail({
       }),
   );
   const saved = prompts?.filter(
-    (p) => !p.archived && match(p.name + " " + p.text),
+    (p) => filter !== "Images" && !p.archived && match(p.name + " " + p.text),
   );
   return (
     <section className={prompts ? "library" : "recent"}>
@@ -97,6 +100,19 @@ export function RecentRail({
         value={query}
         onChange={(e) => search(e.target.value)}
       />
+      {prompts && (
+        <div className="row filters" role="group" aria-label="Library content">
+          {["All", "Images", "Descriptions"].map((name) => (
+            <button
+              key={name}
+              aria-pressed={filter === name}
+              onClick={() => setFilter(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
       {!groups.size && !saved?.length && (
         <p>{query ? "No matches" : "No results yet"}</p>
       )}

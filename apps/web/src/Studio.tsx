@@ -106,6 +106,7 @@ function Studio() {
   const [edit, update] = useState(empty);
   const [previous, restore] = useState<Editing>();
   const field = useRef<HTMLTextAreaElement>(null);
+  const workspace = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const clean = useRef(edit);
   useEffect(() => {
@@ -122,6 +123,7 @@ function Studio() {
     setItems((old) => merge(old, [b]));
     pick({ batchId: b.id, index: 0 });
     clean.current = edit;
+    workspace.current?.scrollTo({ top: 0 });
   }
   const generation = useGeneration(
     edit,
@@ -141,7 +143,10 @@ function Studio() {
     update(next);
     open(undefined);
     location.hash = "/create";
-    requestAnimationFrame(() => field.current?.focus());
+    requestAnimationFrame(() => {
+      field.current?.focus({ preventScroll: true });
+      field.current?.scrollIntoView({ block: "center" });
+    });
   }
   const batchDraft = current && editSnapshot(current.snapshot);
   function editBatch(clear: boolean) {
@@ -299,6 +304,7 @@ function Studio() {
       {page === "Create" && (
         <main
           className="create"
+          ref={workspace}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
               e.preventDefault();

@@ -18,6 +18,22 @@ async function shot(p: Page, info: TestInfo, name: string) {
         ),
     ),
   ).toBe(true);
+  await p.evaluate(async () => {
+    await Promise.all(
+      [...document.images]
+        .filter((img) => {
+          const box = img.getBoundingClientRect();
+          return (
+            box.width &&
+            box.y < innerHeight &&
+            box.bottom > 0 &&
+            box.x < innerWidth &&
+            box.right > 0
+          );
+        })
+        .map((img) => img.decode().catch(() => {})),
+    );
+  });
   if (process.env.GENNY_SHOTS)
     await p.screenshot({
       path:
@@ -92,11 +108,14 @@ test("stage, keyboard, third result and explicit Turbo edit switch", async ({
   await shot(page, info, "progress");
   await expect(page.locator(".photo")).toHaveCount(4, { timeout: 15000 });
   await page.locator(".strip button").nth(2).click();
+  await expect(page.locator(".frame")).toBeInViewport({ ratio: 0.99 });
   await shot(page, info, "populated");
   await button(page, "Edit").click();
   await expect(page.getByLabel("Change instruction")).toBeFocused();
   await expect(button(page, "Generate edit (1)")).toBeDisabled();
-  await button(page, "Use Qwen Image 2.1").scrollIntoViewIfNeeded();
+  await expect(page.getByLabel("Change instruction")).toBeInViewport({
+    ratio: 0.99,
+  });
   await shot(page, info, "edit");
   await button(page, "Use Qwen Image 2.1").click();
   await page.getByLabel("Change instruction").fill("Cooler shadows");
@@ -118,6 +137,10 @@ test("stage, keyboard, third result and explicit Turbo edit switch", async ({
   await shot(page, info, "people");
   await mode(page, "Library");
   await expect(page.locator(".library .history").first()).toBeVisible();
+  await button(page, "Descriptions").click();
+  await expect(page.locator(".library .history")).toHaveCount(0);
+  await button(page, "Images").click();
+  await expect(page.locator(".library .history img").first()).toBeVisible();
   await shot(page, info, "library");
   await button(page, "Batch " + batch.id.slice(0, 8) + " · result 3").click();
   await expect(
