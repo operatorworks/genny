@@ -148,6 +148,7 @@ export const Board = z.strictObject({
     "composition-v4",
     "composition-v5",
     "composition-v6",
+    "composition-v7",
   ]),
   geometryHash: hash,
   guide: rect,

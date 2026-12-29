@@ -98,7 +98,7 @@ export function gradeArm(arm, board, side, row) {
   assert.equal(row.people.length, board.targets.length);
   assert(
     Number.isInteger(row.count) &&
-      ["contact", "limbs", "clean", "background"].every(
+      ["contact", "limbs", "anatomy", "clean", "background"].every(
         (k) => typeof row[k] === "boolean",
       ),
   );
@@ -141,7 +141,10 @@ export function gradeArm(arm, board, side, row) {
     pass:
       scores.every((s) => s.pass) &&
       row.count === scores.length &&
-      ["contact", "limbs", "clean", "background"].every((k) => row[k] === true),
+      row.contactQuality === "natural" &&
+      ["contact", "limbs", "anatomy", "clean", "background"].every(
+        (k) => row[k] === true,
+      ),
   };
 }
 
@@ -374,6 +377,8 @@ export async function run(env, transport = fetch) {
         targets: board.targets.map((t) => t.points),
         count: null,
         contact: null,
+        contactQuality: null,
+        anatomy: null,
         limbs: null,
         clean: null,
         background: null,

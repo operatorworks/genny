@@ -34,7 +34,7 @@ test.each([
   const b = await draw();
   expect(b.board.targets).toEqual(a.board.targets);
   expect(b.board.cells).toEqual(a.board.cells);
-  expect(b.board.renderer).toBe("composition-v5");
+  expect(b.board.renderer).toBe("composition-v7");
   expect(b.board.preparedHash).not.toBe(a.board.preparedHash);
   photos.reverse();
   expect((await draw()).bytes.equals(a.bytes)).toBe(true);
@@ -68,7 +68,7 @@ test("a seated pose can anchor a support without changing the joint targets", as
   expect(after.board.preparedHash).not.toEqual(before.board.preparedHash);
   s.foreground = { left: 0.1, right: 0.4, top: 0.69, bottom: 0.9 };
   const occluded = await draw();
-  expect(occluded.board.renderer).toBe("composition-v6");
+  expect(occluded.board.renderer).toBe("composition-v7");
   expect(occluded.board.targets).toEqual(after.board.targets);
   const pixel = await sharp(occluded.bytes)
     .extract({ left: 128, top: 389, width: 1, height: 1 })

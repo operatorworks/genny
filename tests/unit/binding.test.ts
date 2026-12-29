@@ -163,6 +163,8 @@ test("blind trial freezes 22 arms, survives lost acknowledgement and fails a mis
         ...row,
         count: b.length,
         contact: true,
+        contactQuality: "natural",
+        anatomy: true,
         limbs: true,
         clean: true,
         background: true,
@@ -171,6 +173,14 @@ test("blind trial freezes 22 arms, survives lost acknowledgement and fails a mis
     score(file);
     const path = dir + "/blind/" + order[0].token + ".json",
       row = read(path);
+    for (const failure of [
+      { anatomy: false },
+      { contactQuality: "unnatural" },
+      { contactQuality: "missing_or_misplaced" },
+    ]) {
+      write(path, { ...row, ...failure });
+      expect(() => score(file)).toThrow();
+    }
     row.people[0].points[15] = null;
     write(path, row);
     expect(() => score(file)).toThrow();

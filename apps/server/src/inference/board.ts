@@ -104,10 +104,22 @@ async function figure(
     const d = distance(from, to);
     return `<g transform="translate(${from}) rotate(${angle})" fill="${c}"><circle r="${r}"/><path d="M0 -${r} L${d} -${t} V${t} L0 ${r}Z"/><circle cx="${d}" r="${t}"/></g>`;
   }
+  // Join both thighs through the pelvis, below the shirt hem. The
+  // inseam begins below the joint centers, even on wide stances.
+  const half = w * 0.57 * build;
+  const [cx, cy] = hips;
+  const kneeRadius = radius * 1.17;
   for (const i of [0, 1]) {
-    legs +=
-      limb(23 + i, 25 + i, radius * 1.5, radius * 1.15, pants) +
-      limb(25 + i, 27 + i, radius * 1.15, radius * 0.82, pants);
+    const knee = points[25 + i];
+    if (knee) {
+      const side = i ? -1 : 1;
+      const outer = cx + side * half;
+      const r = side * kneeRadius;
+      const [kx, ky] = knee;
+      const bend = Math.min(w * 0.44, Math.max(0, (ky - cy) * 0.49));
+      legs += `<path fill="${pants}" d="M${cx - side} ${cy - w * 0.34} L${cx + side * half * 0.92} ${cy - w * 0.34} C${outer} ${cy - w * 0.1} ${outer} ${cy + bend} ${kx + r} ${ky} H${kx - r} Q${cx + side * w * 0.06} ${cy + bend} ${cx - side} ${cy + bend * 0.72}Z"/>`;
+    }
+    legs += limb(25 + i, 27 + i, kneeRadius, radius * 0.82, pants);
     const ankle = points[27 + i];
     if (ankle)
       legs += `<ellipse cx="${ankle[0]}" cy="${ankle[1] + radius * 0.65}" rx="${radius}" ry="${radius * 0.7}" fill="#342f2c"/>`;
@@ -118,14 +130,18 @@ async function figure(
       wrist && elbow
         ? Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0])
         : Math.PI / 2;
-    const reach = clasp ? w * 0.265 : 0;
+    const reach = clasp ? w * 0.17 : 0;
     const cuff: Point | null = wrist
       ? [wrist[0] - Math.cos(angle) * reach, wrist[1] - Math.sin(angle) * reach]
       : null;
     arms +=
       limb(11 + i, 13 + i, radius, radius * 0.85, shirt) +
       limb(13 + i, 15 + i, radius * 0.85, radius * 0.56, shirt, cuff);
-    if (cuff) {
+    if (cuff && wrist && clasp) {
+      // A foreshortened palm with curved fingers across the opposing palm.
+      const skin = color(256, 85);
+      arms += `<g transform="translate(${cuff}) rotate(${(angle * 180) / Math.PI}) scale(${w / 72} ${((i ? -1 : 1) * w) / 72})" fill="${skin}"><path d="M-3 -6 Q7 -7 13 -11 Q24 -11 21 0 Q20 10 10 9 L-3 6Z"/><g stroke="#422312" stroke-opacity=".32" stroke-width=".8">${[0, 1, 2, 3].map((j) => `<rect x="${7 + j * 3.5}" y="${-2 + j}" rx="2" width="4" height="${13 - j}"/>`).join("")}<path d="M4 -6 Q10 -14 20 -9 Q24 -4 14 -5 L9 -2"/></g></g>`;
+    } else if (cuff) {
       const inset =
         (edge(443, i ? 0 : 511, i ? 1 : -1) +
           edge(457, i ? 0 : 511, i ? 1 : -1)) /
@@ -138,12 +154,13 @@ async function figure(
     }
   }
   const nose = points[0] ?? [x, y - 0.39 * h];
-  const sx = (w * build) / 148,
+  const torsoWidth = Math.min(110, Math.max(68, span(290) * 0.34));
+  const sx = (w * build * 0.56) / torsoWidth,
     sy = h / 235;
   const headScale = Math.min(w / 135, (y - nose[1]) / 88);
   const photo = `<image id="p${index}" width="512" height="512" xlink:href="data:image/png;base64,${image.toString("base64")}"/>`;
   const torsoAngle = (Math.atan2(x - hips[0], hips[1] - y) * 180) / Math.PI;
-  const torso = `<g transform="translate(${x} ${y}) rotate(${torsoAngle}) scale(${sx} ${sy}) translate(-256 -186)"><clipPath id="body${index}"><path d="M186 163 Q256 115 326 163 Q313 340 326 412 Q256 433 186 412Z"/></clipPath><use xlink:href="#p${index}" clip-path="url(#body${index})"/></g>`;
+  const torso = `<g transform="translate(${x} ${y}) rotate(${torsoAngle}) scale(${sx} ${sy}) translate(-256 -186)"><clipPath id="body${index}"><path d="M${256 - torsoWidth} 163 Q256 115 ${256 + torsoWidth} 163 V476 Q256 492 ${256 - torsoWidth} 476Z"/></clipPath><use xlink:href="#p${index}" clip-path="url(#body${index})"/></g>`;
   const head =
     headScale > 0
       ? `<g transform="translate(${nose}) scale(${headScale}) translate(-256 -92)"><clipPath id="face${index}"><ellipse cx="256" cy="101" rx="77" ry="100"/></clipPath><use xlink:href="#p${index}" clip-path="url(#face${index})"/></g>`
@@ -234,7 +251,7 @@ export async function renderBoard(
     .toBuffer();
   const board: Board = {
     kind: "board",
-    renderer: scene.foreground ? "composition-v6" : "composition-v5",
+    renderer: "composition-v7",
     geometryHash: digest(scene),
     preparedHash: digest(bytes),
     width,
