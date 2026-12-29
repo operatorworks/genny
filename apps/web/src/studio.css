@@ -517,3 +517,150 @@ dialog.collection header {
   flex: 1;
   margin: 0;
 }
+.cast-add {
+  width: 100%;
+  margin: 0 0 1rem;
+  color: var(--accent);
+  border-color: var(--accent);
+  background: #fff8f5;
+}
+.cast-add:hover {
+  background: #f9ebe5;
+}
+.cast-editor {
+  margin: 0 0 1rem;
+  padding: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  background: #f8f7f2;
+}
+.cast-header,
+.cast-row-head,
+.cast-row-title,
+.cast-row-controls,
+.cast-photo-label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.cast-header,
+.cast-row-head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.cast-header {
+  margin-bottom: 0.4rem;
+}
+.cast-action {
+  padding: 0.3rem 0.6rem;
+  font-size: 0.84rem;
+}
+.cast-note {
+  margin: 0 0 0.6rem;
+  line-height: 1.38;
+}
+.cast-scope-note {
+  margin: 0.6rem 0 0;
+}
+.cast-row {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  padding: 0.55rem 0.65rem;
+  margin-bottom: 0.5rem;
+}
+.cast-row-title {
+  min-width: 0;
+  flex: 1;
+}
+.cast-badge {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: #fff3ee;
+  border: 1px solid #ecc6b8;
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+  white-space: nowrap;
+}
+.cast-row-controls {
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+.cast-row-controls button {
+  padding: 0.18rem 0.45rem;
+  font-size: 0.84rem;
+  line-height: 1.25;
+  border-radius: 0.5rem;
+}
+.cast-editor textarea {
+  min-height: 3.75rem;
+  margin: 0.4rem 0 0.25rem;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.92rem;
+}
+.cast-editor select,
+.cast-editor input {
+  margin: 0.35rem 0 0.55rem;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.92rem;
+}
+.cast-middle {
+  width: 100%;
+  margin: 0 0 0.5rem;
+  padding: 0.4rem 0.7rem;
+  font-size: 0.86rem;
+  border-style: dashed;
+}
+.cast-meta {
+  margin: 0;
+  text-align: right;
+  font-size: 0.78rem;
+}
+.cast-over {
+  color: var(--accent);
+}
+.cast-photo {
+  margin-top: 0.65rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--line);
+}
+.cast-photo-label {
+  display: flex;
+  min-width: 0;
+}
+.cast-photo-label span {
+  overflow-wrap: anywhere;
+}
+.cast-photo-label img {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.35rem;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+@media (max-width: 540px) {
+  .cast-editor textarea,
+  .cast-editor input,
+  .cast-editor select {
+    font-size: 16px;
+  }
+  .cast-row-controls button,
+  .cast-action,
+  .cast-middle {
+    min-width: 40px;
+    min-height: 44px;
+  }
+  .cast-row-head {
+    flex-wrap: wrap;
+  }
+  .cast-row-title {
+    flex: auto;
+  }
+  .cast-editor {
+    padding: 0.65rem;
+  }
+  .cast-row {
+    padding: 0.5rem;
+  }
+}

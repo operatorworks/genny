@@ -1,3 +1,5 @@
+import sharp from "sharp";
+import { saveAsset } from "../../apps/server/src/assets.js";
 import { test, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   mkdtempSync,
@@ -350,4 +352,54 @@ test("a live batch cancel preserves completed images and recovery settles flagge
     settled.slots.slice(1).every((s) => s.attempts[0].state === "cancelled"),
   ).toBe(true);
   expect(settled.slots.slice(1).every((s) => !s.outputId)).toBe(true);
+});
+
+test("person details follow the photo through parent variations and frozen rerolls", async () => {
+  const batch = await queue.submit("one", await input());
+  await queue.tick();
+  const parentOutputId = store.batch(batch.id).slots[0].outputId!;
+  const png = await sharp({
+    create: { width: 18, height: 12, channels: 3, background: "green" },
+  })
+    .png()
+    .toBuffer();
+  const character = await saveAsset(store, png, "Vocalist", "character");
+  const hair = store.prompt("Hair", "Red curls", "hair");
+  const style = store.prompt("Style", "Woodcut", "style");
+  const draft = {
+    ...command.draft,
+    savedPromptIds: [hair.id, style.id],
+    cast: { people: ["A pianist", "A singer"], photoIndex: 1 },
+    character: [character.id],
+  };
+  const variation = { kind: "vary", draft, parentOutputId } as const;
+  const { directives, digest, revision, effectivePrompts } =
+    await queue.preview(variation);
+  const text = effectivePrompts[0];
+  expect(text).toContain(
+    "Person 1 (left, new distinct face): A pianist.\nPerson 2 (right, image 2 identity): A singer. Hair: Red curls.",
+  );
+  expect(text).toContain(
+    "\nArtistic style: Woodcut\nStart with and preserve unchanged details from image 1.",
+  );
+  expect(text).not.toContain("Preserve the character identity");
+  const child = await queue.submit("two", {
+    command: variation,
+    directives,
+    digest,
+    expectedRevision: revision,
+  });
+  store.patch("prompts", hair.id, { archived: true });
+  const reroll = await queue.preview({ kind: "reroll", batchId: child.id });
+  expect(reroll.effectivePrompts[0]).toContain(child.snapshot.text);
+  const noPhoto = await queue.preview({
+    kind: "grid",
+    draft: {
+      ...draft,
+      character: [],
+      savedPromptIds: [style.id],
+      cast: { people: draft.cast.people },
+    },
+  });
+  expect(noPhoto.effectivePrompts[0]).not.toContain("image 2");
 });

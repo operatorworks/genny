@@ -74,18 +74,46 @@ export const Directives = z
   .array(z.string().trim().min(1).max(2048))
   .length(4)
   .refine((a) => new Set(a).size === 4);
-export const RecipeDraft = z.strictObject({
-  model: Model,
-  character: z.array(id).max(9),
-  pose: z.array(id).max(9),
-  poseMode: z.enum(["guide", "photo"]).optional(),
-  scene: z.array(id).max(9),
-  outfit: z.array(id).max(1).optional(),
-  object: z.array(id).max(1).optional(),
-  savedPromptIds: z.array(id).max(64),
-  freeText: z.string().max(2048),
-  directives: Directives.optional(),
-});
+export const Interaction = z.enum(["hug", "kiss", "hands"]);
+export type Interaction = z.infer<typeof Interaction>;
+export const Cast = z
+  .strictObject({
+    people: z.array(z.string().trim().min(1).max(512)).min(2).max(3),
+    interaction: Interaction.optional(),
+    photoIndex: z.int().nonnegative().optional(),
+    signature: z.string().trim().max(200).optional(),
+  })
+  .refine(
+    ({ people, photoIndex, interaction }) =>
+      (!interaction || people.length === 2) &&
+      (photoIndex === undefined || photoIndex < people.length),
+  );
+export type Cast = z.infer<typeof Cast>;
+export const RecipeDraft = z
+  .strictObject({
+    cast: Cast.optional(),
+    model: Model,
+    character: z.array(id).max(9),
+    pose: z.array(id).max(9),
+    poseMode: z.enum(["guide", "photo"]).optional(),
+    scene: z.array(id).max(9),
+    outfit: z.array(id).max(1).optional(),
+    object: z.array(id).max(1).optional(),
+    savedPromptIds: z.array(id).max(64),
+    freeText: z.string().max(2048),
+    directives: Directives.optional(),
+  })
+  .refine(
+    ({ cast, character, pose, scene, outfit, object }) =>
+      !cast ||
+      (character.length <= 1 &&
+        !pose.length &&
+        !scene.length &&
+        !outfit?.length &&
+        !object?.length &&
+        (character.length === 1 ||
+          (cast.photoIndex === undefined && !cast.signature))),
+  );
 export type RecipeDraft = z.infer<typeof RecipeDraft>;
 export function imageIds(draft: RecipeDraft, role: (typeof roles)[number]) {
   return draft[role] ?? [];

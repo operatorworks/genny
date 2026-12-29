@@ -1,3 +1,4 @@
+import { interactionLabels } from "./CastEditor.js";
 import { selectEntry, editSnapshot } from "./draft.js";
 import { Jobs, useReviews } from "./Jobs.js";
 import type { Asset, SavedPrompt } from "@genny/contracts";
@@ -87,6 +88,7 @@ function Studio() {
     select(b.id);
   }
   const batchDraft = current && editSnapshot(current.snapshot);
+  const batchCast = batchDraft?.draft.cast;
   const batchText = batchDraft?.overflow ?? batchDraft?.draft.freeText;
   function editBatch(clear: boolean) {
     if (!current || !batchDraft) return;
@@ -212,9 +214,31 @@ function Studio() {
               <div className="batch-prompt">
                 <strong>Prompt used for this batch</strong>
                 <p>{batchText?.trim() ? batchText : "No main prompt"}</p>
-                <button onClick={() => editBatch(false)}>
-                  Edit as draft
-                </button>{" "}
+                {batchCast && (
+                  <>
+                    <strong>
+                      People from left to right
+                      {batchCast.interaction &&
+                        " · " + interactionLabels[batchCast.interaction]}
+                    </strong>
+                    <p>
+                      {batchCast.people
+                        .map((person, i) => {
+                          const photo =
+                            batchDraft.draft.character.length &&
+                            (batchCast.photoIndex ?? 0) === i;
+                          const label = photo ? " · Photo" : "";
+                          const features =
+                            photo && batchCast.signature
+                              ? " · " + batchCast.signature
+                              : "";
+                          return `${i + 1}${label} — ${person}${features}`;
+                        })
+                        .join("\n")}
+                    </p>
+                  </>
+                )}
+                <button onClick={() => editBatch(false)}>Edit as draft</button>{" "}
                 {!!batchText?.trim() && (
                   <button onClick={() => editBatch(true)}>
                     Use without main prompt

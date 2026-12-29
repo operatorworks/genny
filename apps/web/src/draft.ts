@@ -46,7 +46,20 @@ function applyEntry(
   const same = (id: string) =>
     library.prompts.some((p) => p.id === id && p.role === role);
   const ids = draft.savedPromptIds;
-  if (role === "general" && "text" in entry) {
+  if (draft.cast && !("text" in entry)) {
+    if (role !== "character")
+      return {
+        draft,
+        conflicts,
+        error:
+          "Describe the scene and each person's outfit and pose in text when using people.",
+      };
+    if (draft.character.length && !draft.character.includes(id))
+      conflicts.push("character photo and its identifying details");
+    next.character = [id];
+    if (!draft.character.includes(id))
+      next.cast = { ...draft.cast, signature: undefined };
+  } else if (role === "general" && "text" in entry) {
     next.freeText = entry.text;
     next.savedPromptIds = ids.filter((id) => !same(id));
   } else {
@@ -143,7 +156,11 @@ export function applyCharacterProfile(
       library,
     );
     if (character || result.conflicts.length) {
-      conflicts.push(role);
+      conflicts.push(
+        character && draft.cast?.signature
+          ? "character photo and distinctive features"
+          : role,
+      );
       if (keep) continue;
     }
     if (result.error) return { draft, conflicts, error: result.error };
