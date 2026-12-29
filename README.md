@@ -14,6 +14,10 @@ Choose a photo or saved prompt under **References**, or use **Browse library** t
 
 ### Choose what a reference contributes
 
+The canvas shows the main prompt saved with the selected batch. Choose **Edit as draft** to revise it or **Use without main prompt** to keep its references and start with empty main text. **Clear prompt** affects the current draft. **Preview prompts** shows the full text for each image, including automatic reference instructions and variation directions. Reroll always uses the frozen batch text.
+
+In **Library**, choose **prompt** and **Edit prompt** to change its name and text. Existing batches keep their original text. A general prompt already copied into a draft is independent of its library entry. Select the edited version again to replace the draft copy.
+
 A **General** prompt replaces the entire main text. You can edit it immediately. **Artistic style** and other scoped descriptions stay separate. For example, select a watercolor style, change “A lighthouse” to “A sailboat” and keep the same style. Replacing watercolor with ink leaves the sailboat in place. A saved description uses no image slot. Remove descriptions of competing people from the main text when combining identity and pose.
 
 Choose **Prompt reference** to keep a source photo in Library. Pick **Describe as**, then **Create prompt**. Open **Jobs**, correct invented details, and choose **Save to prompts**. Save draft keeps an unfinished review on the server. Only acknowledged changes survive a browser restart. You can also write a prompt manually. Generating never runs extraction or includes the description's source photo.

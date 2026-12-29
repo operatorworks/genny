@@ -38,6 +38,7 @@ export function ReferenceLibrary({
   dialog: boolean;
   output?: string;
 }) {
+  const [editing, edit] = useState<SavedPrompt>();
   const [manual, setManual] = useState("");
   const [target, choose] = useState<PromptRole>("general");
   const [notice, notify] = useState("");
@@ -58,11 +59,11 @@ export function ReferenceLibrary({
   useEffect(() => {
     modal.current?.showModal();
   }, [dialog]);
-  async function save(action: () => Promise<unknown>) {
+  async function save(action?: () => Promise<unknown>) {
     report("");
     setBusy(true);
     try {
-      await action();
+      await action?.();
       await refresh();
     } catch (e) {
       report((e as Error).message);
@@ -116,6 +117,8 @@ export function ReferenceLibrary({
             name="role"
             value={role}
             onChange={(e) => {
+              edit(undefined);
+              report("");
               setRole(e.target.value as typeof role);
               choose("general");
             }}
@@ -180,7 +183,7 @@ export function ReferenceLibrary({
       {!output && (
         <CharacterProfiles library={library} save={save} busy={busy} />
       )}
-      {message && <p role="alert">{message}</p>}
+      {!editing && message && <p role="alert">{message}</p>}
       {!output && (
         <>
           <input
@@ -199,8 +202,9 @@ export function ReferenceLibrary({
             {choices
               .filter(
                 (a) =>
-                  !a.archived &&
-                  a.name.toLowerCase().includes(query.toLowerCase()),
+                  editing?.id === a.id ||
+                  (!a.archived &&
+                    a.name.toLowerCase().includes(query.toLowerCase())),
               )
               .map((a) => {
                 const patch = (data: object) =>
@@ -211,6 +215,77 @@ export function ReferenceLibrary({
                       undefined,
                       "PATCH",
                     ),
+                  );
+                if (editing?.id === a.id)
+                  return (
+                    <article key={a.id}>
+                      <form
+                        aria-label="Edit saved prompt"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const data = new FormData(event.currentTarget);
+                          const value =
+                            event.currentTarget.querySelector(
+                              "textarea",
+                            )!.value;
+                          void save(async () => {
+                            await api<SavedPrompt>(
+                              "prompts/" + editing.id,
+                              {
+                                name: data.get("name"),
+                                text:
+                                  value === editing.text.replace(/\r\n?/g, "\n")
+                                    ? editing.text
+                                    : value,
+                                expectedName: editing.name,
+                                expectedText: editing.text,
+                              },
+                              undefined,
+                              "PATCH",
+                            );
+                            search("");
+                            edit(undefined);
+                          });
+                        }}
+                      >
+                        <label>
+                          Prompt name
+                          <input
+                            required
+                            maxLength={120}
+                            name="name"
+                            defaultValue={editing.name}
+                            disabled={busy}
+                          />
+                        </label>
+                        <label>
+                          Prompt text
+                          <textarea
+                            required
+                            name="text"
+                            defaultValue={editing.text}
+                            disabled={busy}
+                          />
+                        </label>
+                        {message && <p role="alert">{message}</p>}
+                        <div className="row">
+                          <button className="primary" disabled={busy}>
+                            Save changes
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              report("");
+                              edit(undefined);
+                              if (message) void save();
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    </article>
                   );
                 return (
                   <article key={a.id}>
@@ -234,18 +309,30 @@ export function ReferenceLibrary({
                     )}
                     <div className="row">
                       {a.role !== "prompt-reference" && (
-                        <button onClick={() => notify(add(a))}>
+                        <button disabled={busy} onClick={() => notify(add(a))}>
                           + {a.name}
                         </button>
                       )}
-                      <button
-                        onClick={() => {
-                          const name = prompt("New name", a.name);
-                          if (name) void patch({ name });
-                        }}
-                      >
-                        Rename
-                      </button>
+                      {"text" in a ? (
+                        <button
+                          disabled={busy || !!editing}
+                          onClick={() => {
+                            report("");
+                            edit(a);
+                          }}
+                        >
+                          Edit prompt
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            const name = prompt("New name", a.name);
+                            if (name) void patch({ name });
+                          }}
+                        >
+                          Rename
+                        </button>
+                      )}
                       <button onClick={() => void patch({ archived: true })}>
                         Archive
                       </button>

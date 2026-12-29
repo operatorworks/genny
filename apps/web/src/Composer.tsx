@@ -53,6 +53,8 @@ export function Composer({
     command: Command;
     preview: Preview;
     key: string;
+    submitted: boolean;
+    selection: string;
   }>();
   const [message, report] = useState(""),
     [busy, working] = useState(false);
@@ -89,6 +91,18 @@ export function Composer({
                     "No qualified profile for these inputs. Change model or reference count.")
                   : "";
   const locked = kind === "reroll";
+  const selection = JSON.stringify([
+    draft.savedPromptIds.map((id) => library.prompts.find((p) => p.id === id)),
+    roles
+      .flatMap((role) => imageIds(draft, role))
+      .map((id) => library.assets.find((a) => a.id === id)),
+    profile?.revision,
+  ]);
+  const prepared =
+    pending?.edit === edit &&
+    (pending.submitted || pending.selection === selection)
+      ? pending
+      : undefined;
   async function prepare() {
     const command: Command =
       kind === "grid"
@@ -99,15 +113,26 @@ export function Composer({
             ? { kind, draft, parentOutputId: parent! }
             : { kind, draft, parentOutputId: parent!, instruction };
     const result = await api<Preview>("preview", command);
-    return { edit, command, preview: result, key: crypto.randomUUID() };
+    return {
+      edit,
+      command,
+      preview: result,
+      key: crypto.randomUUID(),
+      selection,
+      submitted: false,
+    };
   }
-  async function act() {
+  async function act(previewOnly = false) {
     working(true);
     report("");
     try {
       // Keep the same frozen request and key if the batch acknowledgement is lost.
-      const request = pending?.edit === edit ? pending : await prepare();
-      setPending(request);
+      const request =
+        prepared && (prepared.submitted || !previewOnly)
+          ? prepared
+          : await prepare();
+      setPending({ ...request, submitted: request.submitted || !previewOnly });
+      if (previewOnly) return;
       const {
         directives,
         revision: expectedRevision,
@@ -121,10 +146,8 @@ export function Composer({
       setPending(undefined);
       done(batch);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        setPending(undefined);
-        report("The generation settings changed. Select Generate again.");
-      } else report((e as Error).message);
+      if (e instanceof ApiError && e.status === 409) setPending(undefined);
+      report((e as Error).message);
     } finally {
       working(false);
     }
@@ -166,24 +189,49 @@ export function Composer({
             ? "● Ready · " + profile.settings?.width + " px"
             : (profile?.reason ?? "Profile unavailable")}
         </small>
-        <label>
-          Prompt
-          <textarea
-            placeholder="Describe the image you have in mind…"
-            value={edit.overflow ?? draft.freeText}
-            onChange={(e) =>
-              update({
-                ...edit,
-                overflow:
-                  e.target.value.length > 2048 ? e.target.value : undefined,
-                draft: {
-                  ...draft,
-                  freeText: e.target.value.length > 2048 ? "" : e.target.value,
-                },
-              })
-            }
-          />
-        </label>
+        <label htmlFor="main-prompt">Prompt</label>
+        <textarea
+          id="main-prompt"
+          placeholder="Describe the image you have in mind…"
+          value={edit.overflow ?? draft.freeText}
+          onChange={(e) =>
+            update({
+              ...edit,
+              overflow:
+                e.target.value.length > 2048 ? e.target.value : undefined,
+              draft: {
+                ...draft,
+                freeText: e.target.value.length > 2048 ? "" : e.target.value,
+              },
+            })
+          }
+        />
+        {!locked && (edit.overflow || draft.freeText) && (
+          <div className="prompt-actions">
+            <small>
+              {(edit.overflow ?? draft.freeText).length} characters · stays in
+              this draft until cleared
+            </small>
+            <button
+              onClick={() => {
+                update({
+                  ...edit,
+                  overflow: undefined,
+                  draft: { ...draft, freeText: "" },
+                });
+                document.getElementById("main-prompt")?.focus();
+              }}
+            >
+              Clear prompt
+            </button>
+          </div>
+        )}
+        {locked && (
+          <small>
+            Reroll reuses the saved batch. Choose Edit as draft to change the
+            prompt.
+          </small>
+        )}
         {(kind === "refine" || (locked && instruction)) && (
           <label>
             Change instruction
@@ -414,8 +462,26 @@ export function Composer({
         </button>
       )}
       {message && <p role="alert">{message}</p>}
-      <button className="primary" disabled={!!issue || busy} onClick={act}>
-        {busy ? "Submitting…" : kind === "refine" ? "Generate 1" : "Generate 4"}
+      <button disabled={!!issue || busy} onClick={() => void act(true)}>
+        Preview prompts
+      </button>
+      {prepared && (
+        <div className="prompt-preview">
+          <strong>Full prompts for this draft</strong>
+          {prepared.preview.effectivePrompts.map((text, i) => (
+            <details key={i} open={i === 0}>
+              <summary>Image {i + 1}</summary>
+              <p>{text}</p>
+            </details>
+          ))}
+        </div>
+      )}
+      <button
+        className="primary"
+        disabled={!!issue || busy}
+        onClick={() => void act()}
+      >
+        {busy ? "Working…" : kind === "refine" ? "Generate 1" : "Generate 4"}
       </button>
     </aside>
   );

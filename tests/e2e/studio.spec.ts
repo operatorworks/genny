@@ -228,7 +228,10 @@ test("reconnect after gateway error, edit long prompt and retry a failed tile", 
     }
     await route.continue();
   });
-  const retry = page.locator(".tile").first().getByRole("button", { name: "Retry", exact: true });
+  const retry = page
+    .locator(".tile")
+    .first()
+    .getByRole("button", { name: "Retry", exact: true });
   await expect(retry).toBeVisible();
   await retry.click();
   await expect(page.locator(".photo")).toHaveCount(4, { timeout: 12000 });
@@ -444,7 +447,8 @@ test("choose a library pose directly in Studio and switch from text-only Turbo",
   await add.click();
   await expect(page.locator("aside .chip")).toContainText("pose / " + name);
   await page.getByRole("button", { name: "Use Qwen Image 2.1" }).click();
-  await expect(page.getByText("Preview prompts")).toHaveCount(0);
+  await expect(page.locator(".prompt-preview")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Generate 4" })).toBeEnabled();
   const submitted = page.waitForResponse(
     (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
   );
@@ -594,4 +598,45 @@ test("cancel paused generation and retry a single tile after reload", async ({
     await request.post("/fixture/resume", { headers });
   }
   await expect(page.locator(".photo")).toHaveCount(1, { timeout: 12000 });
+});
+
+test("edit a saved prompt and preserve local changes on conflict", async ({
+  page,
+  request,
+}, info) => {
+  const name = "Sketch " + info.project.name;
+  const created = await request.post("/api/v1/prompts", {
+    headers: { origin: "http://127.0.0.1:4179" },
+    data: { name, text: "Ink", role: "general" },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { id } = await created.json();
+  await page.goto("/#/library");
+  const prompts = () =>
+    page.locator('select[name="role"]').selectOption("prompt");
+  await prompts();
+  const card = page.getByRole("article").filter({ hasText: name });
+  const editor = page.getByRole("form", { name: "Edit saved prompt" });
+  await card.getByRole("button", { name: "Edit prompt" }).click();
+  await expect(editor.getByLabel("Prompt text")).toHaveValue("Ink");
+  await editor.getByLabel("Prompt name").fill(name + " revised");
+  await editor.getByLabel("Prompt text").fill("Blue ink");
+  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(card.getByText("Blue ink")).toBeVisible();
+  await page.reload();
+  await prompts();
+  await card.getByRole("button", { name: "Edit prompt" }).click();
+  await editor.getByLabel("Prompt text").fill("Local ink");
+  const rename = await request.patch("/api/v1/prompts/" + id, {
+    data: { name: name + " remote" },
+    headers: { origin: "http://127.0.0.1:4179" },
+  });
+  expect(rename.ok()).toBeTruthy();
+  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(editor.getByRole("alert")).toBeVisible();
+  await expect(editor.getByLabel("Prompt text")).toHaveValue("Local ink");
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await card.getByRole("button", { name: "+ " + name + " remote" }).click();
+  await page.getByRole("link", { name: "Studio" }).click();
+  await expect(page.locator("#main-prompt")).toHaveValue(/Blue ink/);
 });
