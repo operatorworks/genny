@@ -34,7 +34,7 @@ test.each([
   const b = await draw();
   expect(b.board.targets).toEqual(a.board.targets);
   expect(b.board.cells).toEqual(a.board.cells);
-  expect(b.board.renderer).toBe("composition-v4");
+  expect(b.board.renderer).toBe("composition-v5");
   expect(b.board.preparedHash).not.toBe(a.board.preparedHash);
   photos.reverse();
   expect((await draw()).bytes.equals(a.bytes)).toBe(true);
@@ -49,4 +49,23 @@ test("rejects duplicate figures, missing torsos and malformed coordinates", () =
   const u = scene();
   u.figures[1].id = u.figures[0].id;
   expect(PoseScene.safeParse(u).success).toBe(false);
+});
+
+test("a seated pose can anchor a support without changing the joint targets", async () => {
+  const s = scene(512, 512),
+    photos = await portraits();
+  const draw = () =>
+    renderBoard(
+      s,
+      (id) => photos[s.order.indexOf(id)],
+      { width: 512, height: 512 },
+      512,
+    );
+  const before = await draw();
+  s.seat = { left: 0.1, right: 0.9, top: 0.66, floor: 0.87 };
+  const after = await draw();
+  expect(after.board.targets).toEqual(before.board.targets);
+  expect(after.board.preparedHash).not.toEqual(before.board.preparedHash);
+  s.seat.floor = 0.4;
+  expect(PoseScene.safeParse(s).success).toBe(false);
 });

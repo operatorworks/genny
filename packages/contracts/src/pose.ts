@@ -68,6 +68,10 @@ export const PoseScene = z
       }),
     ]),
     expectedCount: count.optional(),
+    seat: z
+      .strictObject({ left: unit, right: unit, top: unit, floor: unit })
+      .refine((s) => s.left < s.right && s.top < s.floor)
+      .optional(),
     figures: z.array(figure).min(1).max(3),
     order: z.array(z.uuid()).min(1).max(3),
   })
@@ -138,6 +142,7 @@ export const Board = z.strictObject({
     "composition-v2",
     "composition-v3",
     "composition-v4",
+    "composition-v5",
   ]),
   geometryHash: hash,
   guide: rect,

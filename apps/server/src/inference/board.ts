@@ -92,7 +92,7 @@ async function figure(
       wrist && elbow
         ? Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0])
         : Math.PI / 2;
-    const reach = clasp ? radius * 0.85 : 0;
+    const reach = clasp ? w * 0.265 : 0;
     const cuff: Point | null = wrist
       ? [wrist[0] - Math.cos(angle) * reach, wrist[1] - Math.sin(angle) * reach]
       : null;
@@ -108,7 +108,7 @@ async function figure(
       const center = i ? inset : 511 - inset;
       const clip = "wrist" + index + "-" + i;
       const wristScale = w / 174;
-      arms += `<g transform="translate(${cuff}) rotate(${(angle * 180) / Math.PI - 90}) scale(${wristScale} ${wristScale * (clasp ? 0.7 : 1)})"><clipPath id="${clip}"><path d="M-14 -6 Q-19 24 -12 49 Q-5 65 10 56 Q19 41 13 -6Z"/></clipPath><g clip-path="url(#${clip})"><use xlink:href="#p${index}" x="-${center}" y="-435"/></g></g>`;
+      arms += `<g transform="translate(${cuff}) rotate(${(angle * 180) / Math.PI - 90}) scale(${wristScale} ${wristScale * (clasp ? 0.92 : 1)})"><clipPath id="${clip}"><path d="M-14 -6 Q-19 24 -12 49 Q-5 65 10 56 Q19 41 13 -6Z"/></clipPath><g clip-path="url(#${clip})"><use xlink:href="#p${index}" x="-${center}" y="-435"/></g></g>`;
     }
   }
   const nose = points[0] ?? [x, y - 0.39 * h];
@@ -117,7 +117,7 @@ async function figure(
   const headScale = Math.min(w / 135, (y - nose[1]) / 88);
   const photo = `<image id="p${index}" width="512" height="512" xlink:href="data:image/png;base64,${image.toString("base64")}"/>`;
   const torsoAngle = (Math.atan2(x - hips[0], hips[1] - y) * 180) / Math.PI;
-  const torso = `<g transform="translate(${x} ${y}) rotate(${torsoAngle}) scale(${sx} ${sy}) translate(-256 -186)"><clipPath id="body${index}"><path d="M186 163 Q256 115 326 163 L334 427 Q256 459 178 427Z"/></clipPath><use xlink:href="#p${index}" clip-path="url(#body${index})"/></g>`;
+  const torso = `<g transform="translate(${x} ${y}) rotate(${torsoAngle}) scale(${sx} ${sy}) translate(-256 -186)"><clipPath id="body${index}"><path d="M186 163 Q256 115 326 163 Q313 340 326 412 Q256 433 186 412Z"/></clipPath><use xlink:href="#p${index}" clip-path="url(#body${index})"/></g>`;
   const head =
     headScale > 0
       ? `<g transform="translate(${nose}) scale(${headScale}) translate(-256 -92)"><clipPath id="face${index}"><ellipse cx="256" cy="101" rx="77" ry="100"/></clipPath><use xlink:href="#p${index}" clip-path="url(#face${index})"/></g>`
@@ -166,6 +166,15 @@ export async function renderBoard(
     };
   });
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${side} ${side}"><rect width="100%" height="100%" fill="#dad7d0"/>`;
+  if (scene.seat) {
+    const { left, right, top, floor } = scene.seat;
+    const x = offsetX + left * scale * scene.width,
+      y = offsetY + top * scale * scene.height;
+    const w = (right - left) * scale * scene.width,
+      h = (floor - top) * scale * scene.height;
+    const thickness = Math.min(w * 0.12, h * 0.12);
+    svg += `<g transform="translate(${x} ${y})" fill="#775435"><rect x="${w * 0.08}" y="0" width="${thickness}" height="${h}"/><rect x="${w * 0.92 - thickness}" y="0" width="${thickness}" height="${h}"/><rect width="${w}" height="${thickness}" fill="#aa7849"/><rect width="${w}" height="${thickness * 0.3}" fill="#cfab7c"/></g>`;
+  }
   for (const [i, id] of scene.order.entries()) {
     const target = targets.find((t) => t.figureId === id)!;
     const neighbors = targets
@@ -180,7 +189,7 @@ export async function renderBoard(
     .toBuffer();
   const board: Board = {
     kind: "board",
-    renderer: "composition-v4",
+    renderer: "composition-v5",
     geometryHash: digest(scene),
     preparedHash: digest(bytes),
     width,
