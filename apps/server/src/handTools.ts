@@ -1,6 +1,11 @@
 import sharp from "sharp";
 import { z } from "zod";
-import { id } from "@genny/contracts";
+import {
+  id,
+  gripMasksOverlap,
+  gripRadius,
+  gripFeather,
+} from "@genny/contracts";
 import type { Store } from "./store.js";
 import { Problem } from "./common.js";
 import { planGripEdits } from "./inference/grips.js";
@@ -47,9 +52,7 @@ export async function handImage(store: Store, batchId: string, query: unknown) {
       !region ||
       !output ||
       child.parentOutputId !== parent ||
-      patches.some(
-        (p) => Math.hypot(p.left - region.left, p.top - region.top) < 56,
-      )
+      patches.some((p) => gripMasksOverlap(p, region))
     )
       throw new Problem(
         422,
@@ -59,8 +62,8 @@ export async function handImage(store: Store, batchId: string, query: unknown) {
     const bytes = store.image(output);
     patches.push({
       ...region,
-      radius: 28,
-      feather: 7,
+      radius: gripRadius,
+      feather: gripFeather,
       bytes: region.mirror ? await sharp(bytes).flop().png().toBuffer() : bytes,
     });
   }

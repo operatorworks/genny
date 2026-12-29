@@ -1,5 +1,5 @@
 import { bones, imageUrl, type Mapped } from "@genny/contracts";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { move, names, type Figure } from "./poseDraft.js";
 export const colors = { A: "#64e5ff", B: "#ffc068", C: "#ed9aff" };
 export function PoseCanvas({
@@ -24,6 +24,12 @@ export function PoseCanvas({
     [opacity, fade] = useState(0.75),
     [lines, toggle] = useState(true);
   const svg = useRef<SVGSVGElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // With the tray below the image, adding a person can leave the new pose offscreen.
+    if (scene.figures.length > 1 && matchMedia("(max-width: 760px)").matches)
+      viewport.current?.scrollIntoView({ block: "center" });
+  }, [scene.figures.length]);
   const drag = useRef<{
     f: Figure;
     index: number;
@@ -39,11 +45,13 @@ export function PoseCanvas({
   const unit = Math.max(w, h) / 512;
   return (
     <div className="pose-work">
-      <div className="pose-scroll">
+      <div className="pose-scroll" ref={viewport}>
         <svg
           ref={svg}
           viewBox={`0 0 ${w} ${h}`}
-          style={{ width: zoom * 100 + "%" }}
+          style={{
+            width: `min(${zoom * 100}%, var(--pose-height) * ${(zoom * w) / h})`,
+          }}
           aria-label="Pose canvas"
           onPointerMove={(e) => {
             const d = drag.current;

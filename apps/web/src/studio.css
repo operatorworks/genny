@@ -848,12 +848,14 @@ aside label[for="main-prompt"] {
 }
 .pose-scroll {
   overflow: auto;
-  max-height: 65dvh;
+  --pose-height: 62dvh;
+  max-height: var(--pose-height);
   background: #101822;
   border-radius: 12px;
 }
 .pose-scroll svg {
   display: block;
+  margin-inline: auto;
   max-width: none;
   user-select: none;
 }
@@ -913,7 +915,7 @@ aside label[for="main-prompt"] {
     overflow: visible;
   }
   .pose-scroll {
-    max-height: 49dvh;
+    --pose-height: 49dvh;
   }
 }
 .comparison {

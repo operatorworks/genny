@@ -8,7 +8,7 @@ import {
   type Command,
   type QualifiedProfile,
   type Preview,
-  RecipeDraft,
+  type RecipeDraft,
   type Submit,
 } from "@genny/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -66,17 +66,6 @@ export function generation(
       return "Shorten the main prompt to 2048 characters or replace it.";
     if (draft.directives && !Directives.safeParse(draft.directives).success)
       return "Give all four directions distinct text, up to 2048 characters each.";
-    if (draft.mapped) {
-      const { scene, bindings } = draft.mapped;
-      if (kind !== "grid" && kind !== "reroll")
-        return "Start a new pose or repeat the saved result.";
-      if (scene.expectedCount && scene.expectedCount !== scene.figures.length)
-        return "Match the figure count or revise the target.";
-      if (bindings.length !== scene.figures.length)
-        return "Assign one portrait to each figure.";
-      if (!RecipeDraft.safeParse(draft).success)
-        return "Check torso joints, distinct portraits and directions.";
-    }
     if (count > 9) return "Remove references to keep nine or fewer.";
     if (switchToBase)
       return "Turbo unavailable for these inputs. Switch to base Qwen to keep your references.";
@@ -142,8 +131,6 @@ export function useGeneration(
     roles
       .flatMap((role) => imageIds(draft, role))
       .map((id) => library.assets.find((a) => a.id === id)),
-    profile?.revision,
-    profile?.available,
   ]);
 
   const [preview, previewed] = useState<Request>();

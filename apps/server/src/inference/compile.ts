@@ -42,11 +42,11 @@ export function compile(
   profile: Pick<Profile, "maxPromptBytes">,
   directives?: string[],
   exclude: string[] = [],
-  refine = false,
+  singlePrompt = false,
 ) {
-  const chosen = refine ? [] : (directives ?? draw(exclude));
+  const chosen = singlePrompt ? [] : (directives ?? draw(exclude));
   if (
-    refine
+    singlePrompt
       ? directives?.length
       : !Directives.safeParse(chosen).success ||
         chosen.some((d) => d.trim() !== d || exclude.includes(d))
@@ -56,7 +56,7 @@ export function compile(
       "directives",
       "Use four distinct new directives for a grid and none for a refinement.",
     );
-  const effectivePrompts = refine
+  const effectivePrompts = singlePrompt
     ? [text]
     : chosen.map(
         (d) =>

@@ -279,7 +279,10 @@ test.each([2, 3])(
       ).rejects.toMatchObject({ code: "detail" });
       store.db.exec("UPDATE assets SET archived=1 WHERE role='character'");
       expect((await post("preview", command)).statusCode).toBe(409);
+      const reads = vi.spyOn(store, "read");
       const repeat = await q.preview({ kind: "reroll", batchId: b.id });
+      expect(reads.mock.calls).toEqual([[p.mapped!.preparedHash]]);
+      reads.mockRestore();
       expect(repeat.mapped).toEqual(p.mapped);
       expect(repeat.effectivePrompts).toEqual(p.effectivePrompts);
     } finally {

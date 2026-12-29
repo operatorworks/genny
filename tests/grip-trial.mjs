@@ -1,21 +1,22 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { setTimeout as wait } from "node:timers/promises";
 import sharp from "sharp";
-import { Batch, Preview, id } from "@genny/contracts";
+import { Batch, Preview, id, gripRadius, gripFeather } from "@genny/contracts";
 import { planGripEdits } from "../apps/server/dist/inference/grips.js";
-import { blendDetails } from "./grip-study.mjs";
+import { blendDetails } from "../apps/server/dist/inference/blend.js";
 import {
   arms,
   openTrial,
   runAssignments,
+  runFrozenBatch,
+  gradingSheet,
   pin,
   directory,
   shuffle,
   gradeArm,
 } from "./heretic-binding.mjs";
-import { privateFixture, read, write, submit } from "./benchmark/protocol.mjs";
+import { privateFixture, read, write } from "./benchmark/protocol.mjs";
 
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 // Five layouts with both assignments. Preserve the full qualification matrix separately.
@@ -109,77 +110,27 @@ async function freezeShot(session, base, record, entry, arm) {
   return { parentId, hash: sha(parent), edits };
 }
 async function refine(session, path, edit) {
-  const { api, image, spec, profile, samples } = session;
-  const { payload, prompt, preparedHash } = edit;
-  const prior = existsSync(path) ? read(path) : undefined;
-  if (prior) {
-    assert.equal(prior.route, "batches");
-    assert.equal(prior.body, JSON.stringify(payload));
-  }
-  samples.length = 0;
-  const active = await api("jobs?view=active");
-  assert(
-    !active.cursor &&
-      active.items.every(
-        (j) =>
-          j.kind === "generate" &&
-          prior &&
-          (!prior.id || j.batchId === prior.id),
-      ),
+  const { payload, preparedHash } = edit;
+  const { output: bytes, snapshot: s } = await runFrozenBatch(
+    session,
+    path,
+    edit,
+    preparedHash,
+    (batch) => {
+      assert.equal(batch.parentOutputId, payload.command.parentOutputId);
+      assert.equal(batch.snapshot.inputs[0].preparedHash, preparedHash);
+      assert.deepEqual(batch.snapshot.region, payload.command.region);
+      assert.deepEqual(batch.snapshot.settings, session.profile.settings);
+    },
   );
-  const entry = await submit(path, () => ({ route: "batches", payload }), api);
-  assert(active.items.every((j) => j.batchId === entry.id));
-  const route = "batches/" + id.parse(entry.id),
-    deadline = Date.now() + spec.budgetMs;
-  for (;;) {
-    const batch = Batch.parse(await api(route)),
-      s = batch.snapshot;
-    assert(
-      batch.id === entry.id &&
-        batch.kind === "refine" &&
-        batch.parentOutputId === payload.command.parentOutputId,
-    );
-    assert(
-      s.revision === profile.revision &&
-        s.profileId === profile.id &&
-        s.text === prompt &&
-        s.inputs[0].preparedHash === preparedHash,
-    );
-    assert.deepEqual(s.region, payload.command.region);
-    assert.deepEqual(s.settings, profile.settings);
-    const slot = batch.slots[0];
-    assert(
-      slot.attempts.length === 1 && slot.attempts[0].effectivePrompt === prompt,
-    );
-    if (batch.status === "active") {
-      assert(Date.now() < deadline);
-      await wait(1000);
-      continue;
-    }
-    assert(
-      batch.status === "complete" && slot.attempts[0].state === "succeeded",
-    );
-    assert.equal(sha(await image(route + "/inputs/0/image")), preparedHash);
-    const bytes = await image(asset(slot.outputId));
-    if (!existsSync(path + ".result"))
-      write(path + ".result", {
-        output: sha(bytes),
-        elapsedMs: Date.now() - entry.start,
-        resumed: !!prior,
-        minAvailableKiB: Math.min(...samples),
-      });
-    assert.equal(sha(bytes), read(path + ".result").output);
-    const shoulder = edit.owners[1].joint < 13;
-    return {
-      ...s.region,
-      bytes: s.region.mirror
-        ? await sharp(bytes).flop().png().toBuffer()
-        : bytes,
-      radius: shoulder ? 34 : 28,
-      feather: 7,
-      protectBackdrop: shoulder,
-    };
-  }
+  const shoulder = edit.owners[1].joint < 13;
+  return {
+    ...s.region,
+    bytes: s.region.mirror ? await sharp(bytes).flop().png().toBuffer() : bytes,
+    radius: shoulder ? 34 : gripRadius,
+    feather: gripFeather,
+    protectBackdrop: shoulder,
+  };
 }
 export async function runGripTrial(env, base, transport = fetch) {
   const session = await openTrial(env, transport);
@@ -251,26 +202,10 @@ export async function runGripTrial(env, base, transport = fetch) {
       parent: hash,
       count: patches.length,
     });
-    const targets = records[order[index].i].board.targets.map((t) => t.points);
     if (!existsSync(file + ".json"))
       write(file + ".json", {
-        targets,
-        count: null,
-        contact: null,
-        contactQuality: null,
+        ...gradingSheet(records[order[index].i].board),
         handIdentity: null,
-        limbs: null,
-        anatomy: null,
-        clean: null,
-        background: null,
-        people: targets.map(() => ({
-          characterAssetId: null,
-          face: null,
-          hair: null,
-          body: null,
-          outfit: null,
-          points: Array(33).fill(null),
-        })),
       });
   }
 }

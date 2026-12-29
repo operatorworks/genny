@@ -31,7 +31,7 @@ async function frame(
     .toBuffer();
 }
 
-async function fixture() {
+async function fixture(button = false) {
   const layout = scene(512, 512, 3);
   for (const [i, f] of layout.figures.entries()) {
     f.joints[13]!.x = (i + 0.75) / 3;
@@ -48,10 +48,13 @@ async function fixture() {
     ["#2e75ac", "#ff6800", "#317949"].map((color, i) =>
       frame(i === 1 ? "#853e20" : "#eebc9d", [
         { left: 190, top: 220, width: 120, height: 120, color },
+        ...(button
+          ? [{ left: 256, top: 275, width: 1, height: 1, color: "#ffffff" }]
+          : []),
       ]),
     ),
   );
-  const { board } = await renderBoard(
+  const { board, colors } = await renderBoard(
     layout,
     (id) => photos[layout.order.indexOf(id)],
     { width: 512, height: 512 },
@@ -86,6 +89,7 @@ async function fixture() {
   const parentId = randomUUID();
   return {
     snapshot,
+    colors,
     board,
     bindings,
     characters,
@@ -167,4 +171,13 @@ test("a hand on a neighboring shoulder keeps the reaching person's cuff", async 
   });
   c.points[12] = [230, 110];
   await expect(run(true)).rejects.toMatchObject({ code: "grip" });
+});
+
+test("a button at the shirt center does not change garment names between the board and hand edits", async () => {
+  const { colors, run } = await fixture(true);
+  expect([...colors.values()].sort()).toEqual(["blue", "green", "orange"]);
+  for (const edit of await run()) {
+    for (const owner of edit.owners)
+      expect(owner.sleeve).toBe(colors.get(owner.figureId));
+  }
 });

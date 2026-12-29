@@ -96,6 +96,16 @@ test("detector failure keeps scratch, count correction, keyboard and touch", asy
   await click("Add figure");
   const dialog = page.getByRole("dialog");
   const canvas = dialog.locator("svg");
+  const viewport = dialog.locator(".pose-scroll");
+  await expect(viewport).toBeInViewport({ ratio: 0.98 });
+  expect(
+    await viewport.evaluate((el) => el.scrollHeight - el.clientHeight),
+  ).toBeLessThanOrEqual(1);
+  await dialog.getByRole("slider", { name: "Zoom" }).fill("2");
+  expect(
+    await viewport.evaluate((el) => el.scrollHeight - el.clientHeight),
+  ).toBeGreaterThan(0);
+  await dialog.getByRole("slider", { name: "Zoom" }).fill("1");
   const joint = canvas.locator("g").last().locator("circle").first();
   const before = Number(await joint.getAttribute("cx"));
   await dialog
@@ -219,13 +229,11 @@ test("Undo and Reset sync the pose photo, warnings and availability", async ({
     data: { archived: true },
   });
   expect(archive.ok()).toBeTruthy();
-  await dialog
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "New source.png",
-      mimeType: "image/png",
-      buffer: files[1],
-    });
+  await dialog.locator("input[type=file]").setInputFiles({
+    name: "New source.png",
+    mimeType: "image/png",
+    buffer: files[1],
+  });
   await expect(dialog.getByText("Check second photo")).toBeVisible();
   await click("Undo");
   await expect(source).toHaveValue("");

@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { randomUUID } from "node:crypto";
 import {
+  type Board,
   type Command,
   type Submit,
   type RecipeSnapshot,
@@ -9,11 +10,15 @@ import {
 } from "@genny/contracts";
 import { Problem, keyConflict, digest } from "./common.js";
 import { Jobs, table, type JobRow } from "./jobs.js";
-import { resolveRecipe } from "./recipes.js";
+import {
+  type BoardRecipe,
+  type OrdinaryRecipe,
+  resolveRecipe,
+} from "./recipes.js";
 import { insertAsset, publish } from "./assets.js";
 import { renderBoard } from "./inference/board.js";
 import { compileMapped, compile, prepare } from "./inference/compile.js";
-import { ProfileUnavailable } from "./inference/profiles.js";
+import { type Profile, ProfileUnavailable } from "./inference/profiles.js";
 import type { ChildControl } from "./inference/child.js";
 import { describeImage } from "./inference/vision.js";
 
@@ -22,6 +27,50 @@ import { runJob } from "./inference/spark.js";
 const stale = () =>
   new Problem(409, "stale", "Recipe changed. Review a new preview.");
 const delays = [2000, 4000, 8000, 16000, 32000];
+type PreparedRecipe = {
+  text: string;
+  compiled: ReturnType<typeof compile>;
+  inputs: RecipeSnapshot["inputs"];
+  inserts: (() => void)[];
+  frame?: { board: Board; bytes: Buffer };
+};
+
+function checkCurrent(profile: Profile) {
+  try {
+    profile.assertCurrent();
+  } catch {
+    throw stale();
+  }
+}
+
+function prepareCrop(
+  source: Buffer,
+  region: NonNullable<RecipeSnapshot["region"]>,
+  profile: Profile,
+) {
+  if (
+    profile.action !== "edit" ||
+    profile.count !== 1 ||
+    profile.source?.width !== 512 ||
+    profile.source.height !== 512 ||
+    profile.settings.width !== 512 ||
+    profile.settings.height !== 512
+  )
+    throw stale();
+  return sharp(source)
+    .extract({
+      left: region.left,
+      top: region.top,
+      width: region.size,
+      height: region.size,
+    })
+    .resize(512)
+    .flop(region.mirror === true)
+    .removeAlpha()
+    .png({ compressionLevel: 9, adaptiveFiltering: true })
+    .toBuffer();
+}
+
 export class Queue extends Jobs {
   private rendering = false;
   private replay(key: string, body: string) {
@@ -30,136 +79,108 @@ export class Queue extends Jobs {
     if (row.body_hash !== body) throw keyConflict();
     return this.store.batch(String(row.resource_id));
   }
-  private async resolve(command: Command, submit?: Submit) {
-    const recipe = resolveRecipe(this.store, command);
-    const {
-      draft,
-      text,
-      prompts,
-      instruction,
-      inputs,
-      sourceBatchId,
-      parentOutputId,
-    } = recipe;
-    const profile = await this.profiles.select(
-      draft.model,
-      draft.mapped ? 1 : inputs.length,
-      true,
-    );
+  private async prepareBoard(
+    recipe: BoardRecipe,
+    profile: Profile,
+    submit?: Submit,
+  ): Promise<PreparedRecipe> {
+    const { source, settings } = profile;
     if (
-      (submit && profile.revision !== submit.expectedRevision) ||
-      (recipe.requiredRevision && profile.revision !== recipe.requiredRevision)
+      !source ||
+      profile.count !== 1 ||
+      profile.model !== recipe.draft.model ||
+      profile.action !== "edit" ||
+      settings.width !== settings.height
     )
       throw stale();
-    let mappedPrompt: ReturnType<typeof compileMapped> | undefined;
-    const prepared: RecipeSnapshot["inputs"] = [];
-    const inserts: (() => void)[] = [];
-    let pending: Buffer | undefined;
-    let mapped: Preview["mapped"];
-    if (draft.mapped) {
-      const { source, settings } = profile;
-      if (
-        !source ||
-        profile.count !== 1 ||
-        profile.model !== draft.model ||
-        profile.action !== "edit" ||
-        settings.width !== settings.height
-      )
-        throw stale();
-      if (this.rendering)
-        throw new Problem(
-          503,
-          "board_busy",
-          "Wait for the current board to finish.",
-        );
-      this.rendering = true;
-      try {
-        const { scene, bindings } = draft.mapped;
-        const began = performance.now();
-        const frame = recipe.frozen
-          ? {
-              board: recipe.frozen,
-              bytes: this.store.read(recipe.frozen.preparedHash),
-            }
-          : await renderBoard(
-              scene,
-              (id) =>
-                this.store.read(
-                  recipe.characters![
-                    bindings.findIndex((b) => b.figureId === id)
-                  ].hash,
-                ),
-              source,
-              settings.width,
-            );
-        const { board, bytes } = frame;
-        if (!recipe.frozen)
-          console.info("pose.frame", {
-            renderMs: Math.round(performance.now() - began),
-            bytes: bytes.length,
-            people: bindings.length,
-          });
-        if (board.width !== source.width || board.height !== source.height)
-          throw stale();
-        if (bytes.length > Math.min(profile.maxBytes, 32 << 20))
-          throw new Problem(
-            422,
-            "input_bytes",
-            "The board exceeds the qualified PNG limit.",
-          );
-        if ("colors" in frame)
-          mappedPrompt = compileMapped(
-            { ...draft.mapped, freeText: draft.freeText },
-            profile,
-            frame,
-          );
-        prepared.push(board);
-        if (!submit) mapped = { ...board, png: bytes.toString("base64") };
-
-        if (submit && !recipe.frozen) pending = bytes;
-      } finally {
-        this.rendering = false;
-      }
-    }
-    const { directives, effectivePrompts, remainingBytes } =
-      mappedPrompt ??
-      compile(
-        text,
-        profile,
-        submit?.directives ??
-          (command.kind === "reroll" ? command.directives : draft.directives),
-        recipe.exclude,
-        command.kind === "refine" || !!recipe.frozen,
+    if (this.rendering)
+      throw new Problem(
+        503,
+        "board_busy",
+        "Wait for the current board to finish.",
       );
+    const finish = (
+      frame: { board: Board; bytes: Buffer },
+      compilePrompt: () => ReturnType<typeof compile>,
+    ): PreparedRecipe => {
+      const { board, bytes } = frame;
+      if (board.width !== source.width || board.height !== source.height)
+        throw stale();
+      if (bytes.length > Math.min(profile.maxBytes, 32 << 20))
+        throw new Problem(
+          422,
+          "input_bytes",
+          "The board exceeds the qualified PNG limit.",
+        );
+      const compiled = compilePrompt();
+      return {
+        compiled,
+        text: compiled.effectivePrompts[0],
+        inputs: [board],
+        frame: { board, bytes },
+        inserts: [],
+      };
+    };
+    if (recipe.kind === "repeat") {
+      const board = recipe.frozen;
+      return finish({ board, bytes: this.store.read(board.preparedHash) }, () =>
+        compile(recipe.text, profile, submit?.directives, [], true),
+      );
+    }
+    const { mapped, freeText } = recipe.draft;
+    const portrait = (id: string) => {
+      const binding = mapped.bindings.find((b) => b.figureId === id);
+      const ref = recipe.characters.find(
+        (c) => c.asset.id === binding?.characterAssetId,
+      );
+      if (!ref) throw stale();
+      return this.store.read(ref.hash);
+    };
+    this.rendering = true;
+    try {
+      const began = performance.now();
+      const frame = await renderBoard(
+        mapped.scene,
+        portrait,
+        source,
+        settings.width,
+      );
+      console.info("pose.frame", {
+        renderMs: Math.round(performance.now() - began),
+        bytes: frame.bytes.length,
+        people: mapped.bindings.length,
+      });
+      return finish(frame, () =>
+        compileMapped({ ...mapped, freeText }, profile, frame),
+      );
+    } finally {
+      this.rendering = false;
+    }
+  }
+
+  private async prepareAssets(
+    recipe: OrdinaryRecipe,
+    profile: Profile,
+    command: Command,
+    submit?: Submit,
+  ): Promise<PreparedRecipe> {
+    const { draft, text, exclude } = recipe;
+    const compiled = compile(
+      text,
+      profile,
+      submit?.directives ??
+        (command.kind === "reroll" ? command.directives : draft.directives),
+      exclude,
+      command.kind === "refine",
+    );
     const region = command.kind === "refine" ? command.region : undefined;
-    if (
-      region &&
-      (profile.action !== "edit" ||
-        profile.count !== 1 ||
-        profile.source?.width !== 512 ||
-        profile.source.height !== 512 ||
-        profile.settings.width !== 512 ||
-        profile.settings.height !== 512)
-    )
-      throw stale();
+    const inputs: RecipeSnapshot["inputs"] = [];
+    const inserts: (() => void)[] = [];
     let total = 0;
-    for (const input of inputs) {
+    for (const input of recipe.inputs) {
       const source = this.store.read(input.preparedHash ?? input.hash);
       const bytes = await prepare(
-        region
-          ? await sharp(source)
-              .extract({
-                left: region.left,
-                top: region.top,
-                width: region.size,
-                height: region.size,
-              })
-              .resize(512)
-              .flop(region.mirror === true)
-              .removeAlpha()
-              .png({ compressionLevel: 9, adaptiveFiltering: true })
-              .toBuffer()
-          : source,
+        region ? await prepareCrop(source, region, profile) : source,
         profile,
       );
       total += bytes.length;
@@ -169,29 +190,50 @@ export class Queue extends Jobs {
           "input_limit",
           "Reduce total PNG size below 32 MiB",
         );
-      prepared.push({ ...input, kind: "asset", preparedHash: digest(bytes) });
+      inputs.push({ ...input, kind: "asset", preparedHash: digest(bytes) });
       if (submit) inserts.push(await publish(this.store, bytes));
     }
-    try {
-      profile.assertCurrent();
-    } catch {
+    return { text, compiled, inputs, inserts };
+  }
+
+  private async resolve(command: Command, submit?: Submit) {
+    const recipe = resolveRecipe(this.store, command);
+    const { draft, prompts, instruction, sourceBatchId, parentOutputId } =
+      recipe;
+    const profile = await this.profiles.select(
+      draft.model,
+      recipe.kind === "ordinary" ? recipe.inputs.length : 1,
+      true,
+    );
+    if (
+      (submit && profile.revision !== submit.expectedRevision) ||
+      (recipe.requiredRevision && profile.revision !== recipe.requiredRevision)
+    )
       throw stale();
-    }
+    const { compiled, text, inputs, inserts, frame } =
+      recipe.kind === "ordinary"
+        ? await this.prepareAssets(recipe, profile, command, submit)
+        : await this.prepareBoard(recipe, profile, submit);
+    const { directives, effectivePrompts, remainingBytes } = compiled;
+    checkCurrent(profile);
     const snapshot: RecipeSnapshot = {
-      region,
+      region: command.kind === "refine" ? command.region : undefined,
       draft,
-      text: draft.mapped ? effectivePrompts[0] : text,
-      characters: recipe.characters,
+      text,
+      characters: recipe.kind === "ordinary" ? undefined : recipe.characters,
       prompts,
       instruction,
-      inputs: prepared,
+      inputs,
       settings: profile.settings,
       profileId: profile.id,
       revision: profile.revision,
       directives,
     };
     const preview: Preview = {
-      mapped,
+      mapped:
+        frame && !submit
+          ? { ...frame.board, png: frame.bytes.toString("base64") }
+          : undefined,
       directives,
       effectivePrompts,
       remainingBytes,
@@ -204,15 +246,11 @@ export class Queue extends Jobs {
         kind: command.kind,
       }),
     };
-    if (pending && submit) {
+    if (recipe.kind === "mapped" && frame && submit) {
       if (preview.digest !== submit.digest || submit.directives.length)
         throw stale();
-      inserts.push(await publish(this.store, pending));
-      try {
-        profile.assertCurrent();
-      } catch {
-        throw stale();
-      }
+      inserts.push(await publish(this.store, frame.bytes));
+      checkCurrent(profile);
     }
     return {
       snapshot,

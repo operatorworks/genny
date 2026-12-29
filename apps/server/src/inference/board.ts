@@ -1,5 +1,6 @@
 import sharp from "sharp";
-import { type Board, type PoseScene } from "@genny/contracts";
+import { portraitSamples } from "./portrait.js";
+import { BOARD_RENDERER, type Board, type PoseScene } from "@genny/contracts";
 import { digest, Problem } from "../common.js";
 type Point = [number, number];
 const midpoint = (a: Point, b: Point): Point => [
@@ -8,51 +9,17 @@ const midpoint = (a: Point, b: Point): Point => [
 ];
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-// Use an approximate upper-garment color as a second spatial cue on edits.
-export function clothingColor(r: number, g: number, b: number) {
-  const high = Math.max(r, g, b),
-    low = Math.min(r, g, b),
-    delta = high - low;
-  if (high < 45) return "black";
-  if (delta < 26) return low > 192 ? "white" : "gray";
-  const hue =
-    (60 *
-      ((high === r
-        ? (g - b) / delta
-        : high === g
-          ? 2 + (b - r) / delta
-          : 4 + (r - g) / delta) +
-        6)) %
-    360;
-  if (hue < 15 || hue >= 345) return "red";
-  if (hue < 44) return high < 165 ? "brown" : "orange";
-  if (hue < 68) return "yellow";
-  if (hue < 165) return "green";
-  if (hue < 190) return "teal";
-  if (hue < 260) return "blue";
-  if (hue < 305) return "purple";
-  return "pink";
-}
-
-// Experimental input format: frontal head-to-thigh studio portraits, centered,
-// shoulders at 36% and waist at 80% of the reference height.
 async function figure(
   source: Buffer,
   points: (Point | null)[],
   index: number,
   neighbors: Point[],
 ) {
-  const pixels = await sharp(source, { limitInputPixels: 25000000 })
-    .resize(512, 512, { fit: "contain", background: "#dedbd4" })
-    .flatten()
-    .toColourspace("srgb")
-    .raw()
-    .toBuffer();
+  const { pixels, shirt, sleeve } = await portraitSamples(source);
   const color = (x: number, y: number) =>
     "#" +
     pixels.subarray((512 * y + x) * 3, (512 * y + x) * 3 + 3).toString("hex");
-  const shirt = color(256, 275),
-    pants = color(223, 491);
+  const pants = color(223, 491);
   // Estimate build from the outer sleeves against the plain studio wall.
   function edge(y: number, start: number, step: number) {
     const offset = 3 * (512 * y + start);
@@ -166,14 +133,9 @@ async function figure(
     headScale > 0
       ? `<g transform="translate(${nose}) scale(${headScale}) translate(-256 -92)"><clipPath id="face${index}"><ellipse cx="256" cy="101" rx="77" ry="100"/></clipPath><use xlink:href="#p${index}" clip-path="url(#face${index})"/></g>`
       : "";
-  const swatch = (275 * 512 + 256) * 3;
   return {
     svg: `<defs>${photo}</defs>${legs}${torso}${arms}${head}`,
-    color: clothingColor(
-      pixels[swatch],
-      pixels[swatch + 1],
-      pixels[swatch + 2],
-    ),
+    color: sleeve,
   };
 }
 export async function renderBoard(
@@ -252,7 +214,7 @@ export async function renderBoard(
     .toBuffer();
   const board: Board = {
     kind: "board",
-    renderer: "composition-v8",
+    renderer: BOARD_RENDERER,
     geometryHash: digest(scene),
     preparedHash: digest(bytes),
     width,

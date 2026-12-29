@@ -1,4 +1,10 @@
-import type { Batch, Command, Preview, Submit } from "@genny/contracts";
+import {
+  gripMasksOverlap,
+  type Batch,
+  type Command,
+  type Preview,
+  type Submit,
+} from "@genny/contracts";
 import { useState } from "react";
 import { api, ApiError } from "./api.js";
 
@@ -49,12 +55,7 @@ export function gripParts(
       !!region.mirror !== mirror
     )
       continue;
-    if (
-      parts.some(
-        (p) => Math.hypot(p.left - region.left, p.top - region.top) < 56,
-      )
-    )
-      continue;
+    if (parts.some((p) => gripMasksOverlap(p, region))) continue;
     parts.push({ id: b.id, ...region });
     if (parts.length === 3) break;
   }

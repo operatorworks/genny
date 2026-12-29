@@ -1,38 +1,33 @@
 import sharp from "sharp";
-import { Command, turbo, type RecipeSnapshot } from "@genny/contracts";
+import {
+  BOARD_RENDERER,
+  gripMasksOverlap,
+  gripCropSize,
+  gripRadius,
+  Command,
+  turbo,
+  type RecipeSnapshot,
+} from "@genny/contracts";
 import { digest, Problem } from "../common.js";
-import { clothingColor } from "./board.js";
+import {
+  portraitSamples,
+  type Color,
+  median,
+  pixel,
+  sample,
+} from "./portrait.js";
 
 type Point = [number, number];
-type Color = [number, number, number];
+
 type Wrist = { figureId: string; joint: number; elbow: Point; wrist: Point };
 const fail = () =>
   new Problem(422, "grip", "Review the grip positions and original portraits.");
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const median = (values: number[]) =>
-  values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
-function pixel(rgb: Buffer, x: number, y: number): Color {
-  const offset = (512 * y + x) * 3;
-  return [rgb[offset], rgb[offset + 1], rgb[offset + 2]];
-}
-function sample(rgb: Buffer, x: number, y: number): Color {
-  const area: Color[] = [];
-  for (let j = y - 5; j <= y + 5; j++)
-    for (let i = x - 5; i <= x + 5; i++) area.push(pixel(rgb, i, j));
-  return [0, 1, 2].map((c) => median(area.map((p) => p[c]))) as Color;
-}
 const brightness = ([r, g, b]: Color) => 0.299 * r + 0.587 * g + 0.114 * b;
 
-// Same normalized front-facing head-to-thigh portrait convention as the board.
 // Use a cheek on either side to avoid nose highlights and facial hair.
 async function appearance(photo: Buffer) {
-  const rgb = await sharp(photo, { limitInputPixels: 25000000 })
-    .resize(512, 512, { fit: "contain", background: "#dedbd4" })
-    .flatten()
-    .toColourspace("srgb")
-    .raw()
-    .toBuffer();
-  const shirt = sample(rgb, 256, 275);
+  const { pixels: rgb, sleeve } = await portraitSamples(photo);
   const level = Math.max(
     brightness(sample(rgb, 230, 98)),
     brightness(sample(rgb, 282, 98)),
@@ -45,7 +40,7 @@ async function appearance(photo: Buffer) {
         : level < 175
           ? "light warm beige"
           : "fair";
-  return { skin, sleeve: clothingColor(...shirt), level };
+  return { skin, sleeve, level };
 }
 
 function warm([r, g, b]: Color) {
@@ -96,7 +91,7 @@ export async function planGripEdits(
     !draft.mapped ||
     !characters ||
     board?.kind !== "board" ||
-    board.renderer !== "composition-v8" ||
+    board.renderer !== BOARD_RENDERER ||
     draft.model !== turbo ||
     snapshot.settings.width !== 512 ||
     snapshot.settings.height !== 512
@@ -134,6 +129,7 @@ export async function planGripEdits(
     owners: { figureId: string; joint: number; skin: string; sleeve: string }[];
     command: Command;
   }[] = [];
+  const masks: { left: number; top: number; radius: number }[] = [];
   function add(
     center: Point,
     owners: (typeof plans)[number]["owners"],
@@ -141,27 +137,26 @@ export async function planGripEdits(
     instruction: string,
     mirror = false,
   ) {
-    const [x, y] = center;
+    const left = center[0] - gripCropSize / 2,
+      top = center[1] - gripCropSize / 2;
+    const mask = { left, top, radius: owners[1].joint < 13 ? 34 : gripRadius };
     if (
-      x < 56 ||
-      y < 56 ||
-      x > 456 ||
-      y > 456 ||
-      plans.some(
-        (p) =>
-          distance(p.center, center) <
-          (p.owners[1].joint < 13 ? 34 : 28) + (owners[1].joint < 13 ? 34 : 28),
-      )
+      left < 0 ||
+      top < 0 ||
+      left + gripCropSize > 512 ||
+      top + gripCropSize > 512 ||
+      masks.some((m) => gripMasksOverlap(m, mask))
     )
       throw fail();
+    masks.push(mask);
     const command = Command.parse({
       kind: "refine",
       parentOutputId,
       region: {
         ...(mirror ? { mirror: true } : {}),
-        left: x - 56,
-        top: y - 56,
-        size: 112,
+        left,
+        top,
+        size: gripCropSize,
       },
       instruction,
       draft: {

@@ -78,25 +78,7 @@ export class Store {
         if (version === 0) {
           migrate("001-initial.sql");
           migrate("002-prompt-reference.sql");
-          const original = this.db
-            .prepare("SELECT id FROM attempts ORDER BY created_at,rowid")
-            .all();
           migrate("003-reference-roles.sql");
-          const dispatch = this.db
-            .prepare(
-              "SELECT work_id FROM dispatch_order WHERE kind='generate' ORDER BY seq",
-            )
-            .all();
-          if (
-            dispatch.length !== original.length ||
-            dispatch.some((row, i) => row.work_id !== original[i].id) ||
-            this.db
-              .prepare(
-                "SELECT (SELECT count(*) FROM jobs) != (SELECT count(*) FROM attempts) + (SELECT count(*) FROM library_tasks) AS mismatch",
-              )
-              .get()?.mismatch
-          )
-            throw Error("Inconsistent dispatch order");
           migrate("004-board.sql");
         }
         if (this.db.prepare("PRAGMA foreign_key_check").get())

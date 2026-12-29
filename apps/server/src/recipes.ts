@@ -6,6 +6,7 @@ import {
   imageIds,
   type Asset,
   type Batch,
+  type Mapped,
   type Command,
   type RecipeDraft,
   type Board,
@@ -15,19 +16,37 @@ import {
 import { Problem } from "./common.js";
 import type { Store } from "./store.js";
 
-type Recipe = {
-  draft: RecipeDraft;
+type RecipeInfo = {
   prompts: SavedPrompt[];
   text: string;
   instruction?: string;
-  frozen?: Board;
-  characters?: RecipeSnapshot["characters"];
-  inputs: { asset: Asset; hash: string; preparedHash?: string }[];
   sourceBatchId?: string;
   parentOutputId?: string;
   exclude?: string[];
   requiredRevision?: string;
 };
+
+export type OrdinaryRecipe = RecipeInfo & {
+  kind: "ordinary";
+  draft: RecipeDraft & { mapped?: never };
+  inputs: { asset: Asset; hash: string; preparedHash?: string }[];
+};
+
+export type BoardRecipe = RecipeInfo & {
+  draft: RecipeDraft & { mapped: Mapped };
+  characters: NonNullable<RecipeSnapshot["characters"]>;
+  inputs: [];
+} & (
+    | { kind: "mapped"; sourceBatchId?: never }
+    | {
+        kind: "repeat";
+        sourceBatchId: string;
+        requiredRevision: string;
+        frozen: Board;
+      }
+  );
+
+type Recipe = OrdinaryRecipe | BoardRecipe;
 
 const instructions = {
   character: "Preserve the character identity from",
@@ -57,20 +76,36 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       );
     const { prompts, text, instruction, inputs, directives, revision, draft } =
       source.snapshot;
-    if (draft.mapped && command.directives)
-      throw new Problem(422, "directives", "Repeat without directives.");
-    return {
+    const saved = {
       sourceBatchId: source.id,
       parentOutputId: source.parentOutputId,
       requiredRevision: revision,
       exclude: directives,
-      draft: { ...draft, directives: undefined },
       prompts,
       text,
       instruction,
+    };
+    if (draft.mapped) {
+      if (command.directives)
+        throw new Problem(422, "directives", "Repeat without directives.");
+      const frozen = inputs[0],
+        characters = source.snapshot.characters;
+      if (frozen?.kind !== "board" || !characters)
+        throw new Problem(409, "source", "Review the saved pose again.");
+      return {
+        ...saved,
+        kind: "repeat",
+        draft: { ...draft, mapped: draft.mapped, directives: undefined },
+        characters,
+        frozen,
+        inputs: [],
+      };
+    }
+    return {
+      ...saved,
+      kind: "ordinary",
+      draft: { ...draft, mapped: undefined, directives: undefined },
       inputs: inputs.filter((i) => i.kind === "asset"),
-      frozen: inputs.find((i) => i.kind === "board"),
-      characters: source.snapshot.characters,
     };
   }
 
@@ -87,7 +122,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
     const ordered = figures.map((f) =>
       bindings.find((b) => b.figureId === f.id)!,
     );
-    draft.mapped = { scene: { ...scene, figures }, bindings: ordered };
+    const mapped = { scene: { ...scene, figures }, bindings: ordered };
     const origin = scene.origin;
     if (origin.kind === "photo") {
       const { asset, hash } = store.input(origin.assetId);
@@ -112,7 +147,14 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
     });
     if (new Set(characters.map((c) => c.hash)).size !== characters.length)
       throw new Problem(422, "duplicate", "Select distinct portraits.");
-    return { draft, characters, inputs: [], prompts: [], text: "" };
+    return {
+      kind: "mapped",
+      draft: { ...draft, mapped },
+      characters,
+      inputs: [],
+      prompts: [],
+      text: "",
+    };
   }
   const mixed =
     draft.character.length > 0 &&
@@ -124,7 +166,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
   ) {
     throw new Problem(422, "capacity", "Select up to nine library references.");
   }
-  const inputs: Recipe["inputs"] = [];
+  const inputs: OrdinaryRecipe["inputs"] = [];
   const parentOutputId =
     command.kind === "grid" ? undefined : command.parentOutputId;
   let source: Batch | undefined;
@@ -241,7 +283,8 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       "Prioritize this change and preserve unrelated traits: " + instruction,
     );
   return {
-    draft,
+    kind: "ordinary",
+    draft: { ...draft, mapped: undefined },
     prompts,
     text: lines.join("\n"),
     instruction,

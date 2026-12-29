@@ -236,8 +236,96 @@ export async function run(env, transport = fetch) {
   await runAssignments(session, session.cases, session.file + ".binding");
 }
 
+export async function runFrozenBatch(
+  session,
+  path,
+  { payload, prompt },
+  preparedHash,
+  assertSnapshot,
+) {
+  const { spec, samples, api, image, profile } = session;
+  samples.length = 0;
+  const prior = existsSync(path) ? read(path) : undefined;
+  const active = await api("jobs?view=active");
+  assert(
+    !active.cursor &&
+      active.items.every(
+        (j) =>
+          j.kind === "generate" &&
+          prior &&
+          (!prior.id || j.batchId === prior.id),
+      ),
+  );
+  if (prior) {
+    assert.equal(prior.route, "batches");
+    assert.equal(prior.body, JSON.stringify(payload));
+  }
+  const entry = await submit(path, () => ({ route: "batches", payload }), api);
+  assert(active.items.every((j) => j.batchId === entry.id));
+  const deadline = Date.now() + spec.budgetMs;
+  const route = "batches/" + id.parse(entry.id);
+  let batch;
+  for (;;) {
+    batch = Batch.parse(await api(route));
+    const s = batch.snapshot,
+      slot = batch.slots[0];
+    assert(
+      batch.id === entry.id &&
+        batch.kind === payload.command.kind &&
+        s.profileId === profile.id &&
+        s.revision === profile.revision &&
+        s.text === prompt &&
+        slot.attempts.length === 1 &&
+        slot.attempts[0].effectivePrompt === prompt,
+    );
+    assertSnapshot(batch);
+    if (batch.status !== "active") break;
+    assert(Date.now() < deadline);
+    await wait(1000);
+  }
+  assert(
+    batch.status === "complete" &&
+      batch.slots[0].attempts[0].state === "succeeded",
+  );
+  const elapsedMs = Date.now() - entry.start;
+  assert.equal(sha(await image(route + "/inputs/0/image")), preparedHash);
+  const output = await image(
+    "assets/" + id.parse(batch.slots[0].outputId) + "/image",
+  );
+  if (!existsSync(path + ".result"))
+    write(path + ".result", {
+      output: sha(output),
+      elapsedMs,
+      minAvailableKiB: Math.min(...samples),
+      resumed: !!prior,
+    });
+  assert.equal(read(path + ".result").output, sha(output));
+  return { output, snapshot: batch.snapshot };
+}
+
+export function gradingSheet(board) {
+  return {
+    targets: board.targets.map((t) => t.points),
+    count: null,
+    contact: null,
+    contactQuality: null,
+    anatomy: null,
+    limbs: null,
+    clean: null,
+    background: null,
+    people: board.targets.map(() => ({
+      characterAssetId: null,
+      face: null,
+      hair: null,
+      body: null,
+      outfit: null,
+      points: Array(33).fill(null),
+    })),
+  };
+}
+
 export async function runAssignments(session, cases, dir) {
-  const { origin, data, file, spec, samples, api, image, profile } = session;
+  const { origin, data, file, spec, api, profile } = session;
   directory(dir);
   pin(dir + "/manifest", { origin, data, fixture: sha(readFileSync(file)) });
   pin(dir + "/profile", profile);
@@ -307,65 +395,19 @@ export async function runAssignments(session, cases, dir) {
   assert.equal(new Set(order.map((x) => id.parse(x.token))).size, cases.length);
   directory(dir + "/blind");
   for (const { i, token } of order) {
-    const { payload, board, prompt } = records[i],
+    const { payload, board } = records[i],
       path = dir + "/" + token;
-    samples.length = 0;
-    const prior = existsSync(path) ? read(path) : undefined;
-    const active = await api("jobs?view=active");
-    assert(
-      !active.cursor &&
-        active.items.every(
-          (j) =>
-            j.kind === "generate" &&
-            prior &&
-            (!prior.id || j.batchId === prior.id),
-        ),
-    );
-    if (prior) {
-      assert.equal(prior.route, "batches");
-      assert.equal(prior.body, JSON.stringify(payload));
-    }
-    const entry = await submit(
+    const { output } = await runFrozenBatch(
+      session,
       path,
-      () => ({ route: "batches", payload }),
-      api,
-    );
-    assert(active.items.every((j) => j.batchId === entry.id));
-    const deadline = Date.now() + spec.budgetMs;
-    const route = "batches/" + id.parse(entry.id);
-    let batch;
-    for (;;) {
-      batch = Batch.parse(await api(route));
-      const s = batch.snapshot,
-        slot = batch.slots[0];
-      assert(
-        batch.id === entry.id &&
-          batch.kind === "grid" &&
-          s.draft.model === turbo &&
-          s.profileId === profile.id &&
-          s.revision === profile.revision &&
-          s.text === prompt &&
-          slot.attempts.length === 1 &&
-          slot.attempts[0].effectivePrompt === prompt,
-      );
-      assert.deepEqual(s.settings, spec.settings);
-      assert.deepEqual(s.inputs, [board]);
-      assert.deepEqual(s.draft.mapped, payload.command.draft.mapped);
-      if (batch.status !== "active") break;
-      assert(Date.now() < deadline);
-      await wait(1000);
-    }
-    assert(
-      batch.status === "complete" &&
-        batch.slots[0].attempts[0].state === "succeeded",
-    );
-    const elapsedMs = Date.now() - entry.start;
-    assert.equal(
-      sha(await image(route + "/inputs/0/image")),
+      records[i],
       board.preparedHash,
-    );
-    const output = await image(
-      "assets/" + id.parse(batch.slots[0].outputId) + "/image",
+      ({ snapshot: s }) => {
+        assert.equal(s.draft.model, turbo);
+        assert.deepEqual(s.settings, spec.settings);
+        assert.deepEqual(s.inputs, [board]);
+        assert.deepEqual(s.draft.mapped, payload.command.draft.mapped);
+      },
     );
     assert(
       output.readUInt32BE(16) === spec.settings.width &&
@@ -374,33 +416,8 @@ export async function runAssignments(session, cases, dir) {
     const dst = dir + "/blind/" + token + ".png";
     if (existsSync(dst)) assert.equal(sha(readFileSync(dst)), sha(output));
     else writeFileSync(dst, output, { mode: 0o600, flag: "wx" });
-    if (!existsSync(path + ".result"))
-      write(path + ".result", {
-        output: sha(output),
-        elapsedMs,
-        minAvailableKiB: Math.min(...samples),
-        resumed: !!prior,
-      });
     const sheet = dir + "/blind/" + token + ".json";
-    if (!existsSync(sheet))
-      write(sheet, {
-        targets: board.targets.map((t) => t.points),
-        count: null,
-        contact: null,
-        contactQuality: null,
-        anatomy: null,
-        limbs: null,
-        clean: null,
-        background: null,
-        people: board.targets.map(() => ({
-          characterAssetId: null,
-          face: null,
-          hair: null,
-          body: null,
-          outfit: null,
-          points: Array(33).fill(null),
-        })),
-      });
+    if (!existsSync(sheet)) write(sheet, gradingSheet(board));
   }
 }
 

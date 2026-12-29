@@ -96,11 +96,28 @@ export function imageIds(draft: RecipeDraft, role: (typeof roles)[number]) {
 }
 const newDraft = RecipeDraft;
 const branch = { parentOutputId: id, draft: newDraft.refine((d) => !d.mapped) };
+export const gripCropSize = 112,
+  gripRadius = 28,
+  gripFeather = 7;
+type Mask = { left: number; top: number; radius?: number };
+// All crops have identical dimensions, so origin separation equals center separation.
+export function gripMasksOverlap(a: Mask, b: Mask) {
+  return (
+    Math.hypot(a.left - b.left, a.top - b.top) <
+    (a.radius ?? gripRadius) + (b.radius ?? gripRadius)
+  );
+}
 const GripRegion = z.strictObject({
   mirror: z.literal(true).optional(),
-  left: z.int().min(0).max(400),
-  top: z.int().min(0).max(400),
-  size: z.literal(112),
+  left: z
+    .int()
+    .min(0)
+    .max(512 - gripCropSize),
+  top: z
+    .int()
+    .min(0)
+    .max(512 - gripCropSize),
+  size: z.literal(gripCropSize),
 });
 export const Command = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("grid"), draft: newDraft }),

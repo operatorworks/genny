@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import sharp from "sharp";
-// @ts-expect-error standalone Spark proof
-import { blendDetails } from "../grip-study.mjs";
+import { blendDetails } from "../../apps/server/src/inference/blend.js";
 
 test("local refinements stay within separate feathered circles", async () => {
   const frame = (background: string) =>
