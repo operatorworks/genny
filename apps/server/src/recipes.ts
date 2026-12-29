@@ -1,4 +1,5 @@
 import {
+  turbo,
   roles,
   castTraitRoles,
   roleName,
@@ -51,6 +52,12 @@ function requireActive(item: Asset | SavedPrompt) {
 export function resolveRecipe(store: Store, command: Command): Recipe {
   if (command.kind === "reroll") {
     const source = store.batch(command.batchId);
+    if (source.snapshot.region)
+      throw new Problem(
+        422,
+        "detail",
+        "Refine the original group image again.",
+      );
     const { prompts, text, instruction, inputs, directives, revision, draft } =
       source.snapshot;
     if (draft.mapped && command.directives)
@@ -145,6 +152,20 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
     inputs.push(parent);
   }
 
+  if (command.kind === "refine" && command.region) {
+    if (
+      !source?.snapshot.draft.mapped ||
+      draft.model !== turbo ||
+      roles.some((role) => imageIds(draft, role).length) ||
+      inputs[0].asset.width !== 512 ||
+      inputs[0].asset.height !== 512
+    )
+      throw new Problem(
+        422,
+        "detail",
+        "Choose only a 512-pixel mapped parent for a grip refinement.",
+      );
+  }
   // Archived references remain usable in descendants that inherited them.
   for (const role of roles) {
     for (const id of imageIds(draft, role)) {

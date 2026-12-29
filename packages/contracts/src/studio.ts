@@ -151,6 +151,11 @@ const newDraft = RecipeDraft.refine(
   "Describe each person in words.",
 );
 const branch = { parentOutputId: id, draft: newDraft.refine((d) => !d.mapped) };
+const GripRegion = z.strictObject({
+  left: z.int().min(0).max(400),
+  top: z.int().min(0).max(400),
+  size: z.literal(112),
+});
 export const Command = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("grid"), draft: newDraft }),
   z.strictObject({
@@ -161,6 +166,7 @@ export const Command = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("vary"), ...branch }),
   z.strictObject({
     kind: z.literal("refine"),
+    region: GripRegion.optional(),
     ...branch,
     instruction: z.string().trim().min(1).max(2048),
   }),
@@ -189,6 +195,7 @@ const reference = z.strictObject({ asset: Asset, hash });
 export const RecipeSnapshot = z
   .strictObject({
     draft: RecipeDraft,
+    region: GripRegion.optional(),
     prompts: z.array(SavedPrompt),
     text: z.string(),
     instruction: z.string().optional(),
@@ -209,6 +216,19 @@ export const RecipeSnapshot = z
   .refine((s) => {
     const m = s.draft.mapped,
       b = s.inputs[0];
+    if (
+      s.region &&
+      (m ||
+        s.draft.model !== turbo ||
+        s.inputs.length !== 1 ||
+        b.kind !== "asset" ||
+        b.asset.role !== "output" ||
+        b.asset.width !== 512 ||
+        b.asset.height !== 512 ||
+        s.directives.length !== 0 ||
+        !s.instruction)
+    )
+      return false;
     if (!m) return !s.characters && s.inputs.every((i) => i.kind === "asset");
     return (
       s.inputs.length === 1 &&
@@ -271,6 +291,10 @@ export const Batch = z
   })
   .refine(
     (b) =>
+      (!b.snapshot.region ||
+        (b.kind === "refine" &&
+          b.snapshot.inputs[0]?.kind === "asset" &&
+          b.snapshot.inputs[0].asset.id === b.parentOutputId)) &&
       b.slots.length ===
         (b.kind === "refine" || b.snapshot.draft.mapped ? 1 : 4) &&
       (!b.snapshot.draft.mapped ||

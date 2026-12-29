@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { randomUUID } from "node:crypto";
 import {
   type Command,
@@ -125,6 +126,17 @@ export class Queue extends Jobs {
             recipe.exclude,
             command.kind === "refine" || !!recipe.frozen,
           );
+    const region = command.kind === "refine" ? command.region : undefined;
+    if (
+      region &&
+      (profile.action !== "edit" ||
+        profile.count !== 1 ||
+        profile.source?.width !== 512 ||
+        profile.source.height !== 512 ||
+        profile.settings.width !== 512 ||
+        profile.settings.height !== 512)
+    )
+      throw stale();
     let total = 0;
     for (const input of inputs) {
       const source = this.store.read(input.preparedHash ?? input.hash);
@@ -133,7 +145,21 @@ export class Queue extends Jobs {
         input.asset.role === "pose" &&
         draft.poseMode === "guide";
       const bytes = await prepare(
-        guide ? await poseGuide(source) : source,
+        region
+          ? await sharp(source)
+              .extract({
+                left: region.left,
+                top: region.top,
+                width: region.size,
+                height: region.size,
+              })
+              .resize(512)
+              .removeAlpha()
+              .png({ compressionLevel: 9, adaptiveFiltering: true })
+              .toBuffer()
+          : guide
+            ? await poseGuide(source)
+            : source,
         profile,
       );
       total += bytes.length;
@@ -152,6 +178,7 @@ export class Queue extends Jobs {
       throw stale();
     }
     const snapshot: RecipeSnapshot = {
+      region,
       draft,
       text: draft.mapped ? effectivePrompts[0] : text,
       characters: recipe.characters,

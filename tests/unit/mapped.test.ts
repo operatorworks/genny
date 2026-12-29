@@ -189,6 +189,63 @@ test.each([2, 3])(
         hashes: [p.mapped!.preparedHash],
         prompt: p.effectivePrompts[0],
       });
+      const parentOutputId = store.batch(b.id).slots[0].outputId!;
+      const detail = Command.parse({
+        kind: "refine",
+        parentOutputId,
+        instruction: "Correct the grip",
+        draft: { ...command.draft, mapped: undefined },
+        region: { left: 200, top: 190, size: 112 },
+      });
+      expect(
+        Command.safeParse({
+          ...detail,
+          region: { left: 401, top: 0, size: 112 },
+        }).success,
+      ).toBe(false);
+      const approved = await q.preview(detail);
+      const moved = Command.parse({
+        ...detail,
+        region: { left: 201, top: 190, size: 112 },
+      });
+      expect((await q.preview(moved)).digest).not.toBe(approved.digest);
+      const refineBody = {
+        command: detail,
+        digest: approved.digest,
+        expectedRevision: approved.revision,
+        directives: [],
+      };
+      await expect(
+        q.submit("moved", { ...refineBody, command: moved }),
+      ).rejects.toMatchObject({ status: 409 });
+      const result = await q.submit("localized", refineBody);
+      expect(result.snapshot.region).toEqual({
+        left: 200,
+        top: 190,
+        size: 112,
+      });
+      expect(result.slots).toHaveLength(1);
+      expect((await q.submit("localized", refineBody)).id).toBe(result.id);
+      await q.tick();
+      const completed = store.batch(result.id);
+      expect(completed.status).toBe("complete");
+      await expect(
+        q.preview(
+          Command.parse({
+            ...detail,
+            parentOutputId: completed.slots[0].outputId,
+          }),
+        ),
+      ).rejects.toMatchObject({ code: "detail" });
+      expect(
+        Batch.safeParse({
+          ...completed,
+          parentOutputId: bindings[0].characterAssetId,
+        }).success,
+      ).toBe(false);
+      await expect(
+        q.preview({ kind: "reroll", batchId: result.id }),
+      ).rejects.toMatchObject({ code: "detail" });
       store.db.exec("UPDATE assets SET archived=1 WHERE role='character'");
       expect((await post("preview", command)).statusCode).toBe(409);
       const repeat = await q.preview({ kind: "reroll", batchId: b.id });
