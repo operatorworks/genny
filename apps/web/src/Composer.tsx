@@ -53,6 +53,8 @@ export function Composer({
     command: Command;
     preview: Preview;
     key: string;
+    submitted: boolean;
+    selection: string;
   }>();
   const [message, report] = useState(""),
     [busy, working] = useState(false);
@@ -89,6 +91,18 @@ export function Composer({
                     "No qualified profile for these inputs. Change model or reference count.")
                   : "";
   const locked = kind === "reroll";
+  const selection = JSON.stringify([
+    draft.savedPromptIds.map((id) => library.prompts.find((p) => p.id === id)),
+    roles
+      .flatMap((role) => imageIds(draft, role))
+      .map((id) => library.assets.find((a) => a.id === id)),
+    profile?.revision,
+  ]);
+  const prepared =
+    pending?.edit === edit &&
+    (pending.submitted || pending.selection === selection)
+      ? pending
+      : undefined;
   async function prepare() {
     const command: Command =
       kind === "grid"
@@ -99,15 +113,25 @@ export function Composer({
             ? { kind, draft, parentOutputId: parent! }
             : { kind, draft, parentOutputId: parent!, instruction };
     const result = await api<Preview>("preview", command);
-    return { edit, command, preview: result, key: crypto.randomUUID() };
+    return {
+      edit,
+      command,
+      preview: result,
+      key: crypto.randomUUID(),
+      selection,
+      submitted: false,
+    };
   }
   async function act(previewOnly = false) {
     working(true);
     report("");
     try {
       // Keep the same frozen request and key if the batch acknowledgement is lost.
-      const request = pending?.edit === edit ? pending : await prepare();
-      setPending(request);
+      const request =
+        prepared && (prepared.submitted || !previewOnly)
+          ? prepared
+          : await prepare();
+      setPending({ ...request, submitted: request.submitted || !previewOnly });
       if (previewOnly) return;
       const {
         directives,
@@ -122,10 +146,8 @@ export function Composer({
       setPending(undefined);
       done(batch);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        setPending(undefined);
-        report("The generation settings changed. Select Generate again.");
-      } else report((e as Error).message);
+      if (e instanceof ApiError && e.status === 409) setPending(undefined);
+      report((e as Error).message);
     } finally {
       working(false);
     }
@@ -443,10 +465,10 @@ export function Composer({
       <button disabled={!!issue || busy} onClick={() => void act(true)}>
         Preview prompts
       </button>
-      {pending?.edit === edit && (
+      {prepared && (
         <div className="prompt-preview">
           <strong>Full prompts for this draft</strong>
-          {pending.preview.effectivePrompts.map((text, i) => (
+          {prepared.preview.effectivePrompts.map((text, i) => (
             <details key={i} open={i === 0}>
               <summary>Image {i + 1}</summary>
               <p>{text}</p>

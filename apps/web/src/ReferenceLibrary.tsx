@@ -59,11 +59,11 @@ export function ReferenceLibrary({
   useEffect(() => {
     modal.current?.showModal();
   }, [dialog]);
-  async function save(action: () => Promise<unknown>) {
+  async function save(action?: () => Promise<unknown>) {
     report("");
     setBusy(true);
     try {
-      await action();
+      await action?.();
       await refresh();
     } catch (e) {
       report((e as Error).message);
@@ -118,6 +118,7 @@ export function ReferenceLibrary({
             value={role}
             onChange={(e) => {
               edit(undefined);
+              report("");
               setRole(e.target.value as typeof role);
               choose("general");
             }}
@@ -201,8 +202,8 @@ export function ReferenceLibrary({
             {choices
               .filter(
                 (a) =>
-                  !a.archived &&
-                  (editing?.id === a.id ||
+                  editing?.id === a.id ||
+                  (!a.archived &&
                     a.name.toLowerCase().includes(query.toLowerCase())),
               )
               .map((a) => {
@@ -223,12 +224,19 @@ export function ReferenceLibrary({
                         onSubmit={(event) => {
                           event.preventDefault();
                           const data = new FormData(event.currentTarget);
+                          const value =
+                            event.currentTarget.querySelector(
+                              "textarea",
+                            )!.value;
                           void save(async () => {
                             await api<SavedPrompt>(
                               "prompts/" + editing.id,
                               {
                                 name: data.get("name"),
-                                text: data.get("text"),
+                                text:
+                                  value === editing.text.replace(/\r\n?/g, "\n")
+                                    ? editing.text
+                                    : value,
                                 expectedName: editing.name,
                                 expectedText: editing.text,
                               },
@@ -270,10 +278,7 @@ export function ReferenceLibrary({
                             onClick={() => {
                               report("");
                               edit(undefined);
-                              if (message)
-                                void refresh().catch((error: Error) =>
-                                  report(error.message),
-                                );
+                              if (message) void save();
                             }}
                           >
                             Cancel
@@ -304,7 +309,7 @@ export function ReferenceLibrary({
                     )}
                     <div className="row">
                       {a.role !== "prompt-reference" && (
-                        <button onClick={() => notify(add(a))}>
+                        <button disabled={busy} onClick={() => notify(add(a))}>
                           + {a.name}
                         </button>
                       )}

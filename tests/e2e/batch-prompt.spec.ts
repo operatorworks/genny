@@ -72,3 +72,68 @@ test("recover, preview and remove a saved opening without losing the batch refer
       .text,
   ).toEqual(first.snapshot.text);
 });
+
+test("refresh a selected style preview and keep the editor during a remote archive", async ({
+  page,
+  request,
+}, info) => {
+  const name = "Preview style " + info.project.name;
+  const headers = { origin: "http://127.0.0.1:4179" };
+  const created = await request.post("/api/v1/prompts", {
+    headers,
+    data: { name, role: "style", text: "Ink wash" },
+  });
+  const { id } = await created.json();
+  await page.goto("/#/studio");
+  const click = async (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Add saved prompt " + name);
+  await click("Preview prompts");
+  const preview = page.locator(".prompt-preview");
+  await expect(preview).toContainText("Ink wash");
+  const drawer = page.getByRole("dialog", { name: "Browse library" });
+  const card = drawer.getByRole("article").filter({ hasText: name });
+  const editor = drawer.getByRole("form", { name: "Edit saved prompt" });
+  const open = async () => {
+    await click("Browse library");
+    await drawer.locator('select[name="role"]').selectOption("prompt");
+    await card.getByRole("button", { name: "Edit prompt" }).click();
+  };
+  await open();
+  await editor.getByLabel("Prompt text").fill("Burnished copper");
+  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(card).toContainText("Burnished copper");
+  await click("Done");
+  await expect(preview).toHaveCount(0);
+  await click("Preview prompts");
+  await expect(preview).toContainText("Burnished copper");
+  const submitted = page.waitForResponse(
+    (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
+  );
+  await click("Generate 4");
+  const batch = Batch.parse(await (await submitted).json());
+  expect(batch.snapshot.text).toContain("Burnished copper");
+  await open();
+  await editor.getByLabel("Prompt text").fill("Unsaved");
+  expect(
+    (
+      await request.patch("/api/v1/prompts/" + id, {
+        headers,
+        data: { archived: true },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  await drawer
+    .getByPlaceholder("Name", { exact: true })
+    .fill("Trigger refresh " + info.project.name);
+  await drawer.getByPlaceholder("Saved prompt").fill("Fresh text");
+  await drawer
+    .getByRole("button", { name: "Save prompt", exact: true })
+    .click();
+  await expect(
+    drawer.getByText("Fresh text", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(editor.getByLabel("Prompt text")).toHaveValue("Unsaved");
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toHaveCount(0);
+});

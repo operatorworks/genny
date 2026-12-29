@@ -87,6 +87,7 @@ function Studio() {
     select(b.id);
   }
   const batchDraft = current && editSnapshot(current.snapshot);
+  const batchText = batchDraft?.overflow ?? batchDraft?.draft.freeText;
   function editBatch(clear: boolean) {
     if (!current || !batchDraft) return;
     const { parentOutputId: parent, snapshot } = current;
@@ -210,13 +211,11 @@ function Studio() {
             {batchDraft && (
               <div className="batch-prompt">
                 <strong>Prompt used for this batch</strong>
-                <p>
-                  {batchDraft.overflow ||
-                    batchDraft.draft.freeText ||
-                    "No main prompt"}
-                </p>
-                <button onClick={() => editBatch(false)}>Edit as draft</button>{" "}
-                {(batchDraft.overflow || batchDraft.draft.freeText) && (
+                <p>{batchText?.trim() ? batchText : "No main prompt"}</p>
+                <button onClick={() => editBatch(false)}>
+                  Edit as draft
+                </button>{" "}
+                {!!batchText?.trim() && (
                   <button onClick={() => editBatch(true)}>
                     Use without main prompt
                   </button>
