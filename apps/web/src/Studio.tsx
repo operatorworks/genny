@@ -143,12 +143,14 @@ function Studio() {
     done,
     reloadMetadata,
   );
+  function canReplace() {
+    return (
+      !generation.blocked &&
+      (edit === clean.current || confirm("Replace the current draft?"))
+    );
+  }
   function replace(next: Editing, back = false) {
-    if (
-      generation.blocked ||
-      (edit !== clean.current && !confirm("Replace the current draft?"))
-    )
-      return;
+    if (!canReplace()) return;
     restore(back ? (previous ?? { edit, clean: clean.current }) : undefined);
     clean.current = next;
     update(next);
@@ -354,6 +356,7 @@ function Studio() {
             back={
               previous
                 ? () => {
+                    if (!canReplace()) return;
                     clean.current = previous.clean;
                     update(previous.edit);
                     restore(undefined);

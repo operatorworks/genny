@@ -123,6 +123,16 @@ test("stage, keyboard, third result and explicit Turbo edit switch", async ({
   await shot(page, info, "edit");
   await button(page, "Use Qwen Image 2.1").click();
   await page.getByLabel("Change instruction").fill("Cooler shadows");
+  let confirmed = false;
+  page.once("dialog", async (d) => {
+    confirmed = true;
+    await d.dismiss();
+  });
+  await button(page, "Back").click();
+  expect(confirmed).toBe(true);
+  await expect(page.getByLabel("Change instruction")).toHaveValue(
+    "Cooler shadows",
+  );
   const edit = await generate(page, "Generate edit (1)");
   expect(edit.snapshot.draft.model).toBe(base);
   expect(edit.slots).toHaveLength(1);
@@ -353,6 +363,11 @@ test("description receipt survives navigation, cancellation and successor retry"
     await expect(button(page, "Retry")).toBeVisible();
     expect(keys).toHaveLength(3);
     expect(new Set(keys).size).toBe(1);
+    await page.route("**/jobs/describe/*/retry", async (route) => {
+      const response = await route.fetch();
+      await expect(button(page, "View retry")).toBeVisible();
+      await route.fulfill({ response });
+    });
     const response = page.waitForResponse((r) => r.url().endsWith("/retry"));
     await button(page, "Retry").click();
     expect((await response).ok()).toBeTruthy();
@@ -479,6 +494,7 @@ test("Activity closes when following a saved review from Library", async ({
   await button(page, "Describe").click();
   await button(page, "Save to prompts").click();
   await expect(page.getByText(/Already saved as/)).toBeVisible();
+  await expect(button(page, "Discard local draft")).toHaveCount(0);
   await mode(page, "Library");
   await page.getByRole("button", { name: /Activity/ }).click();
   await page.getByRole("link", { name: "Saved to prompts" }).first().click();
@@ -490,7 +506,7 @@ test("Describe follows a cancelled job beyond the recent page", async ({
   request,
 }, info) => {
   await page.route("**/jobs?view=recent", (r) =>
-    r.fulfill({ json: { items: [] } }),
+    r.fulfill({ json: { items: [], cursor: 999999 } }),
   );
   await page.goto("/#/describe");
   await upload(page, "cancel " + info.project.name + ".png");
@@ -499,8 +515,20 @@ test("Describe follows a cancelled job beyond the recent page", async ({
   ).toBeTruthy();
   try {
     await button(page, "Describe").click();
+    const cancelled = page.waitForResponse((r) => r.url().endsWith("/cancel"));
     await button(page, "Cancel").click();
     await expect(button(page, "Retry")).toBeVisible();
+    const id = (await (await cancelled).json()).id;
+    await page.getByRole("button", { name: /Activity/ }).click();
+    await button(page, "Load more recent jobs").click();
+    const job = page.locator("#job-" + id);
+    await expect(job.getByRole("button", { name: "Retry" })).toBeVisible();
+    const retry = await request.post("/api/v1/jobs/describe/" + id + "/retry", {
+      headers: { origin, "Idempotency-Key": crypto.randomUUID() },
+      data: {},
+    });
+    expect(retry.ok()).toBe(true);
+    await expect(job.getByRole("button", { name: "View retry" })).toBeVisible();
   } finally {
     await request.post("/fixture/resume", { headers: { origin } });
   }

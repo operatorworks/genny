@@ -4,7 +4,7 @@ import {
   canRetryState,
   type SavedPrompt,
   type JobSummary,
-  type JobDetail,
+  JobDetail,
   type ReviewEdit,
   type Asset,
   type Batch,
@@ -43,13 +43,6 @@ export function Action({
   label: string;
   reload: (response?: unknown) => void;
 }) {
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, [path]);
   const [busy, setBusy] = useState(false),
     [error, report] = useState("");
   return (
@@ -65,8 +58,8 @@ export function Action({
           report("");
           let result;
           try {
-            result = await api<JobSummary>(path, {}, key);
-            if (mounted.current) success?.(result);
+            result = await api(path, {}, key);
+            success?.(JobDetail.parse(result));
             if (pendingKeys.get(path)?.key === key) pendingKeys.delete(path);
           } catch (e) {
             report((e as Error).message);
@@ -333,9 +326,11 @@ export function Review({
           <p>
             Already saved as {task.editedName}. {task.editedText}
           </p>
-          <button onClick={() => reviews.change(id)}>
-            Discard local draft
-          </button>
+          {local && (
+            <button onClick={() => reviews.change(id)}>
+              Discard local draft
+            </button>
+          )}
         </>
       ) : (
         <div className="row">
@@ -377,26 +372,47 @@ export function Jobs({
   reload: (response?: unknown) => void;
   describe: (job: Extract<JobSummary, { kind: "describe" }>) => void;
 }) {
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // Refresh the visible history together. Saving a review or retrying a
+  // description changes the original row without changing its dispatch order.
+  const [pages, setPages] = useState(0);
   const [older, showOlder] = useState<Awaited<ReturnType<typeof recentJobs>>>();
   const [loading, setLoading] = useState(false),
     [error, report] = useState("");
   const cursor = older ? older.cursor : jobs.cursor;
-  async function loadMore() {
-    if (!cursor || loading) return;
-    setLoading(true);
-    report("");
-    try {
-      const page = await recentJobs(cursor);
-      showOlder({
-        items: [...(older?.items ?? []), ...page.items],
-        cursor: page.cursor,
-      });
-    } catch (e) {
-      report((e as Error).message);
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (!pages) return;
+    let closed = false;
+    async function reconcile() {
+      const items: JobSummary[] = [];
+      let cursor = jobs.cursor;
+      for (let i = 0; i < pages && cursor; i++) {
+        const page = await recentJobs(cursor);
+        if (closed) return;
+        items.push(...page.items);
+        cursor = page.cursor;
+      }
+      showOlder({ items, cursor });
+      report("");
     }
-  }
+    setLoading(true);
+    void reconcile()
+      .catch((e) => {
+        if (!closed) report(e.message);
+      })
+      .finally(() => {
+        if (!closed) setLoading(false);
+      });
+    return () => {
+      closed = true;
+    };
+  }, [pages, jobs]);
   const recent = [
     ...new Map(
       [...(older?.items ?? []), ...jobs.recent].map((j) => [j.id, j]),
@@ -459,7 +475,8 @@ export function Jobs({
                   label="Retry"
                   reload={reload}
                   success={(job) => {
-                    if (job.kind === "describe") describe(job);
+                    if (mounted.current && job.kind === "describe")
+                      describe(job);
                   }}
                 />
               )}
@@ -535,7 +552,7 @@ export function Jobs({
         ),
       )}
       {cursor && (
-        <button disabled={loading} onClick={() => void loadMore()}>
+        <button disabled={loading} onClick={() => setPages((n) => n + 1)}>
           Load more recent jobs
         </button>
       )}

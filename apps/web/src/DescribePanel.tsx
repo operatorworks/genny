@@ -99,7 +99,14 @@ export function useDescription(
       });
     choose({ assetId: task.assetId, role: task.target, task });
   }
+  // A successor event can remove the retry button before the POST resolves.
+  // Only a different selection or a new request supersedes this choice.
+  const selected = version.current;
   return {
+    followRetry(next: JobSummary) {
+      if (version.current === selected && next.kind === "describe")
+        follow(next);
+    },
     vision,
     check,
     choice,
@@ -284,9 +291,7 @@ export function DescribePanel({
                   path={"jobs/describe/" + job.id + "/retry"}
                   label="Retry"
                   reload={reload}
-                  success={(next) => {
-                    if (next.kind === "describe") state.follow(next);
-                  }}
+                  success={state.followRetry}
                 />
               )
             )}

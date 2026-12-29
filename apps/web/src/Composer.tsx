@@ -164,7 +164,9 @@ export function Composer({
               );
               return (
                 <option key={model} value={model} disabled={!row?.available}>
-                  {model === base ? "Qwen Image 2.1" : "Turbo Heretic"}
+                  {model === base
+                    ? "Qwen Image 2.1"
+                    : "Turbo Heretic · Evaluation only"}
                   {!row?.available ? " · Unavailable" : ""}
                 </option>
               );
