@@ -6,7 +6,12 @@ import sharp from "sharp";
 import type { Profile } from "./profiles.js";
 
 type Outcome =
-  "busy" | "resource_exhausted" | "failed" | "uncertain" | "result";
+  | "deferred"
+  | "busy"
+  | "resource_exhausted"
+  | "failed"
+  | "uncertain"
+  | "result";
 
 function invoke(
   cwd: string,
@@ -116,6 +121,7 @@ export async function runJob(
   inputs: Buffer[],
   started: () => void,
   timeoutMs: number,
+  admitted: () => boolean = () => true,
 ): Promise<Buffer | Exclude<Outcome, "result">> {
   if (
     inputs.length !== profile.count ||
@@ -138,6 +144,7 @@ export async function runJob(
       { mode: 0o600 },
     );
     profile.assertCurrent();
+    if (!admitted()) return "deferred";
     settled = false;
     const status = await invoke(cwd, profile, started, timeoutMs);
     settled = status !== "uncertain";

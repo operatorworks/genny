@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import sharp from "sharp";
 import { Batch, type Page } from "@genny/contracts";
@@ -110,9 +111,18 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
     ),
   ).toBe(false);
   await click("← Source batch");
+  await expect(page.locator("h1")).toBeFocused();
   await page.getByText("Vary 4", { exact: true }).nth(1).click();
   const variation = await generate();
   expect(variation.parentOutputId).toBe(first.slots[1].outputId);
+  const result = await request.get(
+    "/api/v1/assets/" + first.slots[1].outputId + "/image",
+  );
+  expect(variation.snapshot.inputs[0].preparedHash).toBe(
+    createHash("sha256")
+      .update(await result.body())
+      .digest("hex"),
+  );
   await click("Refine 1");
   await page.getByLabel("Change instruction").fill("Cooler light");
   const refined = await generate(1);
@@ -177,4 +187,45 @@ test("preview each reference subset and text alone", async ({
       bits ? "Compose one coherent image" : "Winter",
     );
   }
+});
+test("reconnect after gateway error, edit long prompt and retry a failed tile", async ({
+  page,
+  request,
+}) => {
+  let connections = 0;
+  await page.route("**/api/v1/events", (route) =>
+    ++connections === 1 ? route.fulfill({ status: 502 }) : route.continue(),
+  );
+  await page.goto("/");
+  await page.getByLabel("Prompt", { exact: true }).fill("A".repeat(1950));
+  await page.getByText("Preview prompts").click();
+  await expect(page.getByText(/2048 UTF/)).toBeVisible();
+  await page.getByText("Variation directions").click();
+  for (let i = 1; i <= 4; i++)
+    await page.getByLabel("Direction " + i).fill(String(i));
+  await page.getByText("Preview prompts").click();
+  await expect.poll(() => connections, { timeout: 8000 }).toBeGreaterThan(1);
+  await expect(page.getByText(/Connection interrupted/)).toHaveCount(0);
+  const arm = await request.post("/fixture/fail-once", {
+    headers: { origin: "http://127.0.0.1:4179" },
+  });
+  expect(arm.ok()).toBe(true);
+  await page.getByText("Generate 4", { exact: true }).click();
+  let drops = 0;
+  await page.route("**/slots/*/retry", async (route) => {
+    if (!drops++) {
+      await route.fetch();
+      return route.abort();
+    }
+    await route.continue();
+  });
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(page.locator(".photo")).toHaveCount(4, { timeout: 12000 });
+  const latest = Batch.parse(
+    (await (await request.get("/api/v1/batches")).json()).items[0],
+  );
+  expect(latest.slots.map((s) => s.attempts.length)).toEqual([2, 1, 1, 1]);
+  expect(drops).toBe(2);
 });

@@ -1,4 +1,5 @@
 import {
+  Directives,
   roles,
   base,
   turbo,
@@ -57,18 +58,20 @@ export function Composer({
     (p) => p.model === draft.model && p.count === total,
   );
   const issue =
-    count > 9
-      ? "Remove references to keep nine or fewer."
-      : draft.model === turbo && total > 1
-        ? "Turbo accepts one photo or one parent. Switch to base Qwen."
-        : !total && !draft.freeText.trim() && !draft.savedPromptIds.length
-          ? "Write a prompt or add a reference."
-          : kind === "refine" && !instruction.trim()
-            ? "Describe the change to make."
-            : !profile?.available
-              ? (profile?.reason ??
-                "No qualified profile for these inputs. Change model or reference count.")
-              : "";
+    draft.directives && !Directives.safeParse(draft.directives).success
+      ? "Give all four directions distinct text, up to 2048 characters each."
+      : count > 9
+        ? "Remove references to keep nine or fewer."
+        : draft.model === turbo && total > 1
+          ? "Turbo accepts one photo or one parent. Switch to base Qwen."
+          : !total && !draft.freeText.trim() && !draft.savedPromptIds.length
+            ? "Write a prompt or add a reference."
+            : kind === "refine" && !instruction.trim()
+              ? "Describe the change to make."
+              : !profile?.available
+                ? (profile?.reason ??
+                  "No qualified profile for these inputs. Change model or reference count.")
+                : "";
   const locked = kind === "reroll";
   async function inspect() {
     const command: Command =
@@ -111,6 +114,8 @@ export function Composer({
       working(false);
     }
   }
+  const directions = preview?.directives ??
+    draft.directives ?? ["", "", "", ""];
   let ordinal = parent ? 1 : 0;
   return (
     <aside>
@@ -153,7 +158,7 @@ export function Composer({
             onChange={(e) => change({ freeText: e.target.value })}
           />
         </label>
-        {kind === "refine" && (
+        {(kind === "refine" || (locked && instruction)) && (
           <label>
             Change instruction
             <textarea
@@ -211,23 +216,31 @@ export function Composer({
           <small>Add character, pose or scene photos and saved prompts.</small>
         )}
       </fieldset>
-      {kind !== "refine" && (preview || draft.directives) && (
+      {kind !== "refine" && (
         <details>
           <summary>Variation directions</summary>
-          {(preview?.directives ?? draft.directives!).map((d, i) => (
+          <small>
+            Leave all four blank for automatic directions, or fill in all four.
+          </small>
+          {directions.map((d, i) => (
             <textarea
               key={i}
               aria-label={"Direction " + (i + 1)}
               value={d}
               onChange={(e) => {
-                const directives = [
-                  ...(preview?.directives ?? draft.directives!),
-                ];
+                const directives = [...directions];
                 directives[i] = e.target.value;
-                change({ directives });
+                change({
+                  directives: directives.some((d) => d.trim())
+                    ? directives
+                    : undefined,
+                });
               }}
             />
           ))}
+          <button onClick={() => change({ directives: undefined })}>
+            Use automatic directions
+          </button>
         </details>
       )}
       {preview && (

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeConfig } from "./profiles.js";
@@ -17,6 +17,10 @@ const queue = new Queue(
   () => process.exit(1),
 );
 const app = routes(queue, stream, "fixture", "http://127.0.0.1:4179");
+app.post("/fixture/fail-once", async () => {
+  writeFileSync(join(root, "mode"), "fail-once");
+  return { ok: true };
+});
 await app.listen({ host: "127.0.0.1", port: 4179 });
 setInterval(() => void queue.tick(), 50);
 process.once("SIGTERM", () => {

@@ -1,0 +1,15 @@
+[Unit]
+Description=Genny private image studio
+
+[Service]
+WorkingDirectory=%h/genny/release
+EnvironmentFile=%h/genny/service.env
+UMask=0077
+ExecStart=%h/.local/bin/node apps/server/dist/main.js
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

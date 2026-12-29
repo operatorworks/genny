@@ -1,18 +1,12 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  base,
-  type Batch,
-  type QualifiedProfile,
-  type Asset,
-  type SavedPrompt,
-  type StudioEvent,
-} from "@genny/contracts";
+import { base, type Batch } from "@genny/contracts";
 import { Composer, type Editing } from "./Composer.js";
 import { History } from "./History.js";
 import { BatchGrid } from "./BatchGrid.js";
-import { ReferenceLibrary, type Library } from "./ReferenceLibrary.js";
-import { all, api, merge, prefix } from "./api.js";
+import { ReferenceLibrary } from "./ReferenceLibrary.js";
+import { useStudioData } from "./useStudioData.js";
+import { merge } from "./api.js";
 import "./studio.css";
 
 function empty(): Editing {
@@ -30,63 +24,26 @@ function empty(): Editing {
   };
 }
 function Studio() {
-  const [items, setItems] = useState<Batch[]>([]),
-    [selected, select] = useState("");
-  const [library, setLibrary] = useState<Library>({ assets: [], prompts: [] });
-  const [profiles, setProfiles] = useState<QualifiedProfile[]>([]);
+  const {
+    items,
+    setItems,
+    library,
+    profiles,
+    refresh,
+    offline,
+    metadataDown,
+    libraryDown,
+  } = useStudioData();
+  const [selected, select] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  function navigate(id: string) {
+    select(id);
+    requestAnimationFrame(() => heading.current?.focus());
+  }
   const [modal, open] = useState<string>();
   const [edit, update] = useState(empty);
-  const [offline, setOffline] = useState(false);
+
   const current = items.find((b) => b.id === selected) ?? items[0];
-  async function refresh() {
-    const [assets, prompts] = await Promise.all([
-      all<Asset>("assets"),
-      all<SavedPrompt>("prompts"),
-    ]);
-    setLibrary({ assets, prompts });
-  }
-  useEffect(() => {
-    const stream = new EventSource(prefix + "events");
-    async function sync() {
-      try {
-        const batches = await all<Batch>("batches");
-        setItems((old) => merge(old, batches));
-        setOffline(false);
-      } catch {
-        setOffline(true);
-      }
-    }
-    function metadata() {
-      void refresh().catch(() => setOffline(true));
-      void api<QualifiedProfile[]>("profiles")
-        .then(setProfiles)
-        .catch(() => setProfiles([]));
-    }
-    metadata();
-    void sync();
-    stream.addEventListener("ready", () => {
-      void sync();
-      metadata();
-    });
-    stream.onmessage = async (event) => {
-      const { batchId, revision }: StudioEvent = JSON.parse(event.data);
-      try {
-        const item = await api<Batch>("batches/" + batchId);
-        if (item.revision < revision) return void sync();
-        setItems((old) => merge(old, [item]));
-      } catch {
-        void sync();
-      }
-    };
-    stream.onerror = () => setOffline(true);
-    const poll = setInterval(sync, 10000),
-      reload = setInterval(metadata, 60000);
-    return () => {
-      clearInterval(poll);
-      clearInterval(reload);
-      stream.close();
-    };
-  }, []);
   function done(b: Batch) {
     setItems((old) => merge(old, [b]));
     select(b.id);
@@ -98,13 +55,18 @@ function Studio() {
       parent: kind === "reroll" ? current.parentOutputId : parent,
       source: current.id,
       draft: { ...current.snapshot.draft, directives: undefined },
-      instruction: "",
+      instruction:
+        kind === "reroll" ? (current.snapshot.instruction ?? "") : "",
     });
     document.querySelector("aside button")?.scrollIntoView({ block: "center" });
     document
       .querySelector<HTMLButtonElement>("aside button")
       ?.focus({ preventScroll: true });
   }
+  const frozen =
+    edit.kind === "reroll"
+      ? items.find((b) => b.id === edit.source)?.snapshot
+      : undefined;
   return (
     <>
       <nav>
@@ -114,11 +76,22 @@ function Studio() {
         <button onClick={() => open("")}>Library</button>
       </nav>
       {offline && <p role="alert">Connection interrupted. Reconnecting…</p>}
+      {metadataDown && (
+        <p role="alert">Model readiness could not refresh. Retrying…</p>
+      )}
+      {libraryDown && <p role="alert">Library unavailable. Retrying…</p>}
       <main>
         <Composer
           edit={edit}
           update={update}
-          library={library}
+          library={
+            frozen
+              ? {
+                  assets: frozen.inputs.map((i) => i.asset),
+                  prompts: frozen.prompts,
+                }
+              : library
+          }
           profiles={profiles}
           open={() => open("")}
           done={done}
@@ -126,7 +99,9 @@ function Studio() {
         />
         <section className="workspace">
           <header>
-            <h1>{current ? current.kind : "Your canvas"}</h1>
+            <h1 ref={heading} tabIndex={-1}>
+              {current ? current.kind : "Your canvas"}
+            </h1>
             {current ? (
               <button onClick={() => branch("reroll")}>↻ Reroll 4</button>
             ) : (
@@ -157,7 +132,7 @@ function Studio() {
             done={done}
           />
         </section>
-        <History items={items} select={select} current={current} />
+        <History items={items} select={navigate} current={current} />
       </main>
       {modal !== undefined && (
         <ReferenceLibrary

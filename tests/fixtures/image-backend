@@ -73,6 +73,9 @@ if mode == "latebusy":
     sys.exit(75)
 if mode == "oom":
     sys.exit(77)
+if mode == "fail-once":
+    (root/"mode").unlink()
+    sys.exit(1)
 if mode == "fail":
     sys.exit(1)
 if mode == "slow":

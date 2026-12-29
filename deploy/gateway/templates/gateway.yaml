@@ -1,0 +1,113 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway
+data:
+  nginx.conf: |
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr warn;
+    events {}
+    http {
+      access_log off;
+      client_body_temp_path /tmp/body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      client_max_body_size 21m;
+      server {
+        listen 8080;
+        location = /ready { return 204; }
+        location / {
+          proxy_pass https://{{ required "Set the Spark LAN IP" .Values.sparkIP }}:19443;
+          proxy_ssl_name genny-backend;
+          proxy_ssl_server_name on;
+          proxy_ssl_verify on;
+          proxy_ssl_trusted_certificate /mtls/server.crt;
+          proxy_ssl_certificate /mtls/client.crt;
+          proxy_ssl_certificate_key /mtls/client.key;
+          proxy_http_version 1.1;
+          proxy_set_header Host {{ required "Set the private hostname" .Values.domain }};
+          proxy_set_header Connection "";
+          proxy_set_header X-Genny-Owner "";
+          proxy_buffering off;
+          proxy_request_buffering off;
+          proxy_read_timeout 10m;
+        }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: genny-gateway}
+  template:
+    metadata:
+      labels: {app: genny-gateway}
+      annotations:
+        config: {{ .Values | toJson | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: gateway
+          image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+          command: [nginx, -g, "daemon off;"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          ports: [{containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /ready, port: 8080}
+          resources:
+            requests: {cpu: 10m, memory: 24Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
+            - {name: mtls, mountPath: /mtls, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: gateway}
+        - name: mtls
+          secret: {secretName: gateway-mtls, defaultMode: 0440}
+        - name: tmp
+          emptyDir: {medium: Memory, sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+spec:
+  selector: {app: genny-gateway}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway
+spec:
+  podSelector:
+    matchLabels: {app: genny-gateway}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: netbird}
+          podSelector:
+            matchLabels: {app: netbird-router}
+      ports: [{port: 8080, protocol: TCP}]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: {{ .Values.sparkIP }}/32
+      ports: [{port: 19443, protocol: TCP}]

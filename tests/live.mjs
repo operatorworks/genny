@@ -8,18 +8,24 @@ const {
   GENNY_ORIGIN: origin,
   GENNY_COOKIE: cookie,
   GENNY_DATA: root,
+  GENNY_HOST: host,
 } = process.env;
 assert(
   process.env.OP_SPARK_E2E === "1" &&
     origin &&
     new URL(origin).origin === origin &&
     origin.startsWith("https://") &&
-    cookie &&
+    (cookie || process.env.GENNY_NETBIRD === "1") &&
     root?.startsWith("/"),
 );
+if (host) {
+  assert(/^[a-zA-Z0-9][a-zA-Z0-9.@_-]+$/.test(host));
+  assert(/^\/[a-zA-Z0-9_./-]+$/.test(root));
+}
 const prefix = "/api/v1/";
 async function request(path, data, key) {
-  const headers = { cookie, origin };
+  const headers = { origin };
+  if (cookie) headers.cookie = cookie;
   if (data) headers["content-type"] = "application/json";
   if (key) headers["idempotency-key"] = key;
   const response = await fetch(origin + path, {
@@ -44,7 +50,39 @@ const empty = {
   savedPromptIds: [],
   model: base,
 };
-let peakKiB = 0;
+function sampleStorage() {
+  for (let i = 0; i < 3; i++) {
+    try {
+      const size = parseInt(
+        execFileSync(
+          host ? "ssh" : "du",
+          host
+            ? [
+                "-o",
+                "BatchMode=yes",
+                "-o",
+                "ConnectTimeout=5",
+                host,
+                "du",
+                "-sk",
+                root,
+              ]
+            : ["-sk", root],
+          {
+            timeout: 10000,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        ),
+      );
+      if (Number.isFinite(size)) return size;
+    } catch {
+      /* A settled job may disappear mid-walk. */
+    }
+  }
+  console.warn("Storage sample unavailable");
+  return 0;
+}
 async function exercise(command) {
   const { directives, digest, revision } = await api("preview", command);
   const start = Date.now();
@@ -55,21 +93,41 @@ async function exercise(command) {
       randomUUID(),
     ),
   );
-  let first;
+  let first,
+    peakKiB = sampleStorage();
+  console.log("Tracking", command.kind, batch.id);
+  let sampledAt = Date.now();
   while (batch.status === "active") {
     assert(
       Date.now() - start < 7200000,
       "Timed out, inspect existing batch before continuing",
     );
-    peakKiB = Math.max(
-      peakKiB,
-      parseInt(execFileSync("du", ["-sk", root], { encoding: "utf8" })),
-    );
+    if (Date.now() - sampledAt > 10000) {
+      peakKiB = Math.max(peakKiB, sampleStorage());
+      sampledAt = Date.now();
+    }
     if (batch.slots.some((s) => s.outputId)) first ??= Date.now() - start;
     await wait(1000);
-    batch = Batch.parse(await api("batches/" + batch.id));
+    try {
+      batch = Batch.parse(await api("batches/" + batch.id));
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+      console.warn("History read interrupted, polling the existing batch");
+      await wait(5000);
+    }
   }
   assert.equal(batch.status, "complete");
+  assert.equal(batch.snapshot.revision, revision);
+  if (command.parentOutputId) {
+    assert.equal(batch.parentOutputId, command.parentOutputId);
+    const parent = await (
+      await request(imageUrl(command.parentOutputId))
+    ).arrayBuffer();
+    assert.equal(
+      batch.snapshot.inputs[0].hash,
+      createHash("sha256").update(Buffer.from(parent)).digest("hex"),
+    );
+  }
   const elapsed = Date.now() - start;
   const hashes = new Set();
   for (const slot of batch.slots) {
@@ -97,6 +155,7 @@ async function exercise(command) {
     distinct: hashes.size,
   });
   assert.equal(hashes.size, batch.slots.length);
+  assert(peakKiB > 0, "Storage measurement unavailable");
   return batch;
 }
 const grid = (draft) => exercise({ kind: "grid", draft });

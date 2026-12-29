@@ -69,31 +69,29 @@ export function routes(
                 Number(error.statusCode) < 500
               ? 422
               : 503;
-    reply
-      .code(status)
-      .send(
-        error instanceof Problem
-          ? { code: error.code, message: error.message }
-          : {
-              code:
-                status === 413
-                  ? "oversize"
-                  : status === 422
-                    ? "invalid"
-                    : "unavailable",
-              message:
-                status === 413
-                  ? "Upload exceeds 20 MiB"
-                  : status === 422
-                    ? "Check fields, names and input limits"
-                    : "Studio unavailable",
-            },
-      );
+    reply.code(status).send(
+      error instanceof Problem
+        ? { code: error.code, message: error.message }
+        : {
+            code:
+              status === 413
+                ? "oversize"
+                : status === 422
+                  ? "invalid"
+                  : "unavailable",
+            message:
+              status === 413
+                ? "Upload exceeds 20 MiB"
+                : status === 422
+                  ? "Check fields, names and input limits"
+                  : "Studio unavailable",
+          },
+    );
   });
   app.setNotFoundHandler((_, reply) =>
     reply.code(404).send({ code: "missing", message: "Not found" }),
   );
-  if (serveWeb) app.register(files, { root: webRoot });
+  if (serveWeb) app.register(files, { root: webRoot, cacheControl: false });
   app.register(multipart, {
     limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 2, parts: 4 },
   });

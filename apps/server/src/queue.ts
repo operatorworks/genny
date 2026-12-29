@@ -154,7 +154,6 @@ export class Queue {
     const r = await this.resolve(command, input).catch((error) => {
       const replay = this.replay(key, body);
       if (replay) return replay;
-      if (error instanceof Problem && error.status === 503) throw stale();
       throw error;
     });
     if ("slots" in r) return r;
@@ -221,14 +220,18 @@ export class Queue {
       existing = this.replay(key, body);
     if (existing) return existing;
     const current = this.store.batch(batch);
+    const prior = current.slots[index]?.attempts.at(-1);
+    if (!prior || !["failed", "interrupted"].includes(prior.state))
+      throw new Problem(
+        409,
+        "ineligible",
+        "Only failed or interrupted slots may be retried",
+      );
     await this.revalidate(current.snapshot);
     const event = this.store.tx(() => {
       if (this.replay(key, body)) return;
       const slot = this.store.batch(batch).slots[index];
-      if (
-        !slot ||
-        !["failed", "interrupted"].includes(slot.attempts.at(-1)!.state)
-      )
+      if (!slot || slot.attempts.at(-1)?.id !== prior.id)
         throw new Problem(
           409,
           "ineligible",
@@ -289,7 +292,7 @@ export class Queue {
             reason ?? null,
             Date.now(),
             next,
-            next ? 1 : 0,
+            reason === "busy" && next ? 1 : 0,
             job.id,
             state,
           );
@@ -322,9 +325,16 @@ export class Queue {
       try {
         inputs = snapshot.inputs.map((i) => this.store.read(i.preparedHash));
         profile = await this.revalidate(snapshot);
-      } catch {
-        if (!this.paused(job.model))
-          this.transition(job, "failed", "revalidation");
+      } catch (error) {
+        if (this.paused(job.model)) return;
+        if (error instanceof Problem && error.code === "unavailable") {
+          this.transition(job, "queued", "unavailable", Date.now() + 30000);
+        } else
+          this.transition(
+            job,
+            "failed",
+            error instanceof Problem ? error.code : "revalidation",
+          );
         return;
       }
       if (this.paused(job.model)) return;
@@ -336,7 +346,12 @@ export class Queue {
         inputs,
         () => this.transition(job, "running"),
         this.timeout,
+        () => !this.paused(job.model),
       );
+      if (result === "deferred") {
+        this.transition(job, "queued");
+        return;
+      }
       if (result === "uncertain") {
         this.stop();
         this.fatal();
