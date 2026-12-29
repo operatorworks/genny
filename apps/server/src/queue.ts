@@ -14,6 +14,7 @@ import { Profiles } from "./inference/profiles.js";
 import { compile, prepare } from "./inference/compile.js";
 import type { memoryGuard } from "./inference/memory.js";
 import { describeImage, visionBusy } from "./inference/vision.js";
+import { poseGuide } from "./inference/pose.js";
 import { runJob } from "./inference/spark.js";
 
 const stale = () =>
@@ -89,7 +90,15 @@ export class Queue {
     const inserts: (() => void)[] = [];
     let total = 0;
     for (const input of inputs) {
-      const bytes = await prepare(this.store.read(input.hash), profile);
+      const source = this.store.read(input.preparedHash ?? input.hash);
+      const guide =
+        !input.preparedHash &&
+        input.asset.role === "pose" &&
+        draft.poseMode === "guide";
+      const bytes = await prepare(
+        guide ? await poseGuide(source) : source,
+        profile,
+      );
       total += bytes.length;
       if (total > 32 * 1024 * 1024)
         throw new Problem(

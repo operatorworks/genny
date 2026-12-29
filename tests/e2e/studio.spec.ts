@@ -85,7 +85,18 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
     }
     await route.continue();
   });
+  await expect(page.getByLabel("Pose input")).toHaveValue("guide");
   const first = await generate();
+  const poseInput = first.snapshot.inputs[1];
+  expect(poseInput.preparedHash).not.toBe(poseInput.hash);
+  const prepared = await request.get(
+    "/api/v1/batches/" + first.id + "/inputs/1/image",
+  );
+  expect(
+    createHash("sha256")
+      .update(await prepared.body())
+      .digest("hex"),
+  ).toBe(poseInput.preparedHash);
   expect(first.snapshot.inputs).toHaveLength(3);
   expect(
     new Set(first.slots.map((s) => s.attempts[0].effectivePrompt)).size,

@@ -150,8 +150,24 @@ function Studio() {
                 <p>{current.snapshot.text}</p>
                 {current.snapshot.inputs.map(({ asset }, i) => (
                   <div className="chip" key={i}>
-                    <img alt="" src={asset.imageUrl} />
-                    {i + 1} · {asset.role} / {asset.name}
+                    <a
+                      href={`/api/v1/batches/${current.id}/inputs/${i}/image`}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={"View prepared " + asset.role}
+                    >
+                      <img
+                        loading="lazy"
+                        alt=""
+                        src={`/api/v1/batches/${current.id}/inputs/${i}/image`}
+                      />
+                    </a>
+                    {i + 1} ·{" "}
+                    {asset.role === "pose" &&
+                    current.snapshot.draft.poseMode === "guide"
+                      ? "pose guide"
+                      : asset.role}{" "}
+                    / {asset.name}
                   </div>
                 ))}
                 {current.slots.map((s) => (

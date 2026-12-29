@@ -33,6 +33,7 @@ export const RecipeDraft = z.strictObject({
   model: Model,
   character: z.array(id).max(9),
   pose: z.array(id).max(9),
+  poseMode: z.enum(["guide", "photo"]).optional(),
   scene: z.array(id).max(9),
   savedPromptIds: z.array(id).max(64),
   freeText: z.string().max(2048),

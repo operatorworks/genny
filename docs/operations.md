@@ -48,3 +48,9 @@ One pair of independent 512 × 512 text-to-image prompts ran under a single excl
 | Turbo Heretic, 8 steps | 68.2 s | 43.87 s | 45.49 GiB |
 
 These are single samples. Earlier paired runs hit swap pressure, and the host nearly exhausted swap even with swap disabled for the benchmark workers. Three independent generations would exceed the 35 GiB reserve at the observed working sets. Production keeps one worker, half the two demonstrated concurrent workers. The pinned per-image launcher takes an exclusive lock. To use two Turbo workers in production, qualify a paired launcher that holds that same lease for both children and their cleanup. Do not replace the shared lock with separate lock files.
+
+### Character and pose references
+
+When a draft has both roles, Genny uses a simplified pose guide by default. Install the CPU detector outside the release in a Python 3.12 virtual environment with `mediapipe==0.10.18`, `numpy<2` and `opencv-contrib-python<4.12`. Set `GENNY_POSE_PYTHON` to that environment's absolute Python path and include `deploy/pose.py` in the release. The detector uses the bundled full landmark model. It draws a silhouette and visible joints and rejects unclear poses. Without this environment variable the portable fallback uses a low-resolution grayscale outline.
+
+Select **Full pose photo** to intentionally send the original pose alongside the character. A pose alone uses the full photo. **Inspect inputs** opens each prepared image before the Spark worker's own resizing. Rerolls and retries retain the original prepared inputs, including batches made before the guide feature. Use a new draft or **Vary 4** to apply a guide to an older composition.

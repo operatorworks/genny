@@ -193,6 +193,21 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
     freeText: "Clouds",
   };
   const grid = await generate({ kind: "grid", draft });
+  const [identity, guide, background] = grid.snapshot.inputs;
+  expect(identity.preparedHash).toBe(identity.hash);
+  expect(guide.preparedHash).not.toBe(guide.hash);
+  expect(background.preparedHash).toBe(background.hash);
+  expect(grid.snapshot.draft.poseMode).toBe("guide");
+  expect(grid.snapshot.text).toContain(
+    "only the character references for identity",
+  );
+  const photo = await generate({
+    kind: "grid",
+    draft: { ...draft, poseMode: "photo" },
+  });
+  expect(photo.snapshot.inputs[1].preparedHash).toBe(guide.hash);
+  const rerolled = await generate({ kind: "reroll", batchId: grid.id });
+  expect(rerolled.snapshot.inputs).toEqual(grid.snapshot.inputs);
   expect(grid.snapshot.text.startsWith("Autumn\nInk\nClouds")).toBe(true);
   store.patch("prompts", a.id, { name: "Edited", archived: true });
   store.patch("assets", face.id, { archived: true });

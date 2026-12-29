@@ -139,6 +139,14 @@ export function routes(
   app.get(api + "batches/:id", async (req) =>
     store.batch(params.parse(req.params).id),
   );
+  app.get(api + "batches/:id/inputs/:index/image", async (req, reply) => {
+    const { id, index } = params
+      .extend({ index: z.string().regex(/^[0-9]$/) })
+      .parse(req.params);
+    const input = store.batch(id).snapshot.inputs[Number(index)];
+    if (!input) throw new Problem(404, "missing", "Input not found.");
+    return reply.type("image/png").send(store.read(input.preparedHash));
+  });
   app.post(api + "batches", async (req, reply) => {
     const batch = await queue.submit(key(req), Submit.parse(req.body));
     return reply.code(202).send(batch);

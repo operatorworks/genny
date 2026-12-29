@@ -14,7 +14,7 @@ type Recipe = {
   prompts: SavedPrompt[];
   text: string;
   instruction?: string;
-  inputs: { asset: Asset; hash: string }[];
+  inputs: { asset: Asset; hash: string; preparedHash?: string }[];
   sourceBatchId?: string;
   parentOutputId?: string;
   exclude?: string[];
@@ -51,11 +51,14 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       prompts,
       text,
       instruction,
-      inputs: inputs.map(({ asset, hash }) => ({ asset, hash })),
+      inputs,
     };
   }
 
-  const draft = command.draft;
+  const draft = { ...command.draft };
+  const mixed = draft.character.length > 0 && draft.pose.length > 0;
+  if (mixed) draft.poseMode ??= "guide";
+  else delete draft.poseMode;
   if (roles.reduce((total, role) => total + draft[role].length, 0) > 9) {
     throw new Problem(422, "capacity", "Select up to nine library references.");
   }
@@ -117,8 +120,25 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
         "role",
         "Convert the reference to a prompt first.",
       );
-    lines.push(`${instructions[asset.role]} image ${i + 1}.`);
+    const source = `${instructions[asset.role]} image ${i + 1}`;
+    if (mixed && asset.role === "character") {
+      lines.push(
+        source + ". Use this character’s face, hair and distinctive features.",
+      );
+    } else if (mixed && asset.role === "pose") {
+      lines.push(
+        source +
+          " only. " +
+          (draft.poseMode === "guide"
+            ? "Translate the diagram into a natural body. Omit outlines and joint markers."
+            : "Ignore this person's appearance, clothes and surroundings."),
+      );
+    } else lines.push(source + ".");
   });
+  if (mixed)
+    lines.push(
+      "Use only the character references for identity, even when the description or pose conflicts.",
+    );
   const instruction =
     command.kind === "refine" ? command.instruction : undefined;
   if (instruction) lines.push("Make this change: " + instruction);

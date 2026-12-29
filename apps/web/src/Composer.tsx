@@ -175,6 +175,29 @@ export function Composer({
           <strong>References · {9 - count} left</strong>
           <button onClick={open}>Browse library</button>
         </header>
+        {draft.character.length > 0 && draft.pose.length > 0 && (
+          <>
+            <label>
+              Pose input
+              <select
+                value={draft.poseMode ?? (locked ? "photo" : "guide")}
+                onChange={(e) =>
+                  change({
+                    poseMode: e.target.value as RecipeDraft["poseMode"],
+                  })
+                }
+              >
+                <option value="guide">Pose guide · prioritize character</option>
+                <option value="photo">Full pose photo</option>
+              </select>
+            </label>
+            <small>
+              {(draft.poseMode ?? (locked ? "photo" : "guide")) === "guide"
+                ? "Use the character for identity and a simplified guide for body position."
+                : "The pose photo can also influence appearance."}
+            </small>
+          </>
+        )}
         {parent && (
           <div className="chip">
             <img alt="" src={imageUrl(parent)} />1 · Parent
