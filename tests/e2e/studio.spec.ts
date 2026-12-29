@@ -358,3 +358,55 @@ test("turn a prompt reference into an edited reusable prompt", async ({
   await page.getByRole("button", { name: "Preview prompts" }).click();
   await expect(page.getByText(/A gold boat at sunset/).first()).toBeVisible();
 });
+
+test("choose a library pose directly in Studio and switch from text-only Turbo", async ({
+  page,
+  request,
+}, info) => {
+  const name = "studio-pose-" + info.project.name;
+  const response = await request.post("/api/v1/assets", {
+    headers: { origin: "http://127.0.0.1:4179", "x-genny-owner": "fixture" },
+    multipart: {
+      role: "pose",
+      name,
+      file: {
+        name: "pose.png",
+        mimeType: "image/png",
+        buffer: await sharp({
+          create: {
+            width: 1592,
+            height: 782,
+            channels: 3,
+            background: "green",
+          },
+        })
+          .png()
+          .toBuffer(),
+      },
+    },
+  });
+  expect(response.ok()).toBeTruthy();
+  const pose = await response.json();
+  await page.goto("/#/studio");
+  await page.getByLabel("Model").selectOption("qwen-image-21-turbo-heretic");
+  const add = page.getByRole("button", {
+    name: "Add pose " + name,
+    exact: true,
+  });
+  await add.click();
+  await expect(page.locator("aside .chip")).toContainText("pose / " + name);
+  await page.getByRole("button", { name: "Use Qwen Image 2.1" }).click();
+  await page.getByRole("button", { name: "Preview prompts" }).click();
+  await expect(
+    page.getByText(/Match the posture from image 1/).first(),
+  ).toBeVisible();
+  const submitted = page.waitForResponse(
+    (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Generate 4" }).click();
+  const batch = Batch.parse(await (await submitted).json());
+  expect(batch.snapshot.inputs.map((i) => i.asset.id)).toEqual([pose.id]);
+  expect(batch.snapshot.draft.model).toBe("qwen-image-21");
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(add).toBeVisible();
+});

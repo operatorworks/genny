@@ -383,3 +383,40 @@ main.collection {
     font-size: 0.85rem;
   }
 }
+.picker {
+  margin: 0.85rem 0;
+}
+.choices {
+  display: grid;
+  gap: 0.4rem;
+  max-height: 14rem;
+  overflow: auto;
+  padding: 0.2rem;
+}
+.choices button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem;
+  text-align: left;
+}
+.choices img {
+  width: 4.5rem;
+  height: 3.5rem;
+  object-fit: contain;
+  border-radius: 0.35rem;
+  background: #f8f7f2;
+}
+.choices span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.choices b {
+  color: var(--accent);
+  font-size: 1.3rem;
+}
+.switch-model {
+  width: 100%;
+  color: var(--accent);
+  border-color: var(--accent);
+}

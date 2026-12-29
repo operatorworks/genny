@@ -57,13 +57,18 @@ export function Composer({
   const profile = profiles.find(
     (p) => p.model === draft.model && p.count === total,
   );
+  const switchToBase =
+    draft.model === turbo &&
+    total > 0 &&
+    !profile?.available &&
+    profiles.some((p) => p.model === base && p.count === total && p.available);
   const issue =
     draft.directives && !Directives.safeParse(draft.directives).success
       ? "Give all four directions distinct text, up to 2048 characters each."
       : count > 9
         ? "Remove references to keep nine or fewer."
-        : draft.model === turbo && total > 1
-          ? "Turbo accepts one photo or one parent. Switch to base Qwen."
+        : switchToBase
+          ? "Turbo can’t use these images. Switch to base Qwen to keep your references."
           : !total && !draft.freeText.trim() && !draft.savedPromptIds.length
             ? "Write a prompt or add a reference."
             : kind === "refine" && !instruction.trim()
@@ -169,7 +174,7 @@ export function Composer({
         )}
         <header>
           <strong>References · {9 - count} left</strong>
-          <button onClick={open}>+ Library</button>
+          <button onClick={open}>Manage library</button>
         </header>
         {parent && (
           <div className="chip">
@@ -212,9 +217,59 @@ export function Composer({
             );
           }),
         )}
-        {!count && !parent && (
-          <small>Add character, pose or scene photos and saved prompts.</small>
-        )}
+        {!locked &&
+          (["pose", "character", "scene", "savedPromptIds"] as const).map(
+            (key) => {
+              const entries = (
+                key === "savedPromptIds"
+                  ? library.prompts
+                  : library.assets.filter((a) => a.role === key)
+              ).filter((a) => !a.archived && !draft[key].includes(a.id));
+              if (!entries.length) return null;
+              const label = {
+                pose: "Pose",
+                character: "Character",
+                scene: "Scene",
+                savedPromptIds: "Saved prompt",
+              }[key];
+              return (
+                <div className="picker" key={key}>
+                  <strong>{label}</strong>
+                  <div className="choices">
+                    {entries.map((a) => (
+                      <button
+                        type="button"
+                        key={a.id}
+                        aria-label={"Add " + label.toLowerCase() + " " + a.name}
+                        disabled={
+                          key === "savedPromptIds"
+                            ? draft[key].length >= 64
+                            : count >= 9
+                        }
+                        title={"text" in a ? a.text : a.name}
+                        onClick={() => change({ [key]: [...draft[key], a.id] })}
+                      >
+                        {"imageUrl" in a && (
+                          <img loading="lazy" alt="" src={a.imageUrl} />
+                        )}
+                        <span>{a.name}</span>
+                        <b aria-hidden="true">+</b>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            },
+          )}
+        {!count &&
+          !parent &&
+          !library.assets.some(
+            (a) => !a.archived && roles.some((role) => role === a.role),
+          ) && (
+            <small>
+              Add character, pose or scene photos and saved prompts.
+            </small>
+          )}
       </fieldset>
       {kind !== "refine" && (
         <details>
@@ -255,6 +310,15 @@ export function Composer({
         </details>
       )}
       {issue && <small>{issue}</small>}
+      {switchToBase && !locked && (
+        <button
+          className="switch-model"
+          disabled={busy}
+          onClick={() => change({ model: base })}
+        >
+          Use Qwen Image 2.1
+        </button>
+      )}
       {message && <p role="alert">{message}</p>}
       <button className="primary" disabled={!!issue || busy} onClick={act}>
         {busy
