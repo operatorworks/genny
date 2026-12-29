@@ -22,13 +22,20 @@ export function TextCost({ text }: { text: string }) {
   );
 }
 export type JobLists = Record<"active" | "review" | "recent", JobSummary[]>;
-const keys = new Map<string, string>();
+// Keep an unacknowledged intent across navigation, but never replay it
+// against a newer attempt of the same tile or batch.
+const pendingKeys = new Map<string, { intent: string; key: string }>();
+export function batchIntent(batch: Batch) {
+  return batch.slots.map((slot) => slot.attempts.at(-1)!.id).join("/");
+}
 export function Action({
   path,
+  intent = path,
   label,
   reload,
 }: {
   path: string;
+  intent?: string;
   label: string;
   reload: () => void;
 }) {
@@ -39,13 +46,15 @@ export function Action({
       <button
         disabled={busy}
         onClick={async () => {
-          const key = keys.get(path) ?? crypto.randomUUID();
-          keys.set(path, key);
+          const prior = pendingKeys.get(path);
+          const key =
+            prior?.intent === intent ? prior.key : crypto.randomUUID();
+          pendingKeys.set(path, { intent, key });
           setBusy(true);
           report("");
           try {
             await api(path, {}, key);
-            keys.delete(path);
+            if (pendingKeys.get(path)?.key === key) pendingKeys.delete(path);
           } catch (e) {
             report((e as Error).message);
           } finally {
@@ -293,7 +302,10 @@ export function Jobs({
           )}
           {row.kind === "describe" && (
             <>
-              {retry && (
+              {row.reason === "stale" && (
+                <a href="#/library">Request a fresh description</a>
+              )}
+              {retry && !row.successorId && row.reason !== "stale" && (
                 <Action
                   path={"jobs/describe/" + row.id + "/retry"}
                   label="Retry"
@@ -339,6 +351,7 @@ export function Jobs({
                 {active && (
                   <Action
                     path={"batches/" + id + "/cancel"}
+                    intent={list.map((row) => row.id).join("/")}
                     label="Cancel remaining"
                     reload={reload}
                   />
@@ -354,6 +367,7 @@ export function Jobs({
                     ) && (
                       <Action
                         path={"batches/" + id + "/slots/" + row.slot + "/retry"}
+                        intent={row.id}
                         label="Retry"
                         reload={reload}
                       />

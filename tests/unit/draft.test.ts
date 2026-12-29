@@ -114,3 +114,28 @@ describe("draft choices", () => {
     expect(result.draft).toBe(full);
   });
 });
+
+it("checks capacity after replacing the entire character group", () => {
+  const full = {
+    ...draft,
+    character: [crypto.randomUUID(), crypto.randomUUID()],
+  };
+  const preset: CharacterProfile = {
+    id: crypto.randomUUID(),
+    name: "Lead",
+    archived: false,
+    characterId: person.id,
+    outfit: { kind: "image", assetId: jacket.id },
+  };
+  const use = applyCharacterProfile(full, preset, library);
+  expect(use.error).toBeUndefined();
+  expect(use.conflicts).toEqual(["character"]);
+  expect(use.draft).toMatchObject({
+    character: [person.id],
+    scene: full.scene,
+    outfit: [jacket.id],
+  });
+  const keep = applyCharacterProfile(full, preset, library, true);
+  expect(keep.error).toMatch(/Nine/);
+  expect(keep.draft).toBe(full);
+});

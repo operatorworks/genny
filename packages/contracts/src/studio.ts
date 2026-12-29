@@ -226,6 +226,7 @@ const description = z.strictObject({
   kind: z.literal("describe"),
   assetId: id,
   target: PromptRole,
+  successorId: id.optional(),
   review: z.enum(["none", "pending", "saved"]),
 });
 export const JobSummary = z.discriminatedUnion("kind", [

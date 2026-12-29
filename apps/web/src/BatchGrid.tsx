@@ -1,4 +1,4 @@
-import { Action } from "./Jobs.js";
+import { Action, batchIntent } from "./Jobs.js";
 import { useState, useRef } from "react";
 import { imageUrl, type Batch } from "@genny/contracts";
 import { api } from "./api.js";
@@ -23,6 +23,7 @@ export function BatchGrid({
         <Action
           path={"batches/" + batch.id + "/cancel"}
           label="Cancel remaining"
+          intent={batchIntent(batch)}
           reload={() =>
             void api<Batch>("batches/" + batch.id)
               .then(done)

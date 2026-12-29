@@ -296,6 +296,7 @@ export class Profiles {
     config: string;
   };
   private verifying?: Promise<void>;
+  private retryAfter = 0;
   constructor(private file: string) {
     void this.verifyVision();
   }
@@ -311,8 +312,10 @@ export class Profiles {
       const config = this.configDigest;
       const result = await verifyCheckpoint(visionRoot, visionManifestHash);
       this.verified = { config, ...result };
+      this.retryAfter = 0;
     } catch {
       this.verified = undefined;
+      this.retryAfter = Date.now() + 60_000;
     }
   }
   private read() {
@@ -321,6 +324,7 @@ export class Profiles {
       const current = digest(raw);
       if (current !== this.configDigest) {
         this.cache.clear();
+        this.retryAfter = 0;
         this.configDigest = current;
       }
       return config.parse(JSON.parse(raw.toString()));
@@ -395,28 +399,30 @@ export class Profiles {
       );
     const verified = this.verified;
     const assertCurrent = () => {
-      this.read();
-      if (!verified || verified.config !== this.configDigest) throw Error();
-      verified.assertCurrent();
+      try {
+        this.read();
+        if (!verified || verified.config !== this.configDigest) throw Error();
+        verified.assertCurrent();
+      } catch {
+        if (this.verified === verified) {
+          this.verified = undefined;
+          if (Date.now() >= this.retryAfter) void this.verifyVision();
+        }
+        throw new Problem(
+          503,
+          "vision",
+          "Vision checkpoint unavailable or still being verified. Try again later.",
+        );
+      }
     };
-    try {
-      assertCurrent();
-      return {
-        visionRoot,
-        runtime,
-        gpuLock,
-        revision: verified!.revision,
-        assertCurrent,
-      };
-    } catch {
-      this.verified = undefined;
-      void this.verifyVision();
-      throw new Problem(
-        503,
-        "vision",
-        "Vision checkpoint unavailable or still being verified. Try again later.",
-      );
-    }
+    assertCurrent();
+    return {
+      visionRoot,
+      runtime,
+      gpuLock,
+      revision: verified!.revision,
+      assertCurrent,
+    };
   }
   paused(model: string) {
     try {

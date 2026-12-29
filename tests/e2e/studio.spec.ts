@@ -524,7 +524,33 @@ test("cancel paused generation and retry a single tile after reload", async ({
       .filter({ hasText: batch.id.slice(0, 8) })
       .first();
     await expect(group.locator(".job")).toHaveCount(4);
+    const keys: string[] = [];
+    await page.route("**/batches/" + batch.id + "/cancel", async (route) => {
+      keys.push(route.request().headers()["idempotency-key"]);
+      if (keys.length <= 2) {
+        await route.fetch();
+        return route.abort();
+      }
+      await route.continue();
+    });
     await group.getByRole("button", { name: "Cancel remaining" }).click();
+    await expect.poll(() => keys.length).toBe(2);
+    expect(keys[0]).toBe(keys[1]);
+    await expect
+      .poll(
+        async () =>
+          Batch.parse(
+            await (await request.get("/api/v1/batches/" + batch.id)).json(),
+          ).status,
+      )
+      .toBe("cancelled");
+    await group
+      .getByRole("button", { name: "Retry", exact: true })
+      .first()
+      .click();
+    await group.getByRole("button", { name: "Cancel remaining" }).click();
+    await expect.poll(() => keys.length).toBe(3);
+    expect(keys[2]).not.toBe(keys[0]);
     await expect
       .poll(
         async () =>

@@ -211,6 +211,7 @@ test("checkpoint verification can defer a claim, a different extractor cannot re
     reason: "stale",
   });
   expect(existsSync(join(root, "vision.jsonl"))).toBe(false);
+  expect(() => queue.retryDescription("stale", task.id)).toThrow(/fresh/);
   const replacement = queue.describe("two", ref);
   writeFileSync(
     join(root, "vision/model-00002-of-00002.safetensors"),
@@ -230,4 +231,34 @@ test("a stale completion notification cannot overwrite a successful task", async
   expect(queue.cancel("after", "describe", job.id).state).toBe("succeeded");
   expect(queue.jobs("review").items).toHaveLength(1);
   expect(() => queue.retryDescription("again", job.id)).toThrow();
+});
+
+test("a checkpoint change during claim defers only the affected job", async () => {
+  const task = queue.describe("one", ref);
+  const config = queue.profiles.vision();
+  vi.spyOn(queue.profiles, "vision").mockImplementationOnce(() => {
+    writeFileSync(join(root, "vision/tokenizer.json"), "thawed");
+    return config;
+  });
+  await queue.tick();
+  expect(fatal).not.toHaveBeenCalled();
+  expect(queue.job("describe", task.id)).toMatchObject({
+    state: "queued",
+    waitReason: "unavailable",
+  });
+  expect(existsSync(join(root, "vision.jsonl"))).toBe(false);
+});
+test("a worker that exits cleanly with excessive output fails only its own task", async () => {
+  const task = queue.describe("one", ref);
+  mode("oversize");
+  await queue.tick();
+  expect(fatal).not.toHaveBeenCalled();
+  expect(queue.job("describe", task.id).state).toBe("failed");
+  mode("");
+  const successor = queue.retryDescription("two", task.id);
+  await queue.tick();
+  expect(queue.job("describe", task.id)).toMatchObject({
+    successorId: successor.id,
+  });
+  expect(queue.job("describe", successor.id).state).toBe("succeeded");
 });

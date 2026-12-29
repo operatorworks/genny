@@ -116,11 +116,12 @@ CREATE VIEW jobs AS
   SELECT d.seq AS dispatch_seq,d.kind,a.id,a.state,a.cancel_requested,a.created_at,
     a.next_at,a.reason,a.batch,a.idx,a.ordinal,NULL AS asset_id,NULL AS target,
     NULL AS saved_prompt_id,b.kind AS origin,json_extract(b.snapshot,'$.draft.model') AS model,
-    json_array_length(b.snapshot,'$.inputs') AS image_count
+    json_array_length(b.snapshot,'$.inputs') AS image_count, NULL AS successor_id, NULL AS extractor_revision
   FROM attempts a JOIN batches b ON b.id=a.batch
     JOIN dispatch_order d ON d.kind='generate' AND d.work_id=a.id
   UNION ALL
   SELECT d.seq,d.kind,t.id,t.state,t.cancel_requested,t.created_at,t.next_at,t.reason,
-    NULL,NULL,NULL,t.asset_id,t.target,t.saved_prompt_id,'prompt-reference','vision',0
+    NULL,NULL,NULL,t.asset_id,t.target,t.saved_prompt_id,'prompt-reference','vision',0,
+    (SELECT id FROM library_tasks WHERE retry_of=t.id),t.extractor_revision
   FROM library_tasks t JOIN dispatch_order d ON d.kind='describe' AND d.work_id=t.id;
 PRAGMA user_version=3;

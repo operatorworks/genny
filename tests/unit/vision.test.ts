@@ -97,9 +97,7 @@ test.each([
         ? { text: "A gold boat" }
         : mode === "busy"
           ? "busy"
-          : mode === "oversize"
-            ? "uncertain"
-            : "failed",
+          : "failed",
     );
   },
 );

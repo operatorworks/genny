@@ -38,7 +38,7 @@ export function editSnapshot({ draft, prompts }: RecipeSnapshot) {
 }
 
 type Selection = { draft: RecipeDraft; conflicts: string[]; error?: string };
-export function selectEntry(
+function applyEntry(
   draft: RecipeDraft,
   entry: Asset | SavedPrompt,
   library: Library,
@@ -70,6 +70,25 @@ export function selectEntry(
       if (!draft[role].includes(id)) next[role] = [...draft[role], id];
     }
   }
+  return { draft: next, conflicts };
+}
+
+export function selectEntry(
+  draft: RecipeDraft,
+  entry: Asset | SavedPrompt,
+  library: Library,
+): Selection {
+  const selection = applyEntry(draft, entry, library);
+  return selection.error
+    ? selection
+    : checkCapacity(draft, selection.draft, selection.conflicts);
+}
+
+function checkCapacity(
+  draft: RecipeDraft,
+  next: RecipeDraft,
+  conflicts: string[],
+): Selection {
   if (roles.flatMap((r) => imageIds(next, r)).length > 9)
     return {
       draft,
@@ -118,13 +137,12 @@ export function applyCharacterProfile(
         "Replace unavailable members: " + (missing.join(", ") || profile.name),
     };
   let next = draft;
-  // Resolve the outfit first so switching to text can free an image slot.
-  for (const [role, entry] of members.reverse()) {
+  for (const [role, entry] of members) {
     const character =
       role === "character" &&
       draft.character.length > 0 &&
       !draft.character.includes(entry!.id);
-    const result = selectEntry(
+    const result = applyEntry(
       character ? { ...next, character: [] } : next,
       entry!,
       library,
@@ -136,5 +154,5 @@ export function applyCharacterProfile(
     if (result.error) return { draft, conflicts, error: result.error };
     next = result.draft;
   }
-  return { draft: next, conflicts };
+  return checkCapacity(draft, next, conflicts);
 }

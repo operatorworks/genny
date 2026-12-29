@@ -38,6 +38,8 @@ export type JobRow = {
   asset_id: string;
   target: PromptRole;
   saved_prompt_id: string | null;
+  successor_id: string | null;
+  extractor_revision: string | null;
   origin: string;
   model: string;
   image_count: number;
@@ -165,6 +167,7 @@ export class Jobs {
             kind: row.kind,
             assetId: row.asset_id,
             target: row.target,
+            successorId: row.successor_id ?? undefined,
             review: row.saved_prompt_id
               ? "saved"
               : row.state === "succeeded"
@@ -276,9 +279,16 @@ export class Jobs {
       if (
         !["failed", "interrupted", "cancelled"].includes(prior.state) ||
         this.pending(prior.asset_id, prior.target) ||
-        this.db.prepare("SELECT 1 FROM library_tasks WHERE retry_of=?").get(id)
+        prior.successor_id
       )
         throw conflict("This job cannot be retried.");
+      if (
+        prior.reason === "stale" ||
+        this.profiles.vision().revision !== prior.extractor_revision
+      )
+        throw conflict(
+          "The extractor changed. Request a fresh description in Library.",
+        );
       const task = randomUUID();
       this.db
         .prepare(

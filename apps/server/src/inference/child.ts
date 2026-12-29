@@ -85,13 +85,16 @@ export async function invokeChild({
     child.stdin.end(input);
     child.stderr.on("data", (chunk: Buffer) => {
       size += chunk.length;
-      if (size > 65536) abort();
+      if (size > 65536) valid = false;
     });
     child.stdout.on("data", (chunk: Buffer) => {
       if (settled) return;
       size += chunk.length;
-      if (size > 65536) return abort();
       hasOutput = true;
+      // Drain without retaining excess bytes. A clean exit proves framing
+      // failure; hung or signalled workers still require supervisor cleanup.
+      if (size > 65536) valid = false;
+      if (!valid) return;
       output = Buffer.concat([output, chunk]);
       while (valid && !settled) {
         const end = output.indexOf(10);
@@ -126,7 +129,7 @@ export async function invokeChild({
           if ((err as NodeJS.ErrnoException).code !== "ESRCH") return abort();
         }
       }
-      if (code === 75 && !hasOutput) return finish("busy");
+      if (code === 75 && !hasOutput && size <= 65536) return finish("busy");
       if (!valid || output.length || !hasOutput) return finish("failed");
       finish(code);
     });
