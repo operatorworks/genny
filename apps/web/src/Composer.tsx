@@ -53,6 +53,18 @@ export function Composer({
     report("");
     update({ ...edit, draft: { ...draft, ...patch } });
   };
+  const typedBytes =
+    draft.cast &&
+    new TextEncoder().encode(
+      [
+        draft.freeText,
+        ...draft.cast.people,
+        draft.cast.signature,
+        ...draft.savedPromptIds.map(
+          (id) => library.prompts.find((p) => p.id === id)?.text,
+        ),
+      ].join(""),
+    ).byteLength;
   const directions = draft.directives ?? ["", "", "", ""];
   let ordinal = parent ? 1 : 0;
   return (
@@ -368,6 +380,13 @@ export function Composer({
             locked={locked}
             onChange={(cast) => change({ cast })}
           />
+          {draft.cast && profile && !locked && (
+            <small>
+              {typedBytes} bytes of text. People, scene, saved prompts,
+              instructions and directions share a {profile.maxPromptBytes} byte
+              limit per image. Preview to check the full size.
+            </small>
+          )}
         </details>
       </fieldset>
       <details>
@@ -438,6 +457,12 @@ export function Composer({
         {prepared && (
           <div className="prompt-preview">
             <strong>Full prompts for this draft</strong>
+            {draft.cast && (
+              <small>
+                {Math.min(...prepared.preview.remainingBytes)} bytes remaining
+                in the longest prompt
+              </small>
+            )}
             {prepared.preview.effectivePrompts.map((text, i) => (
               <details key={i} open={i === 0}>
                 <summary>Image {i + 1}</summary>

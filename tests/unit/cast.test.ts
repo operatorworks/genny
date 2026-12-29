@@ -26,6 +26,7 @@ it("validates two or three people and keeps optional identity cues attached to o
     { ...good, cast: { people: [...people, "a pianist"], interaction: "hug" } },
     { ...good, cast: { people, interaction: "invalid" } },
     { ...good, cast: { people, signature: "stale" } },
+    { ...good, cast: { people, signature: "   " } },
     { ...good, cast: { people: ["one"] } },
     { ...good, cast: { people: [...people, ...people] } },
     { ...good, cast: { people: [...people, " "] } },
@@ -53,11 +54,13 @@ it("keeps contact instructions and identity local to the selected pair", () => {
     "A reunion.",
     { ...pair, photoIndex: 1, signature: "round glasses" },
     2,
-    ["Hair: Red\ncurls"],
+    [{ role: "hair", text: "Red\ncurls" }],
   );
   expect(withParent).toContain("image 2");
   expect(withParent).not.toContain("image 1");
   expect(withParent).toContain("Hair: Red curls");
+  expect(withParent).not.toContain("exact face, hair");
+  expect(renderCast("", pair, 1)).toContain("exact face, hair");
   expect(withParent).toContain("round glasses");
   expect(withParent).toContain(
     "person on the left has a completely distinct face",

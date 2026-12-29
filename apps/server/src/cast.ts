@@ -1,4 +1,9 @@
-import type { Cast } from "@genny/contracts";
+import { roleName, type Cast, type SavedPrompt } from "@genny/contracts";
+
+type Trait = Pick<SavedPrompt, "role" | "text">;
+function describe({ role, text }: Trait) {
+  return roleName(role) + ": " + text;
+}
 
 function sentence(text: string) {
   const value = text.trim().replace(/\s+/g, " ");
@@ -9,7 +14,7 @@ export function renderCast(
   scene: string,
   cast: Cast,
   image?: number,
-  traits: string[] = [],
+  traits: Trait[] = [],
 ) {
   if (cast.interaction)
     return renderPair(scene, cast, cast.interaction, image, traits);
@@ -33,7 +38,7 @@ export function renderCast(
     if (assigned) {
       if (image !== undefined && signature)
         parts.push("Keep " + sentence(signature));
-      parts.push(...traits.map(sentence));
+      parts.push(...traits.map((t) => sentence(describe(t))));
     }
     lines.push(parts.join(" "));
   });
@@ -68,7 +73,7 @@ function renderPair(
   cast: Cast,
   action: keyof typeof contact,
   image: number | undefined,
-  traits: string[],
+  traits: Trait[],
 ) {
   const { people, photoIndex = 0, signature } = cast;
   const { lead, bridge } = contact[action];
@@ -78,10 +83,13 @@ function renderPair(
       .replace(/\s+/g, " ")
       .replace(/[.!?]+$/, "");
     if (i !== photoIndex) return person;
-    const details = [...traits];
+    const details = traits.map(describe);
     if (image !== undefined) {
+      const identity = traits.some((t) => t.role === "hair")
+        ? "face and distinctive details"
+        : "face, hair, and distinctive details";
       details.unshift(
-        `the only person preserving the exact face, hair, and distinctive details from image ${image}, dressed as described`,
+        `the only person preserving the exact ${identity} from image ${image}, dressed as described`,
       );
       if (signature) details.push("keep " + signature);
     }
