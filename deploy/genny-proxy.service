@@ -1,0 +1,15 @@
+[Unit]
+Description=Genny authenticated NetBird gateway
+After=genny.service
+Wants=genny.service
+
+[Service]
+WorkingDirectory=%h/genny/release
+EnvironmentFile=%h/genny/service.env
+UMask=0077
+ExecStart=%h/.local/bin/node deploy/proxy.mjs
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

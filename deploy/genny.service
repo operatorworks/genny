@@ -1,0 +1,26 @@
+[Unit]
+Description=Genny private image studio
+After=local-fs.target
+
+[Service]
+Type=simple
+User=genny
+Group=genny-proxy
+WorkingDirectory=/opt/genny/current
+EnvironmentFile=/etc/genny/environment
+Environment=PATH=/opt/node/bin:/usr/local/bin:/usr/bin:/bin
+Environment=GENNY_SOCKET=/run/genny/api.sock
+Environment=GENNY_DATA=/var/lib/genny
+RuntimeDirectory=genny
+RuntimeDirectoryMode=0750
+StateDirectory=genny
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/node/bin/npm start
+KillMode=control-group
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

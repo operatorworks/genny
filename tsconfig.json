@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "target": "ES2024",
+    "strict": true,
+    "jsx": "react-jsx",
+    "skipLibCheck": true,
+    "types": [
+      "node"
+    ],
+    "allowArbitraryExtensions": true
+  },
+  "include": [
+    "apps/*/src",
+    "packages/*/src",
+    "tests/**/*.ts",
+    "playwright.config.ts"
+  ]
+}

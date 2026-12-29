@@ -1,0 +1,13 @@
+{
+  "name": "@genny/contracts",
+  "type": "module",
+  "private": true,
+  "version": "0.1.0",
+  "exports": {
+    "types": "./src/studio.ts",
+    "default": "./dist/studio.js"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}
