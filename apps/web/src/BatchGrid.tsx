@@ -1,3 +1,4 @@
+import { Action } from "./Jobs.js";
 import { useState, useRef } from "react";
 import { imageUrl, type Batch } from "@genny/contracts";
 import { api } from "./api.js";
@@ -18,6 +19,17 @@ export function BatchGrid({
   const keys = useRef(new Map<string, string>());
   return (
     <>
+      {batch?.status === "active" && (
+        <Action
+          path={"batches/" + batch.id + "/cancel"}
+          label="Cancel remaining"
+          reload={() =>
+            void api<Batch>("batches/" + batch.id)
+              .then(done)
+              .catch((e) => report(e.message))
+          }
+        />
+      )}
       <div className="grid">
         {Array.from({ length: batch?.slots.length ?? 4 }, (_, i) => {
           const slot = batch?.slots[i],
@@ -66,11 +78,12 @@ export function BatchGrid({
                   {attempt && (
                     <>
                       <span>
-                        {attempt.state} {attempt.reason}
+                        {attempt.cancelRequested ? "Stopping…" : attempt.state}{" "}
+                        {attempt.reason}
                       </span>
-                      {["failed", "interrupted"].includes(attempt.state) && (
-                        <button onClick={retry}>Retry</button>
-                      )}
+                      {["failed", "interrupted", "cancelled"].includes(
+                        attempt.state,
+                      ) && <button onClick={retry}>Retry</button>}
                     </>
                   )}
                 </div>

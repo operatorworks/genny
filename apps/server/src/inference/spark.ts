@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { invokeChild } from "./child.js";
 import { constants } from "node:fs";
 import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,88 +13,43 @@ type Outcome =
   | "uncertain"
   | "result";
 
-function invoke(
+async function invoke(
   cwd: string,
   profile: Profile,
   started: () => void,
   timeoutMs: number,
-  running?: () => boolean,
-) {
-  return new Promise<Outcome>((resolve) => {
-    const child = spawn(profile.executable, ["run"], {
-      cwd,
-      env: profile.env,
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let received = false,
-      stdout = "",
-      size = 0;
-    let aborted = false;
-    function abort() {
-      if (aborted) return;
-      aborted = true;
-      clearInterval(monitor);
-      clearTimeout(timer);
-      if (child.pid) {
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch {
-          /* systemd must reap any detached descendants */
-        }
-      }
-      child.stdout.destroy();
-      child.stderr.destroy();
-      resolve("uncertain");
-    }
-    const timer = setTimeout(abort, timeoutMs);
-    const monitor = running
-      ? setInterval(() => {
-          if (!running()) abort();
-        }, 250)
-      : undefined;
-    child.once("error", abort);
-    child.stdout.on("error", abort);
-    child.stderr.on("error", abort);
-    child.stderr.on("data", (data: Buffer) => {
-      size += data.length;
-      if (size > 65536) abort();
-    });
-    child.stdout.on("data", (data: Buffer) => {
-      size += data.length;
-      if (size > 65536) return abort();
-      stdout += data.toString();
-      if (received || !stdout.includes("\n")) return;
+  admitted: () => boolean,
+  running: () => boolean,
+  signal: AbortSignal,
+): Promise<Outcome> {
+  let received = false;
+  const status = await invokeChild({
+    executable: profile.executable,
+    args: ["run"],
+    cwd,
+    env: profile.env,
+    timeoutMs,
+    control: { started, admitted, running, signal },
+    onLine(line) {
+      if (received) return false;
       try {
-        const line = JSON.parse(stdout.split("\n", 1)[0]);
-        if (line?.event !== "started" || Object.keys(line).length !== 1) return;
-        received = true;
-        started();
+        const frame = JSON.parse(line);
+        if (frame?.event !== "started" || Object.keys(frame).length !== 1)
+          return false;
       } catch {
-        if (received) abort();
+        return false;
       }
-    });
-    child.once("close", (code, signal) => {
-      clearTimeout(timer);
-      clearInterval(monitor);
-      if (aborted) return;
-      if (signal || code === null) return abort();
-      // An extant process group after the launcher exits is an ambiguous outcome.
-      if (child.pid) {
-        try {
-          process.kill(-child.pid, 0);
-          return abort();
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ESRCH") return abort();
-        }
-      }
-      if (code === 75 && stdout === "") return resolve("busy");
-      if (!received || !/^.+\n$/.test(stdout)) return resolve("failed");
-      resolve(
-        code === 77 ? "resource_exhausted" : code === 0 ? "result" : "failed",
-      );
-    });
+      received = true;
+      started();
+      return true;
+    },
   });
+  if (typeof status !== "number") return status;
+  return status === 77
+    ? "resource_exhausted"
+    : status === 0
+      ? "result"
+      : "failed";
 }
 
 async function result(path: string, profile: Profile) {
@@ -134,7 +89,8 @@ export async function runJob(
   started: () => void,
   timeoutMs: number,
   admitted: () => boolean = () => true,
-  running?: () => boolean,
+  running: () => boolean = () => true,
+  signal = new AbortController().signal,
 ): Promise<Buffer | Exclude<Outcome, "result">> {
   if (
     inputs.length !== profile.count ||
@@ -157,9 +113,16 @@ export async function runJob(
       { mode: 0o600 },
     );
     profile.assertCurrent();
-    if (!admitted()) return "deferred";
     settled = false;
-    const status = await invoke(cwd, profile, started, timeoutMs, running);
+    const status = await invoke(
+      cwd,
+      profile,
+      started,
+      timeoutMs,
+      admitted,
+      running,
+      signal,
+    );
     settled = status !== "uncertain";
     if (status !== "result") return status;
     return await result(join(cwd, "result.png"), profile);

@@ -24,9 +24,11 @@ test("slow listeners disconnect on overflow, reconnect receives ready then only 
   await vi.waitFor(() => expect(a.raw.destroy).toHaveBeenCalledOnce());
   const b = client();
   stream.connect(b.reply);
-  send(34);
+  stream.publish({ taskId: "task", revision: 34 });
   await vi.waitFor(() => expect(b.raw.write).toHaveBeenCalledTimes(2));
-  expect(b.raw.write.mock.calls.flat().join("")).toMatch(/ready[\s\S]*34/);
+  expect(b.raw.write.mock.calls.flat().join("")).toMatch(
+    /ready[\s\S]*taskId[\s\S]*34/,
+  );
   b.raw.emit("close");
   stream.close();
 });

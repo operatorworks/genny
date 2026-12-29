@@ -38,7 +38,10 @@ export async function all<T>(path: string) {
   const items: T[] = [];
   let cursor: number | undefined;
   do {
-    const page: Page<T> = await api(path + (cursor ? "?cursor=" + cursor : ""));
+    const page: Page<T> = await api(
+      path +
+        (cursor ? (path.includes("?") ? "&" : "?") + "cursor=" + cursor : ""),
+    );
     items.push(...page.items);
     cursor = page.cursor;
   } while (cursor);

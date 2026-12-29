@@ -1,67 +1,55 @@
-import { execFile } from "node:child_process";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { SavedPrompt } from "@genny/contracts";
-import { Problem } from "../common.js";
+import { z } from "zod";
+import { SavedPrompt, type PromptRole } from "@genny/contracts";
 import type { Profiles } from "./profiles.js";
+import { invokeChild, type ChildControl } from "./child.js";
+import { script } from "./checkpoint.js";
 
-export function visionBusy() {
-  return new Problem(
-    503,
-    "busy",
-    "Spark is busy. Try again after the current image finishes.",
-  );
-}
+const start = z.strictObject({ event: z.literal("started") });
+const result = z.strictObject({ text: SavedPrompt.shape.text });
 
-export function describeImage(
+export async function describeImage(
   config: ReturnType<Profiles["vision"]>,
   image: Buffer,
-  running?: () => boolean,
+  target: PromptRole,
+  control: ChildControl,
 ) {
   const { runtime, visionRoot, gpuLock } = config;
-  return new Promise<string>((resolve, reject) => {
-    const child = execFile(
-      join(runtime, "comfy-env/bin/python"),
-      [
-        "-I",
-        "-B",
-        fileURLToPath(
-          new URL("../../../../deploy/describe.py", import.meta.url),
-        ),
-        visionRoot,
-        gpuLock,
-      ],
-      {
-        env: {
-          PATH: "/usr/bin:/bin",
-          HOME: visionRoot,
-          HF_HUB_OFFLINE: "1",
-          HF_HUB_DISABLE_PROGRESS_BARS: "1",
-        },
-        timeout: 120000,
-        killSignal: "SIGKILL",
-        maxBuffer: 65536,
-        encoding: "utf8",
-      },
-      (err, stdout) => {
-        clearInterval(timer);
-        if (err?.code === 75) return reject(visionBusy());
-        const text = SavedPrompt.shape.text.safeParse(stdout);
-        if (err || !text.success)
-          return reject(
-            new Problem(
-              503,
-              "vision",
-              "Could not describe this image. Check the local vision model and try again.",
-            ),
-          );
-        resolve(text.data);
-      },
-    );
-    const timer = setInterval(() => {
-      if (running && !running()) child.kill("SIGKILL");
-    }, 250);
-    child.stdin!.on("error", () => child.kill("SIGKILL"));
-    child.stdin!.end(image);
+  let started = false;
+  let answer: z.infer<typeof result> | undefined;
+  config.assertCurrent();
+  const exit = await invokeChild({
+    executable: join(runtime, "comfy-env/bin/python"),
+    args: ["-I", "-B", script, visionRoot, gpuLock, target],
+    env: {
+      PATH: "/usr/bin:/bin",
+      HOME: visionRoot,
+      HF_HUB_OFFLINE: "1",
+      HF_HUB_DISABLE_PROGRESS_BARS: "1",
+    },
+    timeoutMs: 120000,
+    input: image,
+    control,
+    onLine(line) {
+      let frame: unknown;
+      try {
+        frame = JSON.parse(line);
+      } catch {
+        return false;
+      }
+      if (!started) {
+        if (!start.safeParse(frame).success) return false;
+        started = true;
+        control.started();
+      } else {
+        if (answer) return false;
+        const parsed = result.safeParse(frame);
+        if (!parsed.success) return false;
+        answer = parsed.data;
+      }
+      return true;
+    },
   });
+  if (typeof exit !== "number") return exit;
+  return exit === 0 && answer ? answer : ("failed" as const);
 }

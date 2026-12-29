@@ -54,6 +54,8 @@ with (root / "jobs.jsonl").open("a") as log:
     print(json.dumps(job), file=log)
 Path("request.json").write_text("{}")
 mode = (root/"mode").read_text().strip() if (root/"mode").exists() else ""
+if mode == "hold-second" and len((root/"jobs.jsonl").read_text().splitlines()) == 2:
+    mode = "detach"
 if mode == "check-lock":
     import fcntl
     with open(os.environ["OP_SPARK_GPU_LOCK"], "a") as lease:
@@ -86,7 +88,7 @@ if mode == "slow":
     time.sleep(.5)
 if mode == "detach":
     subprocess.Popen([sys.executable, "-c",
-        "import fcntl,sys,time,pathlib; f=open(sys.argv[1],'a'); fcntl.flock(f,2); pathlib.Path(sys.argv[2]).touch(); time.sleep(300)",
+        "import fcntl,sys,time,pathlib; f=open(sys.argv[1],'a'); fcntl.flock(f,2); pathlib.Path(sys.argv[2]).write_text(str(__import__('os').getpid())); time.sleep(300)",
         os.environ["OP_SPARK_GPU_LOCK"], str(root/"held")], start_new_session=True,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 if mode in ("detach", "timeout"):

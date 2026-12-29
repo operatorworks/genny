@@ -91,7 +91,13 @@ it("counts UTF-8 bytes, freezes edited directives and rotates the bank on reroll
   expect(() =>
     compile("😊".repeat(512) + "a", profile, [], [], true),
   ).toThrow();
-  expect(() => compile("😊".repeat(512), profile)).toThrow();
+  const directions = ["a", "b", "c", "😊😊"];
+  const cost =
+    Buffer.byteLength(compile("x", profile, directions).effectivePrompts[3]) -
+    1;
+  expect(() => compile("😊".repeat(512), profile, directions)).toThrow(
+    "2048 UTF-8 byte limit by " + cost + " bytes",
+  );
 });
 it("fits to approved Turbo dimensions before enforcing byte limits", async () => {
   const p = {

@@ -1,3 +1,4 @@
+import { verifyCheckpoint } from "./checkpoint.js";
 import { execFile } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -43,6 +44,7 @@ const config = z
     requiredMemoryBytes: positive,
     turboModelRoot: path.optional(),
     visionRoot: path.optional(),
+    visionManifestHash: hash.optional(),
     profiles: z.array(entry).max(13),
   })
   .refine(({ profiles }) => {
@@ -290,7 +292,29 @@ function unavailable() {
 export class Profiles {
   private cache = new Map<string, { at: number; profile: Promise<Profile> }>();
   private configDigest = "";
-  constructor(private file: string) {}
+  private verified?: Awaited<ReturnType<typeof verifyCheckpoint>> & {
+    config: string;
+  };
+  private verifying?: Promise<void>;
+  constructor(private file: string) {
+    void this.verifyVision();
+  }
+  verifyVision() {
+    return (this.verifying ??= this.verify().finally(() => {
+      this.verifying = undefined;
+    }));
+  }
+  private async verify() {
+    try {
+      const { visionRoot, visionManifestHash } = this.read();
+      if (!visionRoot || !visionManifestHash) return;
+      const config = this.configDigest;
+      const result = await verifyCheckpoint(visionRoot, visionManifestHash);
+      this.verified = { config, ...result };
+    } catch {
+      this.verified = undefined;
+    }
+  }
   private read() {
     try {
       const raw = bytes(this.file);
@@ -362,14 +386,37 @@ export class Profiles {
     }
   }
   vision() {
-    const { visionRoot, runtime, gpuLock } = this.read();
-    if (!visionRoot)
+    const { visionRoot, visionManifestHash, runtime, gpuLock } = this.read();
+    if (!visionRoot || !visionManifestHash)
       throw new Problem(
         503,
         "vision",
-        "The local vision model is not configured.",
+        "The local vision model or manifest is not configured.",
       );
-    return { visionRoot, runtime, gpuLock };
+    const verified = this.verified;
+    const assertCurrent = () => {
+      this.read();
+      if (!verified || verified.config !== this.configDigest) throw Error();
+      verified.assertCurrent();
+    };
+    try {
+      assertCurrent();
+      return {
+        visionRoot,
+        runtime,
+        gpuLock,
+        revision: verified!.revision,
+        assertCurrent,
+      };
+    } catch {
+      this.verified = undefined;
+      void this.verifyVision();
+      throw new Problem(
+        503,
+        "vision",
+        "Vision checkpoint unavailable or still being verified. Try again later.",
+      );
+    }
   }
   paused(model: string) {
     try {

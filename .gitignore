@@ -7,3 +7,4 @@ test-results/
 playwright-report/
 .DS_Store
 /.agents/plans/image-studio/
+/.agents/plans/reference-roles/

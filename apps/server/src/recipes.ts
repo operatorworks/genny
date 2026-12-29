@@ -1,5 +1,7 @@
 import {
   roles,
+  promptRoles,
+  imageIds,
   type Asset,
   type Batch,
   type Command,
@@ -25,6 +27,8 @@ const instructions = {
   character: "Preserve the character identity from",
   pose: "Match the posture from",
   scene: "Use the setting from",
+  outfit: "Borrow only the garment from",
+  object: "Borrow only the object from",
   output: "Start with and preserve unchanged details from",
 };
 
@@ -55,11 +59,22 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
     };
   }
 
-  const draft = { ...command.draft };
-  const mixed = draft.character.length > 0 && draft.pose.length > 0;
-  if (mixed) draft.poseMode ??= "guide";
+  const draft = {
+    ...command.draft,
+    outfit: imageIds(command.draft, "outfit"),
+    object: imageIds(command.draft, "object"),
+  };
+  const mixedPose = draft.character.length > 0 && draft.pose.length > 0;
+  const mixed =
+    draft.character.length > 0 &&
+    roles.some(
+      (role) => role !== "character" && imageIds(draft, role).length > 0,
+    );
+  if (mixedPose) draft.poseMode ??= "guide";
   else delete draft.poseMode;
-  if (roles.reduce((total, role) => total + draft[role].length, 0) > 9) {
+  if (
+    roles.reduce((total, role) => total + imageIds(draft, role).length, 0) > 9
+  ) {
     throw new Problem(422, "capacity", "Select up to nine library references.");
   }
   const inputs: Recipe["inputs"] = [];
@@ -86,7 +101,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
 
   // Archived references remain usable in descendants that inherited them.
   for (const role of roles) {
-    for (const id of draft[role]) {
+    for (const id of imageIds(draft, role)) {
       const input = store.input(id);
       if (input.asset.role !== role)
         throw new Problem(
@@ -94,7 +109,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
           "role",
           "Choose a reference matching the selected role.",
         );
-      if (!source?.snapshot.draft[role].includes(id))
+      if (!source || !imageIds(source.snapshot.draft, role).includes(id))
         requireActive(input.asset);
       inputs.push(input);
     }
@@ -105,9 +120,37 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       requireActive(prompt);
     return prompt;
   });
-  const lines = [...prompts.map((p) => p.text), draft.freeText.trim()].filter(
-    Boolean,
-  );
+  const selected = new Set<SavedPrompt["role"]>();
+  for (const { role } of prompts) {
+    if (role === "general")
+      throw new Problem(
+        422,
+        "general",
+        "Copy the general prompt into the main text.",
+      );
+    if (
+      selected.has(role) ||
+      ((role === "outfit" || role === "object") && imageIds(draft, role).length)
+    )
+      throw new Problem(
+        422,
+        "duplicate_role",
+        "Choose only one reference for " + role + ".",
+      );
+    selected.add(role);
+  }
+  const lines = draft.freeText.trim() ? [draft.freeText] : [];
+  for (const role of promptRoles) {
+    const prompt = prompts.find((p) => p.role === role);
+    if (prompt)
+      lines.push(
+        (role === "style"
+          ? "Artistic style"
+          : role[0].toUpperCase() + role.slice(1)) +
+          ": " +
+          prompt.text,
+      );
+  }
   if (!lines.length) {
     if (!inputs.length)
       throw new Problem(422, "empty", "Add a prompt or a reference.");
@@ -123,9 +166,14 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
     const source = `${instructions[asset.role]} image ${i + 1}`;
     if (mixed && asset.role === "character") {
       lines.push(
-        source + ". Use this character’s face, hair and distinctive features.",
+        source +
+          (selected.has("hair")
+            ? ". Preserve facial identity."
+            : ". Preserve facial identity and hair."),
       );
-    } else if (mixed && asset.role === "pose") {
+    } else if (asset.role === "outfit" || asset.role === "object") {
+      lines.push(source + ". Ignore people and surroundings.");
+    } else if (mixedPose && asset.role === "pose") {
       lines.push(
         source +
           " only. " +
@@ -137,11 +185,14 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
   });
   if (mixed)
     lines.push(
-      "Use only the character references for identity, even when the description or pose conflicts.",
+      "Use only the character references for identity, even when other references or descriptions conflict.",
     );
   const instruction =
     command.kind === "refine" ? command.instruction : undefined;
-  if (instruction) lines.push("Make this change: " + instruction);
+  if (instruction)
+    lines.push(
+      "Prioritize this change and preserve unrelated traits: " + instruction,
+    );
   return {
     draft,
     prompts,

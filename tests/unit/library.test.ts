@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  readFileSync,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -68,9 +75,10 @@ test("two roles can share one normalized and rotated file across restarts", asyn
 });
 
 test("refuses newer schema versions without rewriting them", () => {
-  store.db.exec("PRAGMA user_version=3");
-  expect(() => new Store(root)).toThrow(/Unsupported/);
   expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
+  store.db.exec("PRAGMA user_version=4");
+  expect(() => new Store(root)).toThrow(/Unsupported/);
+  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(4);
 });
 
 test("failed database commit leaves an orphan that a later upload safely reuses", async () => {
@@ -182,8 +190,8 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
   const face = await saveAsset(store, bytes, "Face", "character");
   const pose = await saveAsset(store, bytes, "Posture", "pose");
   const scene = await saveAsset(store, bytes, "Setting", "scene");
-  const a = store.prompt("Style", "Ink");
-  const b = store.prompt("Time", "Autumn");
+  const a = store.prompt("Style", "Ink", "style");
+  const b = store.prompt("Time", "Autumn", "palette");
   const draft = {
     ...empty,
     character: [face.id],
@@ -208,7 +216,11 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
   expect(photo.snapshot.inputs[1].preparedHash).toBe(guide.hash);
   const rerolled = await generate({ kind: "reroll", batchId: grid.id });
   expect(rerolled.snapshot.inputs).toEqual(grid.snapshot.inputs);
-  expect(grid.snapshot.text.startsWith("Autumn\nInk\nClouds")).toBe(true);
+  expect(
+    grid.snapshot.text.startsWith(
+      "Clouds\nArtistic style: Ink\nPalette: Autumn",
+    ),
+  ).toBe(true);
   store.patch("prompts", a.id, { name: "Edited", archived: true });
   store.patch("assets", face.id, { archived: true });
   await expect(queue.preview({ kind: "grid", draft })).rejects.toMatchObject({
@@ -269,9 +281,180 @@ test("only active prompt references can go to vision and they do not consume gui
       draft: { ...empty, scene: [ref.id] },
     }),
   ).toThrow(/matching/);
-  await expect(q.describe(other.id)).rejects.toMatchObject({ status: 422 });
-  await expect(q.describe(ref.id)).rejects.toMatchObject({ code: "vision" });
+  expect(() => q.describe(randomUUID(), other.id)).toThrow(
+    expect.objectContaining({ status: 422 }),
+  );
+  expect(() => q.describe(randomUUID(), ref.id)).toThrow(
+    expect.objectContaining({ code: "vision" }),
+  );
   expect(q.active).toBe(false);
   store.patch("assets", ref.id, { archived: true });
-  await expect(q.describe(ref.id)).rejects.toMatchObject({ status: 422 });
+  expect(() => q.describe(randomUUID(), ref.id)).toThrow(
+    expect.objectContaining({ status: 422 }),
+  );
+});
+
+test("scoped text never contributes pixels and independent attributes bind in role order", async () => {
+  const png = await image().png().toBuffer();
+  const ref = await saveAsset(store, png, "Reference", "prompt-reference");
+  const face = await saveAsset(store, png, "Character", "character");
+  const pose = await saveAsset(store, png, "Pose", "pose");
+  const { promptRoles } = await import("@genny/contracts");
+  const scoped = promptRoles
+    .slice(1)
+    .map((role) => store.prompt(role, "Only " + role, role, ref.id));
+  const resolve = (fields: Partial<RecipeDraft>) =>
+    resolveRecipe(store, { kind: "grid", draft: { ...empty, ...fields } });
+  const text = resolve({ savedPromptIds: scoped.map((p) => p.id).reverse() });
+  expect(text.inputs).toEqual([]);
+  expect(text.text.split("\n").map((line) => line.split(": ")[1])).toEqual(
+    scoped.map((p) => p.text),
+  );
+  store.patch("assets", ref.id, { archived: true });
+  for (const poseMode of ["guide", "photo"] as const) {
+    const mixed = resolve({
+      character: [face.id],
+      pose: [pose.id],
+      poseMode,
+      freeText: "A competing face",
+      savedPromptIds: scoped.map((p) => p.id),
+    });
+    expect(mixed.inputs.map((i) => i.asset.id)).toEqual([face.id, pose.id]);
+    expect(mixed.text).toContain("A competing face");
+    expect(mixed.text).toContain("only the character references for identity");
+    expect(mixed.text).not.toContain("identity and hair");
+    expect(mixed.text).toContain(
+      poseMode === "guide" ? "diagram" : "Ignore this person",
+    );
+  }
+  expect(() =>
+    resolve({ savedPromptIds: [store.prompt("General", "Old").id] }),
+  ).toThrow(/main text/);
+  expect(() =>
+    resolve({
+      savedPromptIds: [
+        scoped[0].id,
+        store.prompt("Other", "Jacket", "outfit").id,
+      ],
+    }),
+  ).toThrow(/only one/);
+  for (const role of ["outfit", "object"] as const) {
+    const item = await saveAsset(store, png, role, role);
+    const photo = { character: [face.id], [role]: [item.id] };
+    const result = resolve(photo);
+    expect(result.inputs.map((i) => i.asset.id)).toEqual([face.id, item.id]);
+    expect(result.text).toMatch(/only .* from image 2/);
+    expect(result.text).toContain("only the character references for identity");
+    expect(result.draft.poseMode).toBeUndefined();
+    expect(() =>
+      resolve({
+        ...photo,
+        savedPromptIds: [scoped.find((p) => p.role === role)!.id],
+      }),
+    ).toThrow(/only one/);
+  }
+});
+
+test("new edits on historical stacked prompts send the parent plus nine ordered PNGs without vision", async () => {
+  const q = new Queue(
+    store,
+    new Profiles(makeConfig(root)),
+    () => {},
+    () => {
+      throw Error("unexpected recovery");
+    },
+  );
+  async function submit(command: Command) {
+    const { revision, directives, digest } = await q.preview(command);
+    return q.submit(randomUUID(), {
+      command,
+      directives,
+      digest,
+      expectedRevision: revision,
+    });
+  }
+  const original = await submit({
+    kind: "grid",
+    draft: { ...empty, freeText: "Old" },
+  });
+  await q.tick();
+  const parentOutputId = store.batch(original.id).slots[0].outputId!;
+  q.cancelBatch(randomUUID(), original.id);
+  const old = [
+    store.prompt("First", "Before"),
+    store.prompt("Second", "After"),
+  ];
+  const snapshot = JSON.stringify({
+    ...original.snapshot,
+    draft: { ...empty, savedPromptIds: old.map((p) => p.id) },
+    prompts: old.map(({ role, ...p }) => p),
+    text: "Before\nAfter",
+  });
+  store.db
+    .prepare("UPDATE batches SET snapshot=? WHERE id=?")
+    .run(snapshot, original.id);
+  const replay = await submit({ kind: "reroll", batchId: original.id });
+  expect(replay.snapshot.text).toBe("Before\nAfter");
+  expect(replay.snapshot.prompts).toEqual(old);
+  q.cancelBatch(randomUUID(), replay.id);
+  const draft: RecipeDraft = {
+    ...empty,
+    freeText: "Before\nAfter",
+    character: [],
+    scene: [],
+    outfit: [],
+    object: [],
+  };
+  const ordered = [parentOutputId];
+  for (const role of [
+    "character",
+    "character",
+    "character",
+    "scene",
+    "scene",
+    "scene",
+    "scene",
+    "outfit",
+    "object",
+  ] as const) {
+    const bytes = await image()
+      .resize(20 + ordered.length)
+      .png()
+      .toBuffer();
+    const { id } = await saveAsset(store, bytes, role, role);
+    draft[role]!.push(id);
+    ordered.push(id);
+  }
+  const donor = await saveAsset(
+    store,
+    await image().png().toBuffer(),
+    "Sample",
+    "prompt-reference",
+  );
+  draft.savedPromptIds = [
+    store.prompt("Art", "Ink wash", "style", donor.id).id,
+  ];
+  for (const kind of ["vary", "refine"] as const) {
+    const batch = await submit(
+      kind === "vary"
+        ? { kind, draft, parentOutputId }
+        : { kind, draft, parentOutputId, instruction: "Add trees" },
+    );
+    expect(batch.snapshot.inputs.map((i) => i.asset.id)).toEqual(ordered);
+    expect(batch.snapshot.text).toMatch(
+      /garment from image 9.*\n.*object from image 10/,
+    );
+    await q.tick();
+    const worker = JSON.parse(
+      readFileSync(join(root, "jobs.jsonl"), "utf8").trim().split("\n").at(-1)!,
+    );
+    expect(worker.hashes).toEqual(ordered.map((id) => store.input(id).hash));
+    expect(worker.prompt).toEqual(batch.slots[0].attempts[0].effectivePrompt);
+    q.cancelBatch(randomUUID(), batch.id);
+  }
+  expect(existsSync(join(root, "vision.jsonl"))).toBe(false);
+  expect(
+    store.db.prepare("SELECT snapshot FROM batches WHERE id=?").get(original.id)
+      ?.snapshot,
+  ).toBe(snapshot);
 });

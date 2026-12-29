@@ -1,7 +1,7 @@
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeConfig } from "./profiles.js";
+import { makeVisionConfig } from "./profiles.js";
 import { Store } from "../../apps/server/src/store.js";
 import { base, turbo, type QualifiedProfile } from "@genny/contracts";
 import { Queue } from "../../apps/server/src/queue.js";
@@ -51,13 +51,21 @@ class StudioProfiles extends Profiles {
 }
 const queue = new Queue(
   store,
-  new StudioProfiles(makeConfig(root)),
+  new StudioProfiles(makeVisionConfig(root)),
   stream.publish,
   () => process.exit(1),
 );
 const app = routes(queue, stream, "fixture", "http://127.0.0.1:4179");
 app.post("/fixture/fail-once", async () => {
   writeFileSync(join(root, "mode"), "fail-once");
+  return { ok: true };
+});
+app.post("/fixture/pause", async () => {
+  writeFileSync(join(root, "paused"), "");
+  return { ok: true };
+});
+app.post("/fixture/resume", async () => {
+  rmSync(join(root, "paused"), { force: true });
   return { ok: true };
 });
 await app.listen({ host: "127.0.0.1", port: 4179 });

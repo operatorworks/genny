@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { setTimeout as wait } from "node:timers/promises";
 import sharp from "sharp";
-import { base, turbo, roles, imageUrl, Batch } from "@genny/contracts";
+import { base, turbo, imageUrl, Batch } from "@genny/contracts";
 const {
   GENNY_ORIGIN: origin,
   GENNY_COOKIE: cookie,
@@ -41,6 +41,7 @@ const api = async (path, data, key) =>
   (await request(prefix + path, data, key)).json();
 const profiles = await api("profiles");
 const inputs = JSON.parse(process.env.GENNY_FIXTURES);
+const roles = ["character", "pose", "scene"];
 for (const role of roles) assert(inputs[role]?.length === 3);
 const empty = {
   character: [],

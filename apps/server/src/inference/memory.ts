@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 
 const GiB = 2 ** 30;
+// Use the text floor pending dedicated vision measurements.
+const visionGiB = 36;
 
 export function memoryGuard(
   reserveGiB: number,
@@ -21,7 +23,8 @@ export function memoryGuard(
   }
   return {
     // Spark cold measurements peaked at 32.5 GiB for text and 45.8 GiB for edits.
-    admit: (inputs: number) => enough(inputs ? 50 : 36),
+    admit: (inputs: number, vision = false) =>
+      enough(vision ? visionGiB : inputs ? 50 : 36),
     running: () => enough(1),
   };
 }

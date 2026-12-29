@@ -5,6 +5,9 @@ import { DatabaseSync } from "node:sqlite";
 import {
   Asset,
   Batch,
+  CharacterProfile,
+  CreateCharacterProfile,
+  type PromptRole,
   SavedPrompt,
   hash,
   imageUrl,
@@ -12,7 +15,18 @@ import {
 } from "@genny/contracts";
 import { digest, Problem } from "./common.js";
 
-type Library = { assets: Asset; prompts: SavedPrompt; batches: Batch };
+type Library = {
+  assets: Asset;
+  prompts: SavedPrompt;
+  batches: Batch;
+  "character-profiles": CharacterProfile;
+};
+const tables = {
+  assets: "assets",
+  prompts: "prompts",
+  batches: "batches",
+  "character-profiles": "character_profiles",
+} satisfies Record<keyof Library, string>;
 const pageSize = 24;
 
 function missing(): never {
@@ -36,29 +50,40 @@ export class Store {
       this.tx(() => {
         const version = this.db.prepare("PRAGMA user_version").get()!
           .user_version;
-        if (version === 0) {
-          this.db.exec(
-            readFileSync(
-              new URL("../migrations/001-initial.sql", import.meta.url),
-              "utf8",
-            ),
-          );
-        }
-        if (version === 0 || version === 1) {
-          this.db.exec(
-            readFileSync(
-              new URL(
-                "../migrations/002-prompt-reference.sql",
-                import.meta.url,
-              ),
-              "utf8",
-            ),
-          );
-          if (this.db.prepare("PRAGMA foreign_key_check").get())
-            throw Error("Inconsistent library references");
-        } else if (version !== 2) {
+        if (![0, 1, 2, 3].includes(Number(version)))
           throw new Error("Unsupported Genny database version");
+        const migrate = (file: string) =>
+          this.db.exec(
+            readFileSync(
+              new URL("../migrations/" + file, import.meta.url),
+              "utf8",
+            ),
+          );
+        if (version === 0) migrate("001-initial.sql");
+        if (Number(version) < 2) migrate("002-prompt-reference.sql");
+        if (Number(version) < 3) {
+          const original = this.db
+            .prepare("SELECT id FROM attempts ORDER BY created_at,rowid")
+            .all();
+          migrate("003-reference-roles.sql");
+          const dispatch = this.db
+            .prepare(
+              "SELECT work_id FROM dispatch_order WHERE kind='generate' ORDER BY seq",
+            )
+            .all();
+          if (
+            dispatch.length !== original.length ||
+            dispatch.some((row, i) => row.work_id !== original[i].id) ||
+            this.db
+              .prepare(
+                "SELECT (SELECT count(*) FROM jobs) != (SELECT count(*) FROM attempts) + (SELECT count(*) FROM library_tasks) AS mismatch",
+              )
+              .get()?.mismatch
+          )
+            throw Error("Inconsistent dispatch order");
         }
+        if (this.db.prepare("PRAGMA foreign_key_check").get())
+          throw Error("Inconsistent library references");
       });
       this.db.exec("PRAGMA foreign_keys=ON");
     } catch (error) {
@@ -128,37 +153,135 @@ export class Store {
   saved(id: string) {
     const row =
       this.db
-        .prepare("SELECT id,name,text,archived FROM prompts WHERE id=?")
+        .prepare(
+          "SELECT id,name,text,archived,role,source_asset FROM prompts WHERE id=?",
+        )
         .get(id) ?? missing();
-    return SavedPrompt.parse({ ...row, archived: !!row.archived });
+    const { source_asset, ...fields } = row;
+    return SavedPrompt.parse({
+      ...fields,
+      archived: !!fields.archived,
+      ...(source_asset ? { sourceAssetId: source_asset } : {}),
+    });
   }
 
-  prompt(name: string, text: string) {
+  private activeMember(
+    member: { archived: boolean; role: string },
+    role: string,
+  ) {
+    if (member.role !== role)
+      throw new Problem(422, "role", "Choose a " + role + " reference.");
+    if (member.archived)
+      throw new Problem(
+        409,
+        "archived",
+        "Restore the archived reference first.",
+      );
+  }
+
+  prompt(
+    name: string,
+    text: string,
+    role: PromptRole = "general",
+    sourceAssetId?: string,
+  ) {
+    return this.tx(() => this.insertPrompt(name, text, role, sourceAssetId));
+  }
+
+  insertPrompt(
+    name: string,
+    text: string,
+    role: PromptRole,
+    sourceAssetId?: string,
+  ) {
     const prompt = SavedPrompt.parse({
       id: randomUUID(),
       name,
       text,
+      role,
       archived: false,
+      ...(sourceAssetId !== undefined ? { sourceAssetId } : {}),
     });
+    if (sourceAssetId)
+      this.activeMember(this.input(sourceAssetId).asset, "prompt-reference");
     this.db
-      .prepare("INSERT INTO prompts(id,name,text) VALUES(?,?,?)")
-      .run(prompt.id, prompt.name, prompt.text);
+      .prepare(
+        "INSERT INTO prompts(id,name,text,role,source_asset) VALUES(?,?,?,?,?)",
+      )
+      .run(
+        prompt.id,
+        prompt.name,
+        prompt.text,
+        prompt.role,
+        sourceAssetId ?? null,
+      );
     return prompt;
   }
 
+  characterProfile(id: string) {
+    const row =
+      this.db.prepare("SELECT * FROM character_profiles WHERE id=?").get(id) ??
+      missing();
+    return CharacterProfile.parse({
+      id,
+      name: row.name,
+      archived: !!row.archived,
+      characterId: row.character,
+      ...(row.body_prompt ? { bodyPromptId: row.body_prompt } : {}),
+      ...(row.hair_prompt ? { hairPromptId: row.hair_prompt } : {}),
+      ...(row.outfit_asset
+        ? { outfit: { kind: "image", assetId: row.outfit_asset } }
+        : {}),
+      ...(row.outfit_prompt
+        ? { outfit: { kind: "text", promptId: row.outfit_prompt } }
+        : {}),
+    });
+  }
+
+  createProfile(input: CreateCharacterProfile) {
+    const { name, characterId, bodyPromptId, hairPromptId, outfit } =
+      CreateCharacterProfile.parse(input);
+    return this.tx(() => {
+      this.activeMember(this.input(characterId).asset, "character");
+      if (bodyPromptId) this.activeMember(this.saved(bodyPromptId), "body");
+      if (hairPromptId) this.activeMember(this.saved(hairPromptId), "hair");
+      if (outfit?.kind === "image")
+        this.activeMember(this.input(outfit.assetId).asset, "outfit");
+      if (outfit?.kind === "text")
+        this.activeMember(this.saved(outfit.promptId), "outfit");
+      const id = randomUUID();
+      this.db
+        .prepare(
+          "INSERT INTO character_profiles(id,name,character,body_prompt,hair_prompt,outfit_asset,outfit_prompt) VALUES(?,?,?,?,?,?,?)",
+        )
+        .run(
+          id,
+          name,
+          characterId,
+          bodyPromptId ?? null,
+          hairPromptId ?? null,
+          outfit?.kind === "image" ? outfit.assetId : null,
+          outfit?.kind === "text" ? outfit.promptId : null,
+        );
+      return this.characterProfile(id);
+    });
+  }
+
   patch(
-    table: "assets" | "prompts",
+    table: Exclude<keyof Library, "batches">,
     id: string,
     change: { name?: string; archived?: boolean },
   ) {
     const outputGuard = table === "assets" ? " AND role <> 'output'" : "";
     const update = this.db.prepare(
-      `UPDATE ${table} SET name=coalesce(?,name), archived=coalesce(?,archived) WHERE id=?${outputGuard}`,
+      `UPDATE ${tables[table]} SET name=coalesce(?,name), archived=coalesce(?,archived) WHERE id=?${outputGuard}`,
     );
     const archived =
       change.archived === undefined ? null : Number(change.archived);
     if (!update.run(change.name ?? null, archived, id).changes) missing();
-    return table === "assets" ? this.input(id).asset : this.saved(id);
+    if (table === "assets") return this.input(id).asset;
+    if (table === "prompts") return this.saved(id);
+    return this.characterProfile(id);
   }
 
   page<K extends keyof Library>(
@@ -169,12 +292,13 @@ export class Store {
     const libraryFilter = table === "assets" ? " AND role <> 'output'" : "";
     const rows = this.db
       .prepare(
-        `SELECT seq,id FROM ${table} WHERE seq<?${libraryFilter} ORDER BY seq DESC LIMIT ?`,
+        `SELECT seq,id FROM ${tables[table]} WHERE seq<?${libraryFilter} ORDER BY seq DESC LIMIT ?`,
       )
       .all(cursor, pageSize + 1);
     const load = {
       assets: (id: string) => this.input(id).asset,
       prompts: (id: string) => this.saved(id),
+      "character-profiles": (id: string) => this.characterProfile(id),
       batches: (id: string) => this.batch(id),
     }[table];
     const items = rows
@@ -189,7 +313,7 @@ export class Store {
     const row =
       this.db.prepare("SELECT * FROM batches WHERE id=?").get(id) ?? missing();
     const attempts = this.db.prepare(
-      "SELECT id,state,reason FROM attempts WHERE batch=? AND idx=? ORDER BY ordinal",
+      "SELECT id,state,reason,cancel_requested FROM attempts WHERE batch=? AND idx=? ORDER BY ordinal",
     );
     const slots = this.db
       .prepare("SELECT * FROM slots WHERE batch=? ORDER BY idx")
@@ -200,6 +324,7 @@ export class Store {
         attempts: attempts.all(id, slot.idx).map((a) => ({
           id: a.id,
           state: a.state,
+          cancelRequested: !!a.cancel_requested,
           reason: a.reason ?? undefined,
           effectivePrompt: slot.effective_prompt,
         })),
@@ -216,7 +341,9 @@ export class Store {
         ? "complete"
         : completed
           ? "partial"
-          : "failed";
+          : slots.every((s) => s.attempts.at(-1)?.state === "cancelled")
+            ? "cancelled"
+            : "failed";
     return Batch.parse({
       id,
       sourceBatchId: row.source_batch ?? undefined,

@@ -1,5 +1,11 @@
 import { z } from "zod";
-export const roles = ["character", "pose", "scene"] as const;
+export const roles = [
+  "character",
+  "pose",
+  "scene",
+  "outfit",
+  "object",
+] as const;
 export const libraryRoles = [...roles, "prompt-reference"] as const;
 export const Role = z.enum(libraryRoles);
 export type Role = z.infer<typeof Role>;
@@ -20,11 +26,45 @@ export const Asset = z.strictObject({
   imageUrl: z.string().regex(/^\/api\/v1\/assets\/[a-f0-9-]+\/image$/),
 });
 export type Asset = z.infer<typeof Asset>;
+export const promptRoles = [
+  "general",
+  "outfit",
+  "body",
+  "expression",
+  "composition",
+  "style",
+  "lighting",
+  "hair",
+  "object",
+  "palette",
+] as const;
+export const PromptRole = z.enum(promptRoles);
+export type PromptRole = z.infer<typeof PromptRole>;
 export const SavedPrompt = z.strictObject({
   ...entry,
+  role: PromptRole.default("general"),
+  sourceAssetId: id.optional(),
   text: z.string().trim().min(1).max(2048),
 });
 export type SavedPrompt = z.infer<typeof SavedPrompt>;
+export const CharacterProfile = z.strictObject({
+  ...entry,
+  characterId: id,
+  bodyPromptId: id.optional(),
+  hairPromptId: id.optional(),
+  outfit: z
+    .discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("image"), assetId: id }),
+      z.strictObject({ kind: z.literal("text"), promptId: id }),
+    ])
+    .optional(),
+});
+export type CharacterProfile = z.infer<typeof CharacterProfile>;
+export const CreateCharacterProfile = CharacterProfile.omit({
+  id: true,
+  archived: true,
+});
+export type CreateCharacterProfile = z.infer<typeof CreateCharacterProfile>;
 export const Directives = z
   .array(z.string().trim().min(1).max(2048))
   .length(4)
@@ -35,11 +75,16 @@ export const RecipeDraft = z.strictObject({
   pose: z.array(id).max(9),
   poseMode: z.enum(["guide", "photo"]).optional(),
   scene: z.array(id).max(9),
+  outfit: z.array(id).max(1).optional(),
+  object: z.array(id).max(1).optional(),
   savedPromptIds: z.array(id).max(64),
   freeText: z.string().max(2048),
   directives: Directives.optional(),
 });
 export type RecipeDraft = z.infer<typeof RecipeDraft>;
+export function imageIds(draft: RecipeDraft, role: (typeof roles)[number]) {
+  return draft[role] ?? [];
+}
 const branch = { parentOutputId: id, draft: RecipeDraft };
 export const Command = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("grid"), draft: RecipeDraft }),
@@ -89,16 +134,20 @@ export const RecipeSnapshot = z.strictObject({
   directives: Directives.or(z.tuple([])),
 });
 export type RecipeSnapshot = z.infer<typeof RecipeSnapshot>;
+export const JobState = z.enum([
+  "queued",
+  "dispatching",
+  "running",
+  "succeeded",
+  "interrupted",
+  "failed",
+  "cancelled",
+]);
+export type JobState = z.infer<typeof JobState>;
 export const Attempt = z.strictObject({
   id,
-  state: z.enum([
-    "queued",
-    "dispatching",
-    "running",
-    "succeeded",
-    "interrupted",
-    "failed",
-  ]),
+  state: JobState,
+  cancelRequested: z.boolean().default(false),
   effectivePrompt: z.string(),
   reason: z.string().optional(),
 });
@@ -119,7 +168,7 @@ export const Batch = z
     revision: positive,
     createdAt: z.iso.datetime(),
     slots: z.array(Slot),
-    status: z.enum(["active", "partial", "complete", "failed"]),
+    status: z.enum(["active", "partial", "complete", "failed", "cancelled"]),
   })
   .refine(
     (b) =>
@@ -127,7 +176,10 @@ export const Batch = z
       b.slots.every((s, i) => s.index === i),
   );
 export type Batch = z.infer<typeof Batch>;
-export const StudioEvent = z.strictObject({ batchId: id, revision: positive });
+export const StudioEvent = z.union([
+  z.strictObject({ batchId: id, revision: positive }),
+  z.strictObject({ taskId: id, revision: positive }),
+]);
 export type StudioEvent = z.infer<typeof StudioEvent>;
 export const Preview = z.strictObject({
   directives: RecipeSnapshot.shape.directives,
@@ -146,3 +198,55 @@ export const Submit = z.strictObject({
 export type Submit = z.infer<typeof Submit>;
 export type Page<T> = { items: T[]; cursor?: number };
 export const imageUrl = (id: string) => "/api/v1/assets/" + id + "/image";
+
+export const JobView = z.enum(["active", "review", "recent"]);
+export type JobView = z.infer<typeof JobView>;
+export const JobKind = z.enum(["generate", "describe"]);
+export type JobKind = z.infer<typeof JobKind>;
+const job = {
+  id,
+  state: JobState,
+  cancelRequested: z.boolean(),
+  createdAt: z.iso.datetime(),
+  origin: z.string(),
+  dispatchSeq: positive,
+  waitReason: z.string().optional(),
+  nextAt: z.iso.datetime().optional(),
+  reason: z.string().optional(),
+};
+const generation = z.strictObject({
+  ...job,
+  kind: z.literal("generate"),
+  batchId: id,
+  slot: Slot.shape.index,
+  ordinal: z.int().nonnegative(),
+});
+const description = z.strictObject({
+  ...job,
+  kind: z.literal("describe"),
+  assetId: id,
+  target: PromptRole,
+  review: z.enum(["none", "pending", "saved"]),
+});
+export const JobSummary = z.discriminatedUnion("kind", [
+  generation,
+  description,
+]);
+export type JobSummary = z.infer<typeof JobSummary>;
+export const ReviewEdit = z.strictObject({
+  revision: positive,
+  name,
+  text: SavedPrompt.shape.text,
+});
+export type ReviewEdit = z.infer<typeof ReviewEdit>;
+export const JobDetail = z.discriminatedUnion("kind", [
+  generation,
+  description.extend({
+    revision: positive,
+    generatedText: z.string().optional(),
+    editedText: SavedPrompt.shape.text.optional(),
+    editedName: name.optional(),
+    savedPromptId: id.optional(),
+  }),
+]);
+export type JobDetail = z.infer<typeof JobDetail>;

@@ -1,0 +1,140 @@
+import {
+  roles,
+  imageIds,
+  type RecipeSnapshot,
+  type Asset,
+  type SavedPrompt,
+  type CharacterProfile,
+  type RecipeDraft,
+} from "@genny/contracts";
+import type { Library } from "./ReferenceLibrary.js";
+
+export function roleName(role: string) {
+  return role === "style"
+    ? "Artistic style"
+    : role[0].toUpperCase() + role.slice(1);
+}
+export function editSnapshot({ draft, prompts }: RecipeSnapshot) {
+  const general = new Map(
+    prompts.filter((p) => p.role === "general").map((p) => [p.id, p.text]),
+  );
+  const freeText = [
+    ...draft.savedPromptIds.map((id) => general.get(id)),
+    draft.freeText,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return {
+    draft: {
+      ...draft,
+      outfit: imageIds(draft, "outfit"),
+      object: imageIds(draft, "object"),
+      savedPromptIds: draft.savedPromptIds.filter((id) => !general.has(id)),
+      freeText: freeText.length > 2048 ? "" : freeText,
+      directives: undefined,
+    },
+    overflow: freeText.length > 2048 ? freeText : undefined,
+  };
+}
+
+type Selection = { draft: RecipeDraft; conflicts: string[]; error?: string };
+export function selectEntry(
+  draft: RecipeDraft,
+  entry: Asset | SavedPrompt,
+  library: Library,
+): Selection {
+  const conflicts: string[] = [];
+  const { id, role } = entry;
+  const next = { ...draft };
+  if (entry.archived || role === "output" || role === "prompt-reference")
+    return { draft, conflicts, error: "Reference unavailable." };
+  const same = (id: string) =>
+    library.prompts.some((p) => p.id === id && p.role === role);
+  const ids = draft.savedPromptIds;
+  if (role === "general" && "text" in entry) {
+    next.freeText = entry.text;
+    next.savedPromptIds = ids.filter((id) => !same(id));
+  } else {
+    if (role === "outfit" || role === "object") {
+      const images = imageIds(draft, role);
+      if (images.some((i) => i !== id)) conflicts.push(role);
+      next[role] = "text" in entry ? [] : [id];
+    }
+    if ("text" in entry || role === "outfit" || role === "object") {
+      const index = ids.findIndex(same);
+      if (index !== -1 && ids[index] !== id) conflicts.push(role);
+      next.savedPromptIds = ids.filter((id) => !same(id));
+      if ("text" in entry)
+        next.savedPromptIds.splice(index === -1 ? ids.length : index, 0, id);
+    } else if (role === "character" || role === "scene" || role === "pose") {
+      if (!draft[role].includes(id)) next[role] = [...draft[role], id];
+    }
+  }
+  if (roles.flatMap((r) => imageIds(next, r)).length > 9)
+    return {
+      draft,
+      conflicts,
+      error: "Remove a reference first. Nine images maximum.",
+    };
+  if (next.savedPromptIds.length > 64)
+    return { draft, conflicts, error: "Remove a saved prompt first." };
+  return { draft: next, conflicts };
+}
+
+export function applyCharacterProfile(
+  draft: RecipeDraft,
+  profile: CharacterProfile,
+  library: Library,
+  keep = false,
+): Selection {
+  const members: [string, Asset | SavedPrompt | undefined][] = [];
+  function image(role: string, id: string) {
+    members.push([
+      role,
+      library.assets.find((a) => a.id === id && a.role === role && !a.archived),
+    ]);
+  }
+  function prompt(role: string, id?: string) {
+    if (id)
+      members.push([
+        role,
+        library.prompts.find(
+          (p) => p.id === id && p.role === role && !p.archived,
+        ),
+      ]);
+  }
+  image("character", profile.characterId);
+  prompt("hair", profile.hairPromptId);
+  prompt("body", profile.bodyPromptId);
+  if (profile.outfit?.kind === "image") image("outfit", profile.outfit.assetId);
+  else prompt("outfit", profile.outfit?.promptId);
+  const missing = members.filter(([, a]) => !a).map(([role]) => role);
+  const conflicts: string[] = [];
+  if (profile.archived || missing.length)
+    return {
+      draft,
+      conflicts,
+      error:
+        "Replace unavailable members: " + (missing.join(", ") || profile.name),
+    };
+  let next = draft;
+  // Resolve the outfit first so switching to text can free an image slot.
+  for (const [role, entry] of members.reverse()) {
+    const character =
+      role === "character" &&
+      draft.character.length > 0 &&
+      !draft.character.includes(entry!.id);
+    const result = selectEntry(
+      character ? { ...next, character: [] } : next,
+      entry!,
+      library,
+    );
+    if (character || result.conflicts.length) {
+      conflicts.push(role);
+      if (keep) continue;
+    }
+    if (result.error) return { draft, conflicts, error: result.error };
+    next = result.draft;
+  }
+  return { draft: next, conflicts };
+}

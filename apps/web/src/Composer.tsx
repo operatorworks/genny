@@ -1,3 +1,5 @@
+import { imageIds, type Asset, type SavedPrompt } from "@genny/contracts";
+import { roleName, applyCharacterProfile } from "./draft.js";
 import {
   Directives,
   roles,
@@ -16,6 +18,7 @@ import { api, ApiError } from "./api.js";
 
 export type Editing = {
   draft: RecipeDraft;
+  overflow?: string;
   kind: Command["kind"];
   parent?: string;
   instruction: string;
@@ -23,6 +26,7 @@ export type Editing = {
 };
 export function Composer({
   edit,
+  add,
   update,
   library,
   open,
@@ -31,6 +35,7 @@ export function Composer({
   reset,
 }: {
   edit: Editing;
+  add: (entry: Asset | SavedPrompt) => string;
   update: (e: Editing) => void;
   library: Library;
   open: () => void;
@@ -51,7 +56,7 @@ export function Composer({
     report("");
     update({ ...edit, draft: { ...draft, ...patch } });
   };
-  const count = roles.flatMap((r) => draft[r]).length;
+  const count = roles.flatMap((r) => imageIds(draft, r)).length;
   const total = count + Number(!!parent);
   const profile = profiles.find(
     (p) => p.model === draft.model && p.count === total,
@@ -62,20 +67,22 @@ export function Composer({
     !profile?.available &&
     profiles.some((p) => p.model === base && p.count === total && p.available);
   const issue =
-    draft.directives && !Directives.safeParse(draft.directives).success
-      ? "Give all four directions distinct text, up to 2048 characters each."
-      : count > 9
-        ? "Remove references to keep nine or fewer."
-        : switchToBase
-          ? "Turbo can’t use these images. Switch to base Qwen to keep your references."
-          : !total && !draft.freeText.trim() && !draft.savedPromptIds.length
-            ? "Write a prompt or add a reference."
-            : kind === "refine" && !instruction.trim()
-              ? "Describe the change to make."
-              : !profile?.available
-                ? (profile?.reason ??
-                  "No qualified profile for these inputs. Change model or reference count.")
-                : "";
+    edit.overflow !== undefined
+      ? "Shorten the main prompt to 2048 characters or replace it."
+      : draft.directives && !Directives.safeParse(draft.directives).success
+        ? "Give all four directions distinct text, up to 2048 characters each."
+        : count > 9
+          ? "Remove references to keep nine or fewer."
+          : switchToBase
+            ? "Turbo can’t use these images. Switch to base Qwen to keep your references."
+            : !total && !draft.freeText.trim() && !draft.savedPromptIds.length
+              ? "Write a prompt or add a reference."
+              : kind === "refine" && !instruction.trim()
+                ? "Describe the change to make."
+                : !profile?.available
+                  ? (profile?.reason ??
+                    "No qualified profile for these inputs. Change model or reference count.")
+                  : "";
   const locked = kind === "reroll";
   async function prepare() {
     const command: Command =
@@ -158,8 +165,18 @@ export function Composer({
           Prompt
           <textarea
             placeholder="Describe the image you have in mind…"
-            value={draft.freeText}
-            onChange={(e) => change({ freeText: e.target.value })}
+            value={edit.overflow ?? draft.freeText}
+            onChange={(e) =>
+              update({
+                ...edit,
+                overflow:
+                  e.target.value.length > 2048 ? e.target.value : undefined,
+                draft: {
+                  ...draft,
+                  freeText: e.target.value.length > 2048 ? "" : e.target.value,
+                },
+              })
+            }
           />
         </label>
         {(kind === "refine" || (locked && instruction)) && (
@@ -175,6 +192,48 @@ export function Composer({
           <strong>References · {9 - count} left</strong>
           <button onClick={open}>Browse library</button>
         </header>
+        {!locked && library.presets.some((p) => !p.archived) && (
+          <label>
+            Character profile
+            <select
+              value=""
+              onChange={(e) => {
+                const profile = library.presets.find(
+                  (p) => p.id === e.target.value,
+                );
+                if (!profile) return;
+                let result = applyCharacterProfile(draft, profile, library);
+                if (
+                  result.conflicts.length &&
+                  !window.confirm(
+                    "Replace " +
+                      result.conflicts.join(", ") +
+                      " with profile values? Cancel to keep current choices.",
+                  )
+                )
+                  result = applyCharacterProfile(draft, profile, library, true);
+                if (result.error) report(result.error);
+                else change(result.draft);
+              }}
+            >
+              <option value="">Apply profile…</option>
+              {library.presets
+                .filter((p) => !p.archived)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+        {draft.character.length > 0 &&
+          (draft.pose.length > 0 || draft.freeText.trim()) && (
+            <small>
+              Check for competing appearance details in the main prompt or pose
+              photo. Describe only the needed features with a scoped prompt.
+            </small>
+          )}
         {draft.character.length > 0 && draft.pose.length > 0 && (
           <>
             <label>
@@ -204,16 +263,18 @@ export function Composer({
           </div>
         )}
         {(["savedPromptIds", ...roles] as const).map((r) =>
-          draft[r].map((id, i) => {
-            const ids = [...draft[r]],
+          (draft[r] ?? []).map((id, i) => {
+            const ids = [...(draft[r] ?? [])],
               asset = library.assets.find((a) => a.id === id),
               prompt = library.prompts.find((p) => p.id === id);
             return (
               <div key={r + i} className="chip">
                 {asset && <img alt="" src={asset.imageUrl} />}
                 <span title={prompt?.text}>
-                  {r === "savedPromptIds" ? "Prompt" : ++ordinal + " · " + r} /{" "}
-                  {asset?.name ?? prompt?.name}
+                  {r === "savedPromptIds"
+                    ? roleName(prompt?.role ?? "general") + " text"
+                    : ++ordinal + " · " + r}{" "}
+                  / {asset?.name ?? prompt?.name}
                 </span>
                 {i > 0 && (
                   <button
@@ -240,49 +301,61 @@ export function Composer({
           }),
         )}
         {!locked &&
-          (["pose", "character", "scene", "savedPromptIds"] as const).map(
-            (key) => {
-              const entries = (
-                key === "savedPromptIds"
-                  ? library.prompts
-                  : library.assets.filter((a) => a.role === key)
-              ).filter((a) => !a.archived && !draft[key].includes(a.id));
-              if (!entries.length) return null;
-              const label = {
-                pose: "Pose",
-                character: "Character",
-                scene: "Scene",
-                savedPromptIds: "Saved prompt",
-              }[key];
-              return (
-                <div className="picker" key={key}>
-                  <strong>{label}</strong>
-                  <div className="choices">
-                    {entries.map((a) => (
-                      <button
-                        type="button"
-                        key={a.id}
-                        aria-label={"Add " + label.toLowerCase() + " " + a.name}
-                        disabled={
-                          key === "savedPromptIds"
-                            ? draft[key].length >= 64
-                            : count >= 9
-                        }
-                        title={"text" in a ? a.text : a.name}
-                        onClick={() => change({ [key]: [...draft[key], a.id] })}
-                      >
-                        {"imageUrl" in a && (
-                          <img loading="lazy" alt="" src={a.imageUrl} />
-                        )}
-                        <span>{a.name}</span>
-                        <b aria-hidden="true">+</b>
-                      </button>
-                    ))}
-                  </div>
+          (
+            [
+              "pose",
+              "character",
+              "scene",
+              "outfit",
+              "object",
+              "savedPromptIds",
+            ] as const
+          ).map((key) => {
+            const entries = (
+              key === "savedPromptIds"
+                ? library.prompts
+                : library.assets.filter((a) => a.role === key)
+            ).filter(
+              (a) =>
+                !a.archived &&
+                (("text" in a && a.role === "general") ||
+                  !(draft[key] ?? []).includes(a.id)),
+            );
+            if (!entries.length) return null;
+            const label = {
+              pose: "Pose",
+              character: "Character",
+              scene: "Scene",
+              outfit: "Outfit",
+              object: "Object",
+              savedPromptIds: "Saved prompt",
+            }[key];
+            return (
+              <div className="picker" key={key}>
+                <strong>{label}</strong>
+                <div className="choices">
+                  {entries.map((a) => (
+                    <button
+                      type="button"
+                      key={a.id}
+                      aria-label={"Add " + label.toLowerCase() + " " + a.name}
+                      title={"text" in a ? a.text : a.name}
+                      onClick={() => report(add(a))}
+                    >
+                      {"imageUrl" in a && (
+                        <img loading="lazy" alt="" src={a.imageUrl} />
+                      )}
+                      <span>
+                        {"text" in a ? roleName(a.role) + " · " : ""}
+                        {a.name}
+                      </span>
+                      <b aria-hidden="true">+</b>
+                    </button>
+                  ))}
                 </div>
-              );
-            },
-          )}
+              </div>
+            );
+          })}
         {!count &&
           !parent &&
           !library.assets.some(
