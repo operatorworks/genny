@@ -1,80 +1,105 @@
-import { useState } from "react";
-import type { Asset, SavedPrompt } from "@genny/contracts";
+import { useState, useRef } from "react";
+import {
+  roleName,
+  promptRoles,
+  type Asset,
+  type PromptRole,
+  type JobSummary,
+} from "@genny/contracts";
 import { api } from "./api.js";
-
+import type { JobLists } from "./Jobs.js";
+export function PromptRoleOptions() {
+  return promptRoles.map((r) => (
+    <option key={r} value={r}>
+      {roleName(r)}
+    </option>
+  ));
+}
 export function PromptReference({
   asset,
-  saved,
+  initial,
+  available,
+  check,
+  jobs,
+  reload,
 }: {
   asset: Asset;
-  saved: (item: SavedPrompt) => Promise<void>;
+  initial: PromptRole;
+  available?: boolean;
+  check: () => void;
+  jobs: JobLists;
+  reload: () => void;
 }) {
-  const [text, setText] = useState<string>();
-  const [name, setName] = useState(asset.name);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [role, select] = useState(initial),
+    [error, report] = useState(""),
+    [busy, set] = useState(false),
+    [submitted, show] = useState("");
+  const version = useRef(0),
+    keys = useRef(new Map<string, string>());
   async function run() {
     if (busy) return;
-    setError("");
-    setBusy(true);
+    const request = ++version.current;
+    const key = keys.current.get(role) ?? crypto.randomUUID();
+    keys.current.set(role, key);
+    set(true);
+    report("");
     try {
-      if (text === undefined) {
-        const result = await api<{ text: string }>(
-          "assets/" + asset.id + "/describe",
-          {},
-        );
-        setText(result.text);
-      } else {
-        const prompt = await api<SavedPrompt>("prompts", { name, text });
-        setText(undefined);
-        await saved(prompt);
-      }
+      const task = await api<JobSummary>(
+        "assets/" + asset.id + "/describe",
+        { role },
+        key,
+      );
+      keys.current.delete(role);
+      reload();
+      if (request === version.current) show(task.id);
     } catch (e) {
-      setError((e as Error).message);
+      if (request === version.current) report((e as Error).message);
     } finally {
-      setBusy(false);
+      if (request === version.current) set(false);
     }
   }
+  const links = [...jobs.active, ...jobs.review].filter(
+    (j) => j.kind === "describe" && j.assetId === asset.id,
+  );
   return (
     <div className="extract">
       <strong>{asset.name}</strong>
-      {text !== undefined && (
-        <>
-          <label>
-            Prompt name
-            <input
-              value={name}
-              maxLength={120}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <label>
-            Generated prompt
-            <textarea
-              rows={9}
-              value={text}
-              maxLength={2048}
-              onChange={(e) => setText(e.target.value)}
-            />
-          </label>
-        </>
+      <label>
+        Describe as
+        <select
+          value={role}
+          onChange={(e) => {
+            version.current++;
+            set(false);
+            report("");
+            show("");
+            select(e.target.value as PromptRole);
+          }}
+        >
+          <PromptRoleOptions />
+        </select>
+      </label>
+      {available === false && (
+        <p role="alert">
+          Vision unavailable. <button onClick={check}>Check again</button>
+        </p>
       )}
-      <button
-        className="primary"
-        disabled={
-          busy || (text !== undefined && (!text.trim() || !name.trim()))
-        }
-        onClick={run}
-      >
-        {text === undefined
-          ? busy
-            ? "Reading image…"
-            : "Create prompt"
-          : busy
-            ? "Saving…"
-            : "Save to prompts"}
+      <button disabled={busy || !available} className="primary" onClick={run}>
+        {busy ? "Submitting…" : "Create prompt"}
       </button>
       {error && <p role="alert">{error}</p>}
+      {links.map(
+        (j) =>
+          j.kind === "describe" && (
+            <a key={j.id} href={"#/jobs?task=" + j.id}>
+              {roleName(j.target)} ·{" "}
+              {j.review === "pending" ? "Review" : "Queued"} in Jobs
+            </a>
+          ),
+      )}
+      {submitted && !links.some((j) => j.id === submitted) && (
+        <a href={"#/jobs?task=" + submitted}>View in Jobs</a>
+      )}
     </div>
   );
 }

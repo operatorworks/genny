@@ -57,4 +57,49 @@ b1dc38b900dba6dd2841882efb9112c078ad1c3efa186a85f557a7ee0a716cbd  model-00002-of
 
 The runner uses the Spark comfy-env Python with CUDA, Transformers and Pillow in offline mode. Deploy deploy/describe.py alongside the app. No Ollama endpoint is required.
 
-The owner selects **Prompt reference** in Library and chooses **Create prompt** on a saved image. The local worker takes the shared GPU lease and reads a verified PNG over stdin. If Spark is busy, retry after that image finishes. Review the editable description and select **Save to prompts**. Add the resulting prompt to Studio like any other saved prompt. The reference image does not go to the generation model. Back up before first launch as the server migrates the library to schema version 2.
+Set `visionManifestHash` to the lowercase SHA-256 of the exact bytes of `visionRoot/manifest.json`. Generate it from the independently verified, read-only installation. The JSON array contains one object per regular file except the manifest itself, including the complete tokenizer, config, template, processor and checkpoint contents. Each object has a normalized relative `path`, integer byte `size` and lowercase hex `sha256`. A local example for an already verified directory follows.
+
+```sh
+cd "$VISION_ROOT"
+python3 - <<'PY'
+from pathlib import Path
+import hashlib, json
+root = Path(".")
+files = []
+for p in sorted(root.rglob("*")):
+    if p.is_symlink():
+        raise ValueError("Copy real files into the checkpoint directory")
+    if p.is_file() and p != Path("manifest.json"):
+        with p.open("rb") as f:
+            files.append(dict(path=p.as_posix(), size=p.stat().st_size,
+                              sha256=hashlib.file_digest(f, "sha256").hexdigest()))
+Path("manifest.json").write_text(json.dumps(files, indent=2))
+PY
+sha256sum manifest.json
+```
+
+Use Python 3.11 or later for this command. Lock down the directory before starting Genny. Background verification streams every file. The private `GET /api/v1/vision` returns availability independently of generation. Record the service restart time and the time until this endpoint reports available separately. Any change to file identity, size or change time invalidates verification. The manifest, deployed Python script and wire version determine the frozen extractor revision. A changed revision requires a new extraction. Restore the original installation for pending tasks or cancel them and start fresh. A task can finish after source archival. Restore that source before saving or copy the text to a manual prompt.
+
+## Reference role release evidence
+
+**Private deployment approved for trials.** Owner scoring is pending. No role has passed visual qualification. The following table records the scope of the outstanding private trials. Every row has zero scored candidate tiles. A successful transport test cannot establish likeness or visual accuracy.
+
+| Role | Candidate representation | Decision pending evidence |
+| --- | --- | --- |
+| Character | Photo | Hold for identity and donor-conflict trials |
+| Pose | Guide and photo | Hold both for posture, identity and guide leakage |
+| Scene | Photo | Hold for setting and background leakage |
+| General | Whole-image text | Hold for comparison with manual intent |
+| Outfit | Text and isolated photo | Hold both for cut, pattern and identity |
+| Body | Text | Hold for proportions and build |
+| Expression | Text | Hold for facial movement and identity |
+| Composition | Text | Hold for framing and placement |
+| Artistic style | Text | Hold for technique and texture |
+| Lighting | Text | Hold for direction and softness |
+| Hair | Text | Hold for length and texture |
+| Object | Text and isolated photo | Hold both for shape, material and identity |
+| Palette | Text | Hold for color and relative coverage |
+
+Run the [private benchmark](reference-benchmark.md) in a disposable deployment. Include a conflicting pose donor with and without competing general prose, a profile versus equivalent manual selections, and a combined character, pose, outfit and expression. Check a Turbo draft followed by a base edit only when separately qualified. Use two independent cases per representation with four fixed directions and matched controls. Require both target cues on at least six of eight tiles and an improvement of two over control, seven identity matches where present, zero donor substitutions, at most one unwanted secondary cue and at most one lost identity match versus control. Repeat ambiguous or ceiling cases. Prefer text unless an isolated photo demonstrates an exact-detail benefit. Remove failed paths before release and retain historical replay.
+
+The current vision admission floor is the same 36 GiB above the 35 GiB reserve as generation. Before rollout measure multiple cold and warm runs, including a large allowed image. Raise the vision allowance to at least the rounded-up peak drop plus 4 GiB if greater. Repeat qualification after changes. Stop on any reserve breach, lost isolation or guard activation.

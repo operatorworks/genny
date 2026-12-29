@@ -4,57 +4,27 @@ import {
   type Submit,
   type RecipeSnapshot,
   type Preview,
-  type StudioEvent,
+  canRetryState,
 } from "@genny/contracts";
-import { Problem, digest } from "./common.js";
-import { Store } from "./store.js";
+import { Problem, keyConflict, digest } from "./common.js";
+import { Jobs, table, type JobRow } from "./jobs.js";
 import { resolveRecipe } from "./recipes.js";
 import { insertAsset, publish } from "./assets.js";
-import { Profiles } from "./inference/profiles.js";
 import { compile, prepare } from "./inference/compile.js";
-import type { memoryGuard } from "./inference/memory.js";
-import { describeImage, visionBusy } from "./inference/vision.js";
+import { ProfileUnavailable } from "./inference/profiles.js";
+import type { ChildControl } from "./inference/child.js";
+import { describeImage } from "./inference/vision.js";
 import { poseGuide } from "./inference/pose.js";
 import { runJob } from "./inference/spark.js";
 
 const stale = () =>
   new Problem(409, "stale", "Recipe changed. Review a new preview.");
 const delays = [2000, 4000, 8000, 16000, 32000];
-type Job = {
-  id: string;
-  batch: string;
-  idx: number;
-  busy: number;
-  model: string;
-  effective_prompt: string;
-};
-export class Queue {
-  private working = false;
-  private stopped = false;
-  constructor(
-    readonly store: Store,
-    readonly profiles: Profiles,
-    private notify: (event: StudioEvent) => void,
-    private fatal: () => void,
-    private timeout = 900000,
-    private memory?: ReturnType<typeof memoryGuard>,
-  ) {}
-  get db() {
-    return this.store.db;
-  }
-  private changed(batchId: string) {
-    const { revision } = this.db
-      .prepare(
-        "UPDATE batches SET revision=revision+1 WHERE id=? RETURNING revision",
-      )
-      .get(batchId)!;
-    return { batchId, revision: Number(revision) };
-  }
+export class Queue extends Jobs {
   private replay(key: string, body: string) {
     const row = this.db.prepare("SELECT * FROM requests WHERE key=?").get(key);
     if (!row) return;
-    if (row.body_hash !== body)
-      throw new Problem(409, "key_conflict", "This key was already used");
+    if (row.body_hash !== body) throw keyConflict();
     return this.store.batch(String(row.resource_id));
   }
   private async resolve(command: Command, submit?: Submit) {
@@ -233,11 +203,11 @@ export class Queue {
     if (existing) return existing;
     const current = this.store.batch(batch);
     const prior = current.slots[index]?.attempts.at(-1);
-    if (!prior || !["failed", "interrupted"].includes(prior.state))
+    if (!prior || !canRetryState(prior.state))
       throw new Problem(
         409,
         "ineligible",
-        "Only failed or interrupted slots may be retried",
+        "Only failed, interrupted or cancelled slots may be retried",
       );
     await this.revalidate(current.snapshot);
     const event = this.store.tx(() => {
@@ -247,7 +217,7 @@ export class Queue {
         throw new Problem(
           409,
           "ineligible",
-          "Only failed or interrupted slots may be retried",
+          "Only failed, interrupted or cancelled slots may be retried",
         );
       this.enqueue(batch, index, slot.attempts.length);
       this.db
@@ -258,175 +228,98 @@ export class Queue {
     if (event) this.notify(event);
     return this.store.batch(batch);
   }
-  recover() {
-    for (const row of this.db
-      .prepare(
-        "SELECT id,batch FROM attempts WHERE state IN ('dispatching','running')",
-      )
-      .all()) {
-      this.notify(
-        this.store.tx(() => {
-          this.db
-            .prepare(
-              "UPDATE attempts SET state='interrupted',reason='restart',updated_at=? WHERE id=?",
-            )
-            .run(Date.now(), row.id);
-          return this.changed(String(row.batch));
-        }),
-      );
-    }
-  }
-  private paused(model: string) {
-    return (
-      this.stopped ||
-      this.profiles.paused(model) ||
-      !!this.db
-        .prepare("SELECT 1 FROM pauses WHERE model=? AND until_time>?")
-        .get(model, Date.now())
-    );
-  }
-  private transition(
-    job: Job,
-    state: string,
-    reason?: string,
-    next = 0,
-    extra?: () => void,
-  ) {
-    this.notify(
-      this.store.tx(() => {
-        extra?.();
-        const change = this.db
-          .prepare(
-            "UPDATE attempts SET state=?,reason=?,updated_at=?,next_at=?,busy=busy+? WHERE id=? AND (?!='dispatching' OR state='queued')",
-          )
-          .run(
-            state,
-            reason ?? null,
-            Date.now(),
-            next,
-            reason === "busy" && next ? 1 : 0,
-            job.id,
-            state,
-          );
-        if (!change.changes) throw new Error("claim failed");
-        return this.changed(job.batch);
-      }),
-    );
-  }
-  stop() {
-    this.stopped = true;
-  }
-  get active() {
-    return this.working;
-  }
-  async describe(id: string) {
-    const { asset, hash } = this.store.input(id);
-    if (asset.archived || asset.role !== "prompt-reference")
-      throw new Problem(422, "role", "Choose an active prompt reference.");
-    if (
-      this.working ||
-      this.paused("vision") ||
-      (this.memory && !this.memory.admit(0))
-    )
-      throw visionBusy();
-    this.working = true;
-    try {
-      const text = await describeImage(
-        this.profiles.vision(),
-        this.store.read(hash),
-        this.memory?.running,
-      );
-      return { text };
-    } finally {
-      this.working = false;
-    }
-  }
-  async tick() {
-    if (this.working || this.stopped) return;
-    this.working = true;
-    try {
-      const jobs = this.db
+  private async execute(job: JobRow, control: ChildControl) {
+    if (job.kind === "describe") {
+      const task = this.db
         .prepare(
-          `SELECT a.id,a.batch,a.idx,a.busy,s.effective_prompt,json_extract(b.snapshot,'$.draft.model') model
-   FROM attempts a JOIN slots s USING(batch,idx) JOIN batches b ON b.id=a.batch
-   WHERE a.state='queued' AND a.next_at<=? ORDER BY a.created_at,a.rowid`,
+          "SELECT input_hash,extractor_revision FROM library_tasks WHERE id=?",
         )
-        .all(Date.now()) as Job[];
-      const job = jobs.find((j) => !this.paused(j.model));
-      if (!job) return;
-      const { snapshot } = this.store.batch(job.batch);
-      const admitted = () =>
-        !this.paused(job.model) &&
-        (!this.memory || this.memory.admit(snapshot.inputs.length));
-      if (!admitted()) return;
-      let profile, inputs;
-      try {
-        inputs = snapshot.inputs.map((i) => this.store.read(i.preparedHash));
-        profile = await this.revalidate(snapshot);
-      } catch (error) {
-        if (this.paused(job.model)) return;
-        if (error instanceof Problem && error.code === "unavailable") {
-          this.transition(job, "queued", "unavailable", Date.now() + 30000);
-        } else
-          this.transition(
-            job,
-            "failed",
-            error instanceof Problem ? error.code : "revalidation",
-          );
+        .get(job.id)!;
+      const image = this.store.read(String(task.input_hash));
+      const config = this.profiles.vision();
+      if (config.revision !== task.extractor_revision) return "stale" as const;
+      if (!control.admitted() || !this.transition(job, "dispatching"))
+        return "deferred" as const;
+      return describeImage(config, image, job.target, control);
+    }
+    const { snapshot, slots } = this.store.batch(job.batch);
+    const profile = await this.revalidate(snapshot);
+    if (!control.admitted()) return "deferred" as const;
+    const inputs = snapshot.inputs.map((i) => this.store.read(i.preparedHash));
+    if (!control.admitted() || !this.transition(job, "dispatching"))
+      return "deferred" as const;
+    return runJob(
+      this.store.root,
+      profile,
+      slots[job.idx].attempts.at(-1)!.effectivePrompt,
+      inputs,
+      this.timeout,
+      control,
+    );
+  }
+  protected async dispatch(job: JobRow, control: ChildControl) {
+    let result;
+    try {
+      result = await this.execute(job, control);
+    } catch (error) {
+      if (!(error instanceof Problem)) throw error;
+      result = error;
+    }
+    if (result === "uncertain") throw Error("Uncertain child termination");
+    if (!this.current(job)) {
+      this.transition(job, "cancelled");
+      return;
+    }
+    if (result instanceof ProfileUnavailable) {
+      this.transition(job, "queued", "unavailable", Date.now() + 30000);
+    } else if (result instanceof Problem) {
+      this.transition(job, "failed", result.code);
+    } else if (result === "deferred") {
+      if (job.state !== "queued") this.transition(job, "queued");
+    } else if (result === "busy") {
+      const { busy } = this.db
+        .prepare(`SELECT busy FROM ${table(job)} WHERE id=?`)
+        .get(job.id)!;
+      const delay = delays[Number(busy)];
+      if (delay) this.transition(job, "queued", "busy", Date.now() + delay);
+      else this.transition(job, "failed", "busy");
+    } else if (result === "resource_exhausted") {
+      this.transition(job, "failed", result, 0, () => {
+        this.db
+          .prepare("INSERT OR REPLACE INTO pauses VALUES(?,?)")
+          .run(job.model, Date.now() + 60000);
+      });
+      await this.profiles.list(true);
+    } else if (typeof result === "string") {
+      this.transition(job, "failed", result);
+    } else if (Buffer.isBuffer(result)) {
+      if (job.kind !== "generate") throw Error("Unexpected image result");
+      const insert = await publish(this.store, result);
+      if (!this.current(job)) {
+        this.transition(job, "cancelled");
         return;
       }
-      if (!admitted()) return;
-      this.transition(job, "dispatching");
-      const result = await runJob(
-        this.store.root,
-        profile,
-        job.effective_prompt,
-        inputs,
-        () => this.transition(job, "running"),
-        this.timeout,
-        admitted,
-        this.memory?.running,
-      );
-      if (result === "deferred") {
-        this.transition(job, "queued");
-        return;
-      }
-      if (result === "uncertain") {
-        this.stop();
-        this.fatal();
-        return;
-      }
-      if (result === "busy" && job.busy < delays.length) {
-        this.transition(job, "queued", "busy", Date.now() + delays[job.busy]);
-      } else if (result === "resource_exhausted") {
-        this.transition(job, "failed", result, 0, () => {
-          this.db
-            .prepare("INSERT OR REPLACE INTO pauses VALUES(?,?)")
-            .run(job.model, Date.now() + 60000);
-        });
-        await this.profiles.list(true);
-      } else if (typeof result === "string")
-        this.transition(job, "failed", result);
-      else {
-        const insert = await publish(this.store, result);
-        this.transition(job, "succeeded", undefined, 0, () => {
-          insert();
-          const asset = insertAsset(
-            this.store,
-            digest(result),
-            "Result " + (job.idx + 1),
-            "output",
-          );
-          this.db
-            .prepare("UPDATE slots SET output_asset=? WHERE batch=? AND idx=?")
-            .run(asset.id, job.batch, job.idx);
-        });
-      }
-    } catch {
-      this.stop();
-      this.fatal();
-    } finally {
-      this.working = false;
+      this.transition(job, "succeeded", undefined, 0, () => {
+        insert();
+        const asset = insertAsset(
+          this.store,
+          digest(result),
+          "Result " + (job.idx + 1),
+          "output",
+        );
+        this.db
+          .prepare("UPDATE slots SET output_asset=? WHERE batch=? AND idx=?")
+          .run(asset.id, job.batch, job.idx);
+      });
+    } else {
+      if (job.kind !== "describe") throw Error("Unexpected description result");
+      this.transition(job, "succeeded", undefined, 0, () => {
+        this.db
+          .prepare(
+            "UPDATE library_tasks SET generated_text=?,edited_text=? WHERE id=?",
+          )
+          .run(result.text, result.text, job.id);
+      });
     }
   }
 }

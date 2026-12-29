@@ -8,6 +8,8 @@ export class Problem extends Error {
     super(message);
   }
 }
+export const keyConflict = () =>
+  new Problem(409, "key_conflict", "This key was already used.");
 export function digest(value: unknown) {
   const data = Buffer.isBuffer(value)
     ? value

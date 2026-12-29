@@ -1,0 +1,49 @@
+#!/usr/bin/python3 -BS
+"""Offline vision protocol double for a disposable installation."""
+import fcntl
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+_, isolated, no_cache, script, model, lock, role = sys.argv
+assert (isolated, no_cache) == ("-I", "-B") and script.endswith("/describe.py")
+root = Path(model).parent
+mode = (root/"vision-mode").read_text().strip() if (root/"vision-mode").exists() else ""
+with (root/"vision.jsonl").open("a") as log:
+    print(json.dumps(dict(role=role, hash=hashlib.sha256(sys.stdin.buffer.read()).hexdigest())), file=log)
+lease = open(lock,"r+b")
+try:
+    fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit(75)
+if mode == "busy":
+    sys.exit(75)
+if mode == "fail":
+    sys.exit(1)
+if mode == "oversize":
+    print("x"*65537)
+if mode == "split":
+    print('{"event":',end="",flush=True)
+    time.sleep(.05)
+    print('"started"}',flush=True)
+elif mode != "missing":
+    print('{"event":"started"}',flush=True)
+if mode == "detach":
+    subprocess.Popen([sys.executable, "-c",
+        "import sys,time,pathlib; pathlib.Path(sys.argv[1]).write_text(str(__import__('os').getpid())); time.sleep(300)",
+        str(root/"held")], pass_fds=(lease.fileno(),), start_new_session=True,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+if mode in ("detach","timeout"):
+    time.sleep(300)
+if mode == "slow":
+    time.sleep(.5)
+if mode == "latebusy":
+    sys.exit(75)
+if mode == "twice":
+    print('{"event":"started"}')
+print(json.dumps(dict(text="Watercolor washes" if role=="style" else "A gold boat")))
+if mode == "extra":
+    print("trailing",end="")

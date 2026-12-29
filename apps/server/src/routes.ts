@@ -2,7 +2,19 @@ import Fastify, { type FastifyRequest } from "fastify";
 import multipart from "@fastify/multipart";
 import files from "@fastify/static";
 import { z } from "zod";
-import { Role, SavedPrompt, Command, Submit, id, name } from "@genny/contracts";
+import {
+  CreateCharacterProfile,
+  PromptRole,
+  ReviewEdit,
+  JobKind,
+  JobView,
+  Role,
+  SavedPrompt,
+  Command,
+  Submit,
+  id,
+  name,
+} from "@genny/contracts";
 import { Problem } from "./common.js";
 import { Queue } from "./queue.js";
 import { saveAsset } from "./assets.js";
@@ -96,8 +108,21 @@ export function routes(
     limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 2, parts: 4 },
   });
   const api = "/api/v1/";
+  app.get(api + "vision", async () => {
+    try {
+      queue.profiles.vision();
+      return { available: true };
+    } catch {
+      return { available: false };
+    }
+  });
   app.get(api + "profiles", () => queue.profiles.list());
-  for (const table of ["assets", "prompts", "batches"] as const) {
+  for (const table of [
+    "assets",
+    "prompts",
+    "batches",
+    "character-profiles",
+  ] as const) {
     app.get(api + table, async (req) =>
       store.page(
         table,
@@ -127,14 +152,73 @@ export function routes(
   app.get(api + "assets/:id/image", async (req, reply) =>
     reply.type("image/png").send(store.image(params.parse(req.params).id)),
   );
-  app.post(api + "assets/:id/describe", async (req) => {
+  app.post(api + "assets/:id/describe", async (req, reply) => {
+    const { role } = z
+      .strictObject({ role: PromptRole.default("general") })
+      .parse(req.body === undefined ? {} : req.body);
+    const task = await queue.describe(
+      key(req),
+      params.parse(req.params).id,
+      role,
+    );
+    return reply.code(202).send(task);
+  });
+  app.get(api + "jobs", async (req) => {
+    const { view, cursor } = z
+      .strictObject({
+        view: JobView,
+        cursor: z.coerce.number().int().positive().optional(),
+      })
+      .parse(req.query);
+    return queue.jobs(view, cursor);
+  });
+  const jobParams = params.extend({ kind: JobKind });
+  app.get(api + "jobs/:kind/:id", async (req) => {
+    const { kind, id } = jobParams.parse(req.params);
+    return queue.job(kind, id);
+  });
+  const describe = api + "jobs/describe/:id";
+  app.patch(describe + "/review", async (req) =>
+    queue.review(params.parse(req.params).id, ReviewEdit.parse(req.body)),
+  );
+  app.post(describe + "/review/save", async (req) =>
+    queue.saveReview(
+      key(req),
+      params.parse(req.params).id,
+      ReviewEdit.parse(req.body),
+    ),
+  );
+  app.post(describe + "/retry", async (req, reply) => {
     z.strictObject({}).optional().parse(req.body);
-    return queue.describe(params.parse(req.params).id);
+    const task = await queue.retryDescription(
+      key(req),
+      params.parse(req.params).id,
+    );
+    return reply.code(202).send(task);
+  });
+  app.post(api + "jobs/:kind/:id/cancel", async (req, reply) => {
+    z.strictObject({}).optional().parse(req.body);
+    const { kind, id } = jobParams.parse(req.params);
+    const requestKey = key(req);
+    const job = await queue.cancel(requestKey, kind, id);
+    return reply.code(queue.stopping(requestKey) ? 202 : 200).send(job);
+  });
+  app.post(api + "batches/:id/cancel", async (req, reply) => {
+    z.strictObject({}).optional().parse(req.body);
+    const requestKey = key(req);
+    const batch = await queue.cancelBatch(
+      requestKey,
+      params.parse(req.params).id,
+    );
+    return reply.code(queue.stopping(requestKey) ? 202 : 200).send(batch);
   });
   app.post(api + "prompts", async (req) => {
-    const p = SavedPrompt.pick({ name: true, text: true }).parse(req.body);
-    return store.prompt(p.name, p.text);
+    const p = SavedPrompt.omit({ id: true, archived: true }).parse(req.body);
+    return store.prompt(p.name, p.text, p.role, p.sourceAssetId);
   });
+  app.post(api + "character-profiles", async (req) =>
+    store.createProfile(CreateCharacterProfile.parse(req.body)),
+  );
   app.post(api + "preview", (req) => queue.preview(Command.parse(req.body)));
   app.get(api + "batches/:id", async (req) =>
     store.batch(params.parse(req.params).id),

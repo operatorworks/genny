@@ -71,7 +71,9 @@ export function compile(
     throw new Problem(
       422,
       "prompt_size",
-      `Enter a prompt and keep each complete prompt within ${profile.maxPromptBytes} UTF-8 bytes.`,
+      !text.trim()
+        ? "Enter a prompt."
+        : `Longest complete prompt exceeds the ${profile.maxPromptBytes} UTF-8 byte limit by ${-Math.min(...remainingBytes)} bytes.`,
     );
   return { directives: chosen, effectivePrompts, remainingBytes };
 }

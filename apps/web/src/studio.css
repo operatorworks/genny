@@ -431,3 +431,60 @@ dialog.collection header {
   background: #fffefa;
   z-index: 1;
 }
+
+.jobs section {
+  max-width: 50rem;
+  margin-bottom: 2rem;
+}
+.jobs article,
+.jobs details {
+  background: white;
+  margin: 0.75rem 0;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.job {
+  border-block-start: 1px solid var(--line);
+  padding-block: 0.8rem;
+}
+.job strong,
+.job small,
+.extract a {
+  display: block;
+  margin: 0.4rem 0;
+}
+.jobs .job img {
+  width: 9rem;
+  max-height: 10rem;
+  object-fit: contain;
+}
+.jobs .row,
+.collection .row {
+  flex-wrap: wrap;
+  margin-block: 0.6rem;
+}
+.jobs fieldset {
+  min-width: 0;
+}
+.collection details {
+  margin-block: 1rem;
+}
+.extract {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.6rem 0;
+}
+@media (max-width: 540px) {
+  nav {
+    gap: 0.2rem;
+    padding: 0.5rem;
+  }
+  .tabs {
+    flex-wrap: wrap;
+  }
+  .tabs a {
+    padding: 0.4rem;
+  }
+}

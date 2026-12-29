@@ -1,5 +1,15 @@
 import { test, expect } from "vitest";
-import { Command } from "@genny/contracts";
+import {
+  Command,
+  base,
+  imageIds,
+  RecipeDraft,
+  SavedPrompt,
+  CreateCharacterProfile,
+  StudioEvent,
+  JobSummary,
+  JobDetail,
+} from "@genny/contracts";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 test("rejects malformed commands and unknown fields", () => {
@@ -25,4 +35,73 @@ test("Switchboard archive matches recorded hashes and lockfile", () => {
       "node_modules/@operatorworks/switchboard"
     ].integrity,
   ).toBe(integrity);
+});
+
+test("legacy drafts parse without changing history and new selections are strict", () => {
+  const id = crypto.randomUUID();
+  const draft = {
+    model: base,
+    character: [],
+    pose: [],
+    scene: [],
+    savedPromptIds: [id],
+    freeText: "",
+  };
+  expect(imageIds(RecipeDraft.parse(draft), "object")).toEqual([]);
+  expect(RecipeDraft.parse(draft)).toEqual(draft);
+  for (const role of ["object", "outfit"]) {
+    expect(RecipeDraft.safeParse({ ...draft, [role]: [id, id] }).success).toBe(
+      false,
+    );
+  }
+  const old = { id, name: "legacy", text: "Rain", archived: false };
+  expect(SavedPrompt.parse(old).role).toBe("general");
+  const scoped = { ...old, role: "style", sourceAssetId: crypto.randomUUID() };
+  expect(SavedPrompt.parse(scoped)).toEqual(scoped);
+  expect(SavedPrompt.safeParse({ ...old, role: "character" }).success).toBe(
+    false,
+  );
+  const profile = { name: "Traveler", characterId: id };
+  for (const outfit of [
+    { kind: "image", assetId: id, promptId: id },
+    { kind: "image", promptId: id },
+    { kind: "text", assetId: id },
+  ])
+    expect(
+      CreateCharacterProfile.safeParse({ ...profile, outfit }).success,
+    ).toBe(false);
+  expect(
+    CreateCharacterProfile.safeParse({ ...profile, settings: {} }).success,
+  ).toBe(false);
+});
+
+test("task events and listings exclude results and execution options", () => {
+  const id = crypto.randomUUID();
+  expect(StudioEvent.parse({ taskId: id, revision: 1 })).toEqual({
+    taskId: id,
+    revision: 1,
+  });
+  expect(
+    StudioEvent.safeParse({ taskId: id, batchId: id, revision: 1 }).success,
+  ).toBe(false);
+  const description = {
+    kind: "describe",
+    id,
+    assetId: id,
+    target: "palette",
+    review: "pending",
+    retryable: false,
+    state: "succeeded",
+    cancelRequested: false,
+    createdAt: new Date().toISOString(),
+    origin: "prompt-reference",
+    dispatchSeq: 1,
+  };
+  expect(JobSummary.parse(description)).toEqual(description);
+  const detail = { ...description, revision: 1, generatedText: "blue" };
+  expect(JobDetail.parse(detail)).toEqual(detail);
+  expect(JobSummary.safeParse(detail).success).toBe(false);
+  expect(JobDetail.safeParse({ ...detail, path: "private" }).success).toBe(
+    false,
+  );
 });

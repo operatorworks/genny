@@ -1,3 +1,4 @@
+import { verifyCheckpoint } from "./checkpoint.js";
 import { execFile } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -43,6 +44,7 @@ const config = z
     requiredMemoryBytes: positive,
     turboModelRoot: path.optional(),
     visionRoot: path.optional(),
+    visionManifestHash: hash.optional(),
     profiles: z.array(entry).max(13),
   })
   .refine(({ profiles }) => {
@@ -279,9 +281,14 @@ async function discover(
   };
 }
 
+export class ProfileUnavailable extends Problem {
+  constructor(code: "unavailable" | "vision", message: string) {
+    super(503, code, message);
+  }
+}
+
 function unavailable() {
-  return new Problem(
-    503,
+  return new ProfileUnavailable(
     "unavailable",
     "No qualified profile for this model and reference count.",
   );
@@ -290,13 +297,39 @@ function unavailable() {
 export class Profiles {
   private cache = new Map<string, { at: number; profile: Promise<Profile> }>();
   private configDigest = "";
-  constructor(private file: string) {}
+  private verified?: Awaited<ReturnType<typeof verifyCheckpoint>> & {
+    config: string;
+  };
+  private verifying?: Promise<void>;
+  private retryAfter = 0;
+  constructor(private file: string) {
+    void this.verifyVision();
+  }
+  verifyVision() {
+    return (this.verifying ??= this.verify().finally(() => {
+      this.verifying = undefined;
+    }));
+  }
+  private async verify() {
+    try {
+      const { visionRoot, visionManifestHash } = this.read();
+      if (!visionRoot || !visionManifestHash) return;
+      const config = this.configDigest;
+      const result = await verifyCheckpoint(visionRoot, visionManifestHash);
+      this.verified = { config, ...result };
+      this.retryAfter = 0;
+    } catch {
+      this.verified = undefined;
+      this.retryAfter = Date.now() + 60_000;
+    }
+  }
   private read() {
     try {
       const raw = bytes(this.file);
       const current = digest(raw);
       if (current !== this.configDigest) {
         this.cache.clear();
+        this.retryAfter = 0;
         this.configDigest = current;
       }
       return config.parse(JSON.parse(raw.toString()));
@@ -362,14 +395,37 @@ export class Profiles {
     }
   }
   vision() {
-    const { visionRoot, runtime, gpuLock } = this.read();
-    if (!visionRoot)
-      throw new Problem(
-        503,
+    const { visionRoot, visionManifestHash, runtime, gpuLock } = this.read();
+    if (!visionRoot || !visionManifestHash)
+      throw new ProfileUnavailable(
         "vision",
-        "The local vision model is not configured.",
+        "The local vision model or manifest is not configured.",
       );
-    return { visionRoot, runtime, gpuLock };
+    const verified = this.verified;
+    const assertCurrent = () => {
+      try {
+        this.read();
+        if (!verified || verified.config !== this.configDigest) throw Error();
+        verified.assertCurrent();
+      } catch {
+        if (this.verified === verified) {
+          this.verified = undefined;
+          if (Date.now() >= this.retryAfter) void this.verifyVision();
+        }
+        throw new ProfileUnavailable(
+          "vision",
+          "Vision checkpoint unavailable or still being verified. Try again later.",
+        );
+      }
+    };
+    assertCurrent();
+    return {
+      visionRoot,
+      runtime,
+      gpuLock,
+      revision: verified!.revision,
+      assertCurrent,
+    };
   }
   paused(model: string) {
     try {

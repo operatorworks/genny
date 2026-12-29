@@ -1,6 +1,9 @@
+import { selectEntry, editSnapshot } from "./draft.js";
+import { Jobs, useReviews } from "./Jobs.js";
+import type { Asset, SavedPrompt } from "@genny/contracts";
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { base, type Batch } from "@genny/contracts";
+import { roleName, base, type Batch } from "@genny/contracts";
 import { Composer, type Editing } from "./Composer.js";
 import { History } from "./History.js";
 import { BatchGrid } from "./BatchGrid.js";
@@ -20,14 +23,17 @@ function empty(): Editing {
       character: [],
       pose: [],
       scene: [],
+      outfit: [],
+      object: [],
     },
   };
 }
-const pages = ["Studio", "Library", "History"] as const;
+const pages = ["Studio", "Library", "History", "Jobs"] as const;
 function currentPage() {
   return (
-    pages.find((name) => location.hash === "#/" + name.toLowerCase()) ??
-    "Studio"
+    pages.find(
+      (name) => location.hash.split("?")[0] === "#/" + name.toLowerCase(),
+    ) ?? "Studio"
   );
 }
 
@@ -54,10 +60,17 @@ function Studio() {
     library,
     profiles,
     refresh,
+    jobs,
+    jobsDown,
+    reloadJobs,
     offline,
     metadataDown,
     libraryDown,
-  } = useStudioData();
+  } = useStudioData(page === "Jobs");
+  const reviews = useReviews(() => {
+    reloadJobs();
+    void refresh().catch(() => {});
+  });
   const [selected, select] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   function navigate(id: string) {
@@ -79,7 +92,9 @@ function Studio() {
       kind,
       parent: kind === "reroll" ? current.parentOutputId : parent,
       source: current.id,
-      draft: { ...current.snapshot.draft, directives: undefined },
+      ...(kind === "reroll"
+        ? { draft: { ...current.snapshot.draft, directives: undefined } }
+        : editSnapshot(current.snapshot)),
       instruction:
         kind === "reroll" ? (current.snapshot.instruction ?? "") : "",
     });
@@ -87,6 +102,22 @@ function Studio() {
     document
       .querySelector<HTMLButtonElement>("aside button")
       ?.focus({ preventScroll: true });
+  }
+  function add(entry: Asset | SavedPrompt) {
+    if (edit.kind === "reroll") return "Start a new draft to add references.";
+    const { draft, conflicts, error } = selectEntry(edit.draft, entry, library);
+    if (error) return error;
+    if (
+      conflicts.length &&
+      !confirm("Replace " + conflicts.join(", ") + " with " + entry.name + "?")
+    )
+      return "Kept existing references.";
+    update({
+      ...edit,
+      draft,
+      overflow: entry.role === "general" ? undefined : edit.overflow,
+    });
+    return "Added " + entry.name + " to the studio draft.";
   }
   const frozen =
     edit.kind === "reroll"
@@ -106,6 +137,9 @@ function Studio() {
               aria-current={page === name ? "page" : undefined}
             >
               {name}
+              {name === "Jobs" && jobs.active.length > 0
+                ? " (" + jobs.active.length + ")"
+                : ""}
             </a>
           ))}
         </div>
@@ -115,16 +149,29 @@ function Studio() {
         <p role="alert">Model readiness could not refresh. Retrying…</p>
       )}
       {libraryDown && <p role="alert">Library unavailable. Retrying…</p>}
+      {jobsDown && <p role="alert">Jobs unavailable. Retrying…</p>}
+      {page === "Jobs" && (
+        <Jobs
+          jobs={jobs}
+          assets={library.assets}
+          batches={items}
+          navigate={navigate}
+          reload={reloadJobs}
+          reviews={reviews}
+        />
+      )}
       {page === "Studio" && (
         <main>
           <Composer
             edit={edit}
+            add={add}
             update={update}
             library={
               frozen
                 ? {
                     assets: frozen.inputs.map((i) => i.asset),
                     prompts: frozen.prompts,
+                    presets: [],
                   }
                 : library
             }
@@ -148,6 +195,14 @@ function Studio() {
               <details>
                 <summary>{current.status} · Inspect inputs</summary>
                 <p>{current.snapshot.text}</p>
+                {current.snapshot.prompts.map((p) => (
+                  <p key={p.id}>
+                    <strong>
+                      {roleName(p.role)} · {p.name}
+                    </strong>{" "}
+                    {p.text}
+                  </p>
+                ))}
                 {current.snapshot.inputs.map(({ asset }, i) => (
                   <div className="chip" key={i}>
                     <a
@@ -202,26 +257,13 @@ function Studio() {
           dialog={page === "Studio"}
           output={modal?.output}
           refresh={refresh}
+          jobs={jobs}
+          reload={reloadJobs}
           close={() => {
             if (page === "Library") location.hash = "/studio";
             else open(undefined);
           }}
-          add={(entry) => {
-            const key = "role" in entry ? entry.role : "savedPromptIds";
-            if (
-              key === "output" ||
-              key === "prompt-reference" ||
-              edit.kind === "reroll"
-            )
-              return "Start a new draft to add references.";
-            if (edit.draft[key].includes(entry.id))
-              return entry.name + " is already in the draft.";
-            update({
-              ...edit,
-              draft: { ...edit.draft, [key]: [...edit.draft[key], entry.id] },
-            });
-            return "Added " + entry.name + " to the studio draft.";
-          }}
+          add={add}
         />
       )}
     </>

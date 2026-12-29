@@ -52,7 +52,14 @@ beforeEach(() => {
   queue = new Queue(
     store,
     new Profiles(makeConfig(root)),
-    (event) => expect(store.batch(event.batchId).revision).toBe(event.revision),
+    (event) => {
+      if ("batchId" in event)
+        expect(store.batch(event.batchId).revision).toBe(event.revision);
+      else
+        expect(queue.job("describe", event.taskId)).toMatchObject({
+          revision: event.revision,
+        });
+    },
     fatal,
   );
   app = routes(queue, events(), "owner", headers.origin, false);
@@ -65,6 +72,8 @@ afterEach(async () => {
 test("private reads and writes require proxy identity, reject foreign origins", async () => {
   for (const path of [
     "events",
+    "jobs",
+    "jobs/describe/" + crypto.randomUUID(),
     "assets/" + crypto.randomUUID() + "/image",
     "profiles",
     "batches",
@@ -277,4 +286,68 @@ test("a tight host reserve defers a queued tile without spending an attempt", as
   const slot = store.batch(batch.id).slots[0];
   expect(slot.attempts).toHaveLength(1);
   expect(slot.attempts[0].state).toBe("succeeded");
+});
+
+test("a cancelled claim cannot attach itself to a retry; old batch receipts do not follow new work", async () => {
+  const batch = await queue.submit("all", await input());
+  const ticking = queue.tick();
+  const result = queue.cancelBatch("batch", batch.id);
+  expect(result.status).toBe("cancelled");
+  await ticking;
+  expect(existsSync(file("jobs.jsonl"))).toBe(false);
+  expect(() =>
+    queue.cancel("batch", "generate", batch.slots[0].attempts[0].id),
+  ).toThrow();
+  const retried = await queue.retry("retry", batch.id, 0);
+  const attempt = retried.slots[0].attempts.at(-1)!;
+  expect(attempt.state).toBe("queued");
+  queue.cancelBatch("batch", batch.id);
+  expect(queue.job("generate", attempt.id).state).toBe("queued");
+  await queue.tick();
+  expect(store.batch(batch.id).status).toBe("partial");
+  expect(queue.cancel("done", "generate", attempt.id).state).toBe("succeeded");
+  expect(store.batch(batch.id).slots[0].outputId).toBeTruthy();
+  expect(fatal).not.toHaveBeenCalled();
+});
+test("cancel during dispatch prevents launch and settles without restarting", async () => {
+  const batch = await queue.submit("one", await input());
+  const { id } = batch.slots[0].attempts[0];
+  const worker = new Queue(
+    store,
+    queue.profiles,
+    () => {
+      if (queue.job("generate", id).state === "dispatching")
+        queue.cancel("one", "generate", id);
+    },
+    fatal,
+  );
+  await worker.tick();
+  expect(queue.job("generate", id).state).toBe("cancelled");
+  expect(existsSync(file("jobs.jsonl"))).toBe(false);
+  expect(fatal).not.toHaveBeenCalled();
+});
+test("a live batch cancel preserves completed images and recovery settles flagged work", async () => {
+  const batch = await queue.submit("one", await input());
+  await queue.tick();
+  const image = store.batch(batch.id).slots[0].outputId!;
+  mode("slow");
+  const running = queue.tick();
+  await vi.waitFor(() =>
+    expect(store.batch(batch.id).slots[1].attempts[0].state).toBe("running"),
+  );
+  const stopping = queue.cancelBatch("one", batch.id);
+  expect(stopping.status).toBe("active");
+  expect(stopping.slots[1].attempts[0].cancelRequested).toBe(true);
+  expect(queue.cancelBatch("one", batch.id)).toEqual(stopping);
+  await running;
+  expect(fatal).toHaveBeenCalledOnce();
+  const worker = new Queue(store, queue.profiles, () => {}, fatal);
+  worker.recover();
+  const settled = store.batch(batch.id);
+  expect(settled.status).toBe("partial");
+  expect(settled.slots[0].outputId).toBe(image);
+  expect(
+    settled.slots.slice(1).every((s) => s.attempts[0].state === "cancelled"),
+  ).toBe(true);
+  expect(settled.slots.slice(1).every((s) => !s.outputId)).toBe(true);
 });

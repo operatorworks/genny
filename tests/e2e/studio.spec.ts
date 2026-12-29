@@ -13,7 +13,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
     page.getByRole("button", { name, exact: true }).first().click();
   await page.getByRole("link", { name: "Library" }).click();
   const drawer = page.getByRole("main");
-  const role = drawer.getByRole("combobox");
+  const role = drawer.locator('select[name="role"]');
   for (const r of ["character", "pose", "scene", "prompt", "prompt2"]) {
     const kind = r.startsWith("prompt") ? "prompt" : r;
     await role.selectOption(kind);
@@ -139,7 +139,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   await page.reload();
   await expect(page.locator(".photo")).toHaveCount(1);
   const batches = (await history()).filter((b) =>
-    b.snapshot.text.includes(label + "prompt ink"),
+    b.snapshot.text.includes(label + "prompt2 ink"),
   );
   expect(batches.flatMap((b) => b.slots)).toHaveLength(13);
   expect(batches.at(-1)).toEqual(first);
@@ -228,7 +228,7 @@ test("reconnect after gateway error, edit long prompt and retry a failed tile", 
     }
     await route.continue();
   });
-  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  const retry = page.locator(".tile").first().getByRole("button", { name: "Retry", exact: true });
   await expect(retry).toBeVisible();
   await retry.click();
   await expect(page.locator(".photo")).toHaveCount(4, { timeout: 12000 });
@@ -340,7 +340,7 @@ test("turn a prompt reference into an edited reusable prompt", async ({
 }, info) => {
   const title = info.project.name + " boat study";
   await page.goto("/#/library");
-  await page.getByLabel("Role").selectOption("prompt-reference");
+  await page.locator('select[name="role"]').selectOption("prompt-reference");
   await page.getByPlaceholder("Name", { exact: true }).fill(title);
   await page.locator("[type=file]").setInputFiles({
     name: "boat.png",
@@ -352,14 +352,50 @@ test("turn a prompt reference into an edited reusable prompt", async ({
       .toBuffer(),
   });
   await page.getByRole("button", { name: "Save prompt reference" }).click();
-  await page.route("**/assets/*/describe", (route) =>
-    route.fulfill({ json: { text: "A gold boat" } }),
-  );
   const card = page.locator("article").filter({ hasText: title });
   await card.getByRole("button", { name: "Create prompt" }).click();
-  await expect(card.getByLabel("Generated prompt")).toHaveValue("A gold boat");
-  await card.getByLabel("Generated prompt").fill("A gold boat at sunset");
-  await card.getByRole("button", { name: "Save to prompts" }).click();
+  await card.getByRole("link", { name: /Jobs/ }).first().click();
+  const review = page
+    .locator("article")
+    .filter({ hasText: title })
+    .filter({ has: page.locator("textarea") });
+  await expect(review.getByLabel("Generated prompt")).toHaveValue(
+    "A gold boat",
+  );
+  await review.getByLabel("Generated prompt").fill("A gold boat at sunset");
+  const patch = page.waitForResponse(
+    (r) => r.url().endsWith("/review") && r.request().method() === "PATCH",
+  );
+  await review.getByRole("button", { name: "Save draft" }).click();
+  const patched = await patch;
+  expect(patched.ok()).toBeTruthy();
+  const { revision } = await patched.json();
+  await expect(review.getByLabel("Generated prompt")).toHaveValue(
+    "A gold boat at sunset",
+  );
+  await page.reload();
+  await expect(review.getByLabel("Generated prompt")).toHaveValue(
+    "A gold boat at sunset",
+  );
+  const other = await page.request.patch(patched.url(), {
+    headers: { origin: new URL(page.url()).origin },
+    data: { revision, name: title, text: "Changed in another tab" },
+  });
+  expect(other.ok()).toBeTruthy();
+  await review.getByLabel("Generated prompt").fill("Local version");
+  await review.getByRole("button", { name: "Save draft" }).click();
+  await expect(review.getByText("Changed in another tab")).toBeVisible();
+  await expect(review.getByLabel("Generated prompt")).toHaveValue(
+    "Local version",
+  );
+  await review.getByRole("button", { name: /Keep local/ }).click();
+  await expect(review.getByText("Changed in another tab")).toHaveCount(0);
+  await review.getByLabel("Generated prompt").fill("A gold boat at sunset");
+  const saved = page.waitForResponse((r) => r.url().endsWith("/review/save"));
+  await review.getByRole("button", { name: "Save to prompts" }).click();
+  expect((await saved).ok()).toBeTruthy();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.locator('select[name="role"]').selectOption("prompt");
   await page.getByRole("button", { name: "+ " + title, exact: true }).click();
   await page.getByRole("link", { name: "Studio" }).click();
   const posted = page.waitForResponse(
@@ -421,10 +457,141 @@ test("choose a library pose directly in Studio and switch from text-only Turbo",
   await expect(add).toBeVisible();
   await page.getByRole("button", { name: "Browse library" }).click();
   const library = page.getByRole("dialog", { name: "Browse library" });
-  await library.getByLabel("Role").selectOption("pose");
+  await library.locator('select[name="role"]').selectOption("pose");
   await library.getByPlaceholder("Search by name").fill(name);
   await library.getByRole("button", { name: "+ " + name, exact: true }).click();
   await expect(page).toHaveURL(/#\/studio$/);
   await library.getByRole("button", { name: "Done" }).click();
   await expect(page.locator("aside .chip")).toContainText("pose / " + name);
+});
+
+test("create a style in the drawer and retain it through prompt and model changes", async ({
+  page,
+}, info) => {
+  const name = "Style " + info.project.name;
+  await page.goto("/");
+  const main = page.locator("aside textarea").first();
+  await main.fill("A lighthouse");
+  await page.getByRole("button", { name: "Browse library" }).click();
+  const drawer = page.getByRole("dialog", { name: "Browse library" });
+  await drawer.locator("select[name=role]").selectOption("prompt-reference");
+  await drawer.getByPlaceholder("Name", { exact: true }).fill(name);
+  await drawer.locator("[type=file]").setInputFiles({
+    name: "wash.png",
+    mimeType: "image/png",
+    buffer: await sharp({
+      create: { width: 26, height: 26, channels: 3, background: "blue" },
+    })
+      .png()
+      .toBuffer(),
+  });
+  await drawer.getByRole("button", { name: "Save prompt reference" }).click();
+  const source = drawer.locator("article").filter({ hasText: name });
+  await source.locator("select").selectOption("style");
+  await source.getByRole("button", { name: "Create prompt" }).click();
+  await source.getByRole("link", { name: /Jobs/ }).first().click();
+  const card = page
+    .locator("article")
+    .filter({ hasText: name })
+    .filter({ has: page.locator("textarea") });
+  await expect(card.getByLabel("Generated prompt")).toHaveValue(/watercolor/i);
+  await card
+    .getByLabel("Generated prompt")
+    .fill("Transparent watercolor washes");
+  const save = page.waitForResponse((r) => r.url().endsWith("/review/save"));
+  await card.getByRole("button", { name: "Save to prompts" }).click();
+  expect((await save).ok()).toBeTruthy();
+  await page.getByRole("link", { name: "Studio", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Add saved prompt " + name, exact: true })
+    .click();
+  await expect(main).toHaveValue("A lighthouse");
+  await expect(page.locator("aside .chip")).toHaveCount(1);
+  await expect(page.locator("aside .chip")).toContainText("style");
+  await main.fill("A sailboat");
+  await page.getByLabel("Model").selectOption({ index: 1 });
+  const post = page.waitForResponse(
+    (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Generate 4" }).click();
+  const batch = Batch.parse(await (await post).json());
+  expect(batch.snapshot.inputs).toHaveLength(0);
+  expect(batch.snapshot.draft.freeText).toBe("A sailboat");
+  expect(batch.snapshot.prompts.map((p) => p.role)).toEqual(["style"]);
+  expect(
+    batch.snapshot.text.split("Transparent watercolor washes"),
+  ).toHaveLength(2);
+});
+
+test("cancel paused generation and retry a single tile after reload", async ({
+  request,
+  page,
+}) => {
+  const headers = { origin: "http://127.0.0.1:4179" };
+  expect((await request.post("/fixture/pause", { headers })).ok()).toBeTruthy();
+  try {
+    await page.goto("/");
+    await page.getByLabel("Prompt", { exact: true }).fill("Folding screen");
+    const post = page.waitForResponse(
+      (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Generate 4" }).click();
+    const batch = Batch.parse(await (await post).json());
+    await page.getByRole("link", { name: /Jobs/ }).click();
+    const group = page
+      .locator("details")
+      .filter({ hasText: batch.id.slice(0, 8) })
+      .first();
+    await expect(group.locator(".job")).toHaveCount(4);
+    const keys: string[] = [];
+    await page.route("**/batches/" + batch.id + "/cancel", async (route) => {
+      keys.push(route.request().headers()["idempotency-key"]);
+      if (keys.length <= 2) {
+        await route.fetch();
+        return route.abort();
+      }
+      await route.continue();
+    });
+    await group.getByRole("button", { name: "Cancel remaining" }).click();
+    await expect.poll(() => keys.length).toBe(2);
+    expect(keys[0]).toBe(keys[1]);
+    await expect
+      .poll(
+        async () =>
+          Batch.parse(
+            await (await request.get("/api/v1/batches/" + batch.id)).json(),
+          ).status,
+      )
+      .toBe("cancelled");
+    await group
+      .getByRole("button", { name: "Retry", exact: true })
+      .first()
+      .click();
+    await group.getByRole("button", { name: "Cancel remaining" }).click();
+    await expect.poll(() => keys.length).toBe(3);
+    expect(keys[2]).not.toBe(keys[0]);
+    await expect
+      .poll(
+        async () =>
+          Batch.parse(
+            await (await request.get("/api/v1/batches/" + batch.id)).json(),
+          ).status,
+      )
+      .toBe("cancelled");
+    await page.reload();
+    await group.getByRole("button", { name: "View batch" }).click();
+    await expect(
+      page.getByRole("button", { name: "Retry", exact: true }),
+    ).toHaveCount(4);
+    await page
+      .getByRole("button", { name: "Retry", exact: true })
+      .first()
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Retry", exact: true }),
+    ).toHaveCount(3);
+  } finally {
+    await request.post("/fixture/resume", { headers });
+  }
+  await expect(page.locator(".photo")).toHaveCount(1, { timeout: 12000 });
 });

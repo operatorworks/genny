@@ -49,3 +49,40 @@ export function makeConfig(root: string) {
   );
   return config;
 }
+
+export function makeVisionConfig(root: string) {
+  const config = makeConfig(root);
+  const bin = join(root, "comfy-env/bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(bin, "python"),
+    readFileSync(join(import.meta.dirname, "vision-backend")),
+    { mode: 0o700 },
+  );
+  const visionRoot = join(root, "vision");
+  mkdirSync(visionRoot, { recursive: true });
+  const files = [
+    "config.json",
+    "tokenizer.json",
+    "chat_template.jinja",
+    "preprocessor_config.json",
+    "model.safetensors.index.json",
+    "model-00001-of-00002.safetensors",
+    "model-00002-of-00002.safetensors",
+  ].map((path) => {
+    const file = join(visionRoot, path);
+    writeFileSync(file, "frozen");
+    return { path, size: 6, sha256: sha(file) };
+  });
+  const manifest = join(visionRoot, "manifest.json");
+  writeFileSync(manifest, JSON.stringify(files));
+  writeFileSync(
+    config,
+    JSON.stringify({
+      ...JSON.parse(readFileSync(config, "utf8")),
+      visionRoot,
+      visionManifestHash: sha(manifest),
+    }),
+  );
+  return config;
+}

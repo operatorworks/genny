@@ -1,6 +1,6 @@
 # Genny
 
-A web-first private image studio for one owner. Combine saved prompts and character, pose and scene photos. Generate a grid, then reroll, vary a result or refine it. References guide the model and do not guarantee fidelity.
+A web-first private image studio for one owner. Combine a main prompt with reusable attributes and reference photos. Generate a grid, then reroll, vary a result or refine it. References guide the model and do not guarantee fidelity.
 
 ## Start with Turbo and edit in Qwen
 
@@ -11,6 +11,20 @@ Set **Model** to **Qwen Image 2.1** before generating with references. If Turbo 
 ## Use the library in Studio
 
 Choose a photo or saved prompt under **References**, or use **Browse library** to search, upload, and add items without leaving your draft. Select **Done** to close the drawer. **Generate 4** or **Generate 1** starts the batch directly. Expand **Inspect inputs** on a batch to see the exact prompts.
+
+### Choose what a reference contributes
+
+A **General** prompt replaces the entire main text. You can edit it immediately. **Artistic style** and other scoped descriptions stay separate. For example, select a watercolor style, change “A lighthouse” to “A sailboat” and keep the same style. Replacing watercolor with ink leaves the sailboat in place. A saved description uses no image slot. Remove descriptions of competing people from the main text when combining identity and pose.
+
+Choose **Prompt reference** to keep a source photo in Library. Pick **Describe as**, then **Create prompt**. Open **Jobs**, correct invented details, and choose **Save to prompts**. Save draft keeps an unfinished review on the server. Only acknowledged changes survive a browser restart. You can also write a prompt manually. Generating never runs extraction or includes the description's source photo.
+
+A character profile copies a character and optional body, hair and outfit selections into your draft. Resolve conflicts before applying it. Restore archived members or create a replacement profile. For an outfit or object, choose either text or one photo cropped to the item. People in an uncropped reference can change the character. The nine library slots are shared across all photo roles. A parent uses a separate slot.
+
+### Track and stop work
+
+**Jobs** lists queued and running tiles and descriptions, reviews and recent results. One worker runs at a time. Cancel an individual job or choose **Cancel remaining** on a grid to keep finished images. Stopping a running worker can briefly disconnect the studio. Wait for reconnection and check Jobs before retrying. Retry creates new work. Reroll keeps the original prompts and prepared images, including older stacked prompts. Vary and refine copy those older texts into one editable field. Shorten overlong text or replace it before generating.
+
+The private deployment is authorized for qualification. Visual fidelity remains unscored. See [release evidence](docs/profiles.md#reference-role-release-evidence) before installation.
 
 ## Development
 

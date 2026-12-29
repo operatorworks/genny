@@ -1,5 +1,11 @@
-import { useState, useRef, useEffect } from "react";
+import { TextCost } from "./Jobs.js";
+import { CharacterProfiles } from "./CharacterProfiles.js";
+import type { CharacterProfile, PromptRole } from "@genny/contracts";
+import type { JobLists } from "./Jobs.js";
+import { PromptRoleOptions } from "./PromptReference.js";
+import { useState, useRef, useEffect, useCallback } from "react";
 import {
+  roleName,
   libraryRoles,
   type Role,
   type Asset,
@@ -8,9 +14,15 @@ import {
 import { PromptReference } from "./PromptReference.js";
 import { api } from "./api.js";
 
-export type Library = { assets: Asset[]; prompts: SavedPrompt[] };
+export type Library = {
+  assets: Asset[];
+  prompts: SavedPrompt[];
+  presets: CharacterProfile[];
+};
 export function ReferenceLibrary({
   library,
+  jobs,
+  reload,
   add,
   refresh,
   close,
@@ -18,18 +30,31 @@ export function ReferenceLibrary({
   output,
 }: {
   library: Library;
+  jobs: JobLists;
+  reload: () => void;
   add: (entry: Asset | SavedPrompt) => string;
   refresh: () => Promise<void>;
   close: () => void;
   dialog: boolean;
   output?: string;
 }) {
+  const [manual, setManual] = useState("");
+  const [target, choose] = useState<PromptRole>("general");
   const [notice, notify] = useState("");
   const modal = useRef<HTMLDialogElement>(null);
   const [role, setRole] = useState<Role | "prompt">("character"),
     [query, search] = useState(""),
     [message, report] = useState(""),
     [busy, setBusy] = useState(false);
+  const [available, ready] = useState<boolean>();
+  const check = useCallback(() => {
+    void api<{ available: boolean }>("vision")
+      .then((v) => ready(v.available))
+      .catch(() => ready(false));
+  }, []);
+  useEffect(() => {
+    if (role === "prompt-reference") check();
+  }, [check, role]);
   useEffect(() => {
     modal.current?.showModal();
   }, [dialog]);
@@ -66,6 +91,7 @@ export function ReferenceLibrary({
               await api("prompts", {
                 name: data.get("name"),
                 text: data.get("text"),
+                role: target,
               });
             else {
               if (output)
@@ -77,6 +103,7 @@ export function ReferenceLibrary({
               await api("assets", data);
             }
             form.reset();
+            setManual("");
             search("");
             if (output) close();
           });
@@ -85,9 +112,13 @@ export function ReferenceLibrary({
         <label>
           Role
           <select
+            aria-label="Role"
             name="role"
             value={role}
-            onChange={(e) => setRole(e.target.value as typeof role)}
+            onChange={(e) => {
+              setRole(e.target.value as typeof role);
+              choose("general");
+            }}
           >
             {libraryRoles.map((r) => (
               <option key={r} value={r}>
@@ -99,7 +130,25 @@ export function ReferenceLibrary({
         </label>
         <input required maxLength={120} placeholder="Name" name="name" />
         {role === "prompt" ? (
-          <textarea required placeholder="Saved prompt" name="text" />
+          <>
+            <label>
+              Prompt type
+              <select
+                value={target}
+                onChange={(e) => choose(e.target.value as PromptRole)}
+              >
+                <PromptRoleOptions />
+              </select>
+            </label>
+            <textarea
+              required
+              placeholder="Saved prompt"
+              name="text"
+              value={manual}
+              onChange={(e) => setManual(e.target.value)}
+            />
+            {target !== "general" && <TextCost text={manual} />}
+          </>
         ) : output ? (
           <img src={output} alt="Selected result" />
         ) : (
@@ -114,6 +163,23 @@ export function ReferenceLibrary({
           Save {role === "prompt-reference" ? "prompt reference" : role}
         </button>
       </form>
+      {(role === "object" || role === "outfit") && (
+        <p>
+          Crop to the item alone before uploading. A person in the photo can
+          transfer unwanted features.{" "}
+          <button
+            onClick={() => {
+              choose(role);
+              setRole("prompt-reference");
+            }}
+          >
+            Use a description
+          </button>
+        </p>
+      )}
+      {!output && (
+        <CharacterProfiles library={library} save={save} busy={busy} />
+      )}
       {message && <p role="alert">{message}</p>}
       {!output && (
         <>
@@ -151,25 +217,23 @@ export function ReferenceLibrary({
                     {"imageUrl" in a ? (
                       <img loading="lazy" src={a.imageUrl} alt={a.name} />
                     ) : (
-                      <p>{a.text}</p>
+                      <>
+                        <strong>{roleName(a.role)} · Text</strong>
+                        <p>{a.text}</p>
+                      </>
                     )}
                     {"role" in a && a.role === "prompt-reference" && (
                       <PromptReference
                         asset={a}
-                        saved={async (prompt) => {
-                          setRole("prompt");
-                          search("");
-                          notify(
-                            "Saved " +
-                              prompt.name +
-                              ". Select it to add it to the draft.",
-                          );
-                          await refresh();
-                        }}
+                        initial={target}
+                        available={available}
+                        check={check}
+                        jobs={jobs}
+                        reload={reload}
                       />
                     )}
                     <div className="row">
-                      {(!("role" in a) || a.role !== "prompt-reference") && (
+                      {a.role !== "prompt-reference" && (
                         <button onClick={() => notify(add(a))}>
                           + {a.name}
                         </button>

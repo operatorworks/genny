@@ -2,13 +2,13 @@
 # Disposable Linux user-service drill. Requires a functioning systemd user manager.
 set -euo pipefail
 node=$(command -v node)
-for scenario in kill watchdog; do
+for scenario in kill watchdog generate describe; do
   dir=$(mktemp -d)
   unit=genny-drill-$$-$scenario
   cleanup() { systemctl --user stop "$unit" || true; }
   trap cleanup EXIT
-  "$node" --import tsx --input-type=module -e 'import {makeConfig} from "./tests/fixtures/profiles.ts";makeConfig(process.argv[1])' "$dir"
-  echo detach > "$dir/mode"
+  "$node" --import tsx --input-type=module -e 'import {makeVisionConfig} from "./tests/fixtures/profiles.ts";makeVisionConfig(process.argv[1])' "$dir"
+  if [[ $scenario = kill || $scenario = watchdog ]]; then echo detach > "$dir/mode"; fi
   systemd-run --user --unit="$unit" --working-directory="$PWD" \
     -p KillMode=control-group -p Restart=on-failure -p RestartSec=1 \
     -E GENNY_DATA="$dir/data" -E GENNY_SOCKET="$dir/api.sock" -E GENNY_OWNER=drill \
@@ -19,6 +19,13 @@ for scenario in kill watchdog; do
       -H 'Idempotency-Key: drill' -H 'Content-Type: application/json' "http://localhost/api/v1/$@"
   }
   for i in {1..60}; do [[ -S "$dir/api.sock" ]] && break; sleep 1; done
+  if [[ $scenario = generate || $scenario = describe ]]; then
+    "$node" tests/fixtures/cancel-drill.mjs "$dir" "$scenario"
+    cleanup
+    trap - EXIT
+    echo "$scenario passed. Evidence in $dir"
+    continue
+  fi
   cmd='{"kind":"grid","draft":{"model":"qwen-image-21","freeText":"test","character":[],"pose":[],"scene":[],"savedPromptIds":[]}}'
   payload=$(api preview -d "$cmd" | "$node" -e 'const {digest,revision,directives}=JSON.parse(require("fs").readFileSync(0));console.log(JSON.stringify({command:JSON.parse(process.argv[1]),digest,expectedRevision:revision,directives}))' "$cmd")
   api batches -d "$payload" >/dev/null
