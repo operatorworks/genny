@@ -26,24 +26,23 @@ async function figure(
     "#" +
     pixels.subarray((512 * y + x) * 3, (512 * y + x) * 3 + 3).toString("hex");
   const shirt = color(256, 275),
-    pants = color(223, 491),
-    skin = color(256, 59);
+    pants = color(223, 491);
   // Estimate build from the outer sleeves against the plain studio wall.
+  function edge(y: number, start: number, step: number) {
+    const offset = 3 * (512 * y + start);
+    for (let d = 8; d < 244; d++) {
+      const pos = offset + d * step * 3;
+      if (
+        Math.hypot(
+          ...[0, 1, 2].map((i) => pixels[pos + i] - pixels[offset + i]),
+        ) > 88
+      )
+        return d;
+    }
+    return 140;
+  }
   function span(y: number) {
-    const edge = (start: number, step: number) => {
-      const offset = 3 * (512 * y + start);
-      for (let d = 8; d < 244; d++) {
-        const pos = offset + d * step * 3;
-        if (
-          Math.hypot(
-            ...[0, 1, 2].map((i) => pixels[pos + i] - pixels[offset + i]),
-          ) > 88
-        )
-          return d;
-      }
-      return 140;
-    };
-    return 512 - edge(0, 1) - edge(511, -1);
+    return 512 - edge(y, 0, 1) - edge(y, 511, -1);
   }
   const build = Math.max(
     0.88,
@@ -101,11 +100,15 @@ async function figure(
       limb(11 + i, 13 + i, radius, radius * 0.85, shirt) +
       limb(13 + i, 15 + i, radius * 0.85, radius * 0.56, shirt, cuff);
     if (cuff) {
-      const fingers = Array.from({ length: 4 }, (_, j) => {
-        const end = clasp ? 16 - Math.abs(2 - j) : 24 - Math.abs(2 - j) * 2;
-        return `<path d="M${j * 3 - 4.5} 9 L${j * 3 - 4.5} ${end}" stroke-width="3.6" stroke="#39231b"/><path d="M${j * 3 - 4.5} 9 L${j * 3 - 4.5} ${end}" stroke-width="3" stroke="${skin}"/>`;
-      }).join("");
-      arms += `<g transform="translate(${cuff}) rotate(${(angle * 180) / Math.PI - 90}) scale(${((i ? 1 : -1) * w) / 72} ${w / 72})" fill="${skin}" stroke-linecap="round"><path d="M-6 -2 H6 L7 10 Q4 16 -6 12 Z"/>${fingers}<path d="M4 2 L10 10" stroke-width="4" stroke="${skin}"/></g>`;
+      const inset =
+        (edge(443, i ? 0 : 511, i ? 1 : -1) +
+          edge(457, i ? 0 : 511, i ? 1 : -1)) /
+          2 +
+        16;
+      const center = i ? inset : 511 - inset;
+      const clip = "wrist" + index + "-" + i;
+      const wristScale = w / 174;
+      arms += `<g transform="translate(${cuff}) rotate(${(angle * 180) / Math.PI - 90}) scale(${wristScale} ${wristScale * (clasp ? 0.7 : 1)})"><clipPath id="${clip}"><path d="M-14 -6 Q-19 24 -12 49 Q-5 65 10 56 Q19 41 13 -6Z"/></clipPath><g clip-path="url(#${clip})"><use xlink:href="#p${index}" x="-${center}" y="-435"/></g></g>`;
     }
   }
   const nose = points[0] ?? [x, y - 0.39 * h];
@@ -177,7 +180,7 @@ export async function renderBoard(
     .toBuffer();
   const board: Board = {
     kind: "board",
-    renderer: "composition-v3",
+    renderer: "composition-v4",
     geometryHash: digest(scene),
     preparedHash: digest(bytes),
     width,

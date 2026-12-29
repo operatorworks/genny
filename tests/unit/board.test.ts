@@ -34,7 +34,7 @@ test.each([
   const b = await draw();
   expect(b.board.targets).toEqual(a.board.targets);
   expect(b.board.cells).toEqual(a.board.cells);
-  expect(b.board.renderer).toBe("composition-v3");
+  expect(b.board.renderer).toBe("composition-v4");
   expect(b.board.preparedHash).not.toBe(a.board.preparedHash);
   photos.reverse();
   expect((await draw()).bytes.equals(a.bytes)).toBe(true);
