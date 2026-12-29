@@ -45,3 +45,9 @@ Provision one existing writable `gpuLock` for all cooperating consumers. Creatin
 Omit Turbo entries outside scheduled private evaluation. Add `turboModelRoot` at the top level and use separate roots for `qwen-image-21-turbo-heretic`. Add a profile only for an independently accepted action. Each needs a UTC `windowEnds` timestamp such as `2026-01-01T12:00:00Z`. Install it at the start of the approved window and allow time to drain. The text service must remain masked and inactive.
 
 For each action, set `evidenceHash` to the accepted report digest in `qualified-images/qwen-image-21-turbo-heretic-<action>.json`. Verify it against the actual `<evidence>/<UUID>/cold.json`. For count 1, set `source` to an object with `width` and `height` matching the two integers in `control.frames[0].dimensions`. Omit `source` for count 0. The fitted PNG must fit the accepted frame length. A parent consumes the only edit input.
+
+## Prompt reference images
+
+Set the optional top-level `visionRoot` to an absolute directory containing Qwen/Qwen3-VL-2B-Instruct revision `89644892e4d85e24eaac8bacfd4f463576704203`. Verify model.safetensors SHA-256 `7de1838c87a5349b016c26a1c3f7d2bc400a3d485f95ef39a7059ffd734977a0` before use. Include the tokenizer, chat template and processor JSON files. The runner uses the Spark comfy-env Python with CUDA, Transformers and Pillow in offline mode. Deploy deploy/describe.py alongside the app. No Ollama endpoint is required.
+
+The owner selects **Prompt reference** in Library and chooses **Create prompt** on a saved image. The local worker takes the shared GPU lease and reads a verified PNG over stdin. If Spark is busy, retry after that image finishes. Review the editable description and select **Save to prompts**. Add the resulting prompt to Studio like any other saved prompt. The reference image does not go to the generation model. Back up before first launch as the server migrates the library to schema version 2.

@@ -1,6 +1,7 @@
 import { z } from "zod";
 export const roles = ["character", "pose", "scene"] as const;
-export const Role = z.enum(roles);
+export const libraryRoles = [...roles, "prompt-reference"] as const;
+export const Role = z.enum(libraryRoles);
 export type Role = z.infer<typeof Role>;
 export const base = "qwen-image-21",
   turbo = "qwen-image-21-turbo-heretic";

@@ -13,6 +13,7 @@ import { insertAsset, publish } from "./assets.js";
 import { Profiles } from "./inference/profiles.js";
 import { compile, prepare } from "./inference/compile.js";
 import type { memoryGuard } from "./inference/memory.js";
+import { describeImage, visionBusy } from "./inference/vision.js";
 import { runJob } from "./inference/spark.js";
 
 const stale = () =>
@@ -308,6 +309,28 @@ export class Queue {
   }
   get active() {
     return this.working;
+  }
+  async describe(id: string) {
+    const { asset, hash } = this.store.input(id);
+    if (asset.archived || asset.role !== "prompt-reference")
+      throw new Problem(422, "role", "Choose an active prompt reference.");
+    if (
+      this.working ||
+      this.paused("vision") ||
+      (this.memory && !this.memory.admit(0))
+    )
+      throw visionBusy();
+    this.working = true;
+    try {
+      const text = await describeImage(
+        this.profiles.vision(),
+        this.store.read(hash),
+        this.memory?.running,
+      );
+      return { text };
+    } finally {
+      this.working = false;
+    }
   }
   async tick() {
     if (this.working || this.stopped) return;

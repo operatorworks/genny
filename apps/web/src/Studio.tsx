@@ -193,7 +193,11 @@ function Studio() {
           }}
           add={(entry) => {
             const key = "role" in entry ? entry.role : "savedPromptIds";
-            if (key === "output" || edit.kind === "reroll")
+            if (
+              key === "output" ||
+              key === "prompt-reference" ||
+              edit.kind === "reroll"
+            )
               return "Start a new draft to add references.";
             if (edit.draft[key].includes(entry.id))
               return entry.name + " is already in the draft.";

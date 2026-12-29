@@ -1,10 +1,11 @@
 import { useState, useRef, useEffect } from "react";
 import {
-  roles,
+  libraryRoles,
   type Role,
   type Asset,
   type SavedPrompt,
 } from "@genny/contracts";
+import { PromptReference } from "./PromptReference.js";
 import { api } from "./api.js";
 
 export type Library = { assets: Asset[]; prompts: SavedPrompt[] };
@@ -86,8 +87,10 @@ export function ReferenceLibrary({
             value={role}
             onChange={(e) => setRole(e.target.value as typeof role)}
           >
-            {roles.map((r) => (
-              <option key={r}>{r}</option>
+            {libraryRoles.map((r) => (
+              <option key={r} value={r}>
+                {r === "prompt-reference" ? "Prompt reference" : r}
+              </option>
             ))}
             {!output && <option>prompt</option>}
           </select>
@@ -106,7 +109,7 @@ export function ReferenceLibrary({
           />
         )}
         <button className="primary" disabled={busy}>
-          Save {role}
+          Save {role === "prompt-reference" ? "prompt reference" : role}
         </button>
       </form>
       {message && <p role="alert">{message}</p>}
@@ -118,6 +121,12 @@ export function ReferenceLibrary({
             value={query}
             onChange={(e) => search(e.target.value)}
           />
+          {role === "prompt-reference" && (
+            <p>
+              Use Qwen3-VL on Spark to describe a photo. Review the text before
+              saving it to your prompts.
+            </p>
+          )}
           <div className="results">
             {choices
               .filter(
@@ -142,8 +151,27 @@ export function ReferenceLibrary({
                     ) : (
                       <p>{a.text}</p>
                     )}
+                    {"role" in a && a.role === "prompt-reference" && (
+                      <PromptReference
+                        asset={a}
+                        saved={async (prompt) => {
+                          setRole("prompt");
+                          search("");
+                          notify(
+                            "Saved " +
+                              prompt.name +
+                              ". Select it to add it to the draft.",
+                          );
+                          await refresh();
+                        }}
+                      />
+                    )}
                     <div className="row">
-                      <button onClick={() => notify(add(a))}>+ {a.name}</button>
+                      {(!("role" in a) || a.role !== "prompt-reference") && (
+                        <button onClick={() => notify(add(a))}>
+                          + {a.name}
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           const name = prompt("New name", a.name);

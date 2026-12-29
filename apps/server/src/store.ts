@@ -31,7 +31,7 @@ export class Store {
     this.db = new DatabaseSync(join(root, "genny.sqlite"));
     try {
       this.db.exec(
-        "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL",
+        "PRAGMA foreign_keys=OFF; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL",
       );
       this.tx(() => {
         const version = this.db.prepare("PRAGMA user_version").get()!
@@ -43,10 +43,24 @@ export class Store {
               "utf8",
             ),
           );
-        } else if (version !== 1) {
+        }
+        if (version === 0 || version === 1) {
+          this.db.exec(
+            readFileSync(
+              new URL(
+                "../migrations/002-prompt-reference.sql",
+                import.meta.url,
+              ),
+              "utf8",
+            ),
+          );
+          if (this.db.prepare("PRAGMA foreign_key_check").get())
+            throw Error("Inconsistent library references");
+        } else if (version !== 2) {
           throw new Error("Unsupported Genny database version");
         }
       });
+      this.db.exec("PRAGMA foreign_keys=ON");
     } catch (error) {
       this.close();
       throw error;

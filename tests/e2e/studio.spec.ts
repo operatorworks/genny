@@ -327,3 +327,34 @@ test("dedicated pages support links, reload, back and a retained studio draft", 
     await expect(page.getByRole("heading", { name })).toBeVisible();
   }
 });
+
+test("turn a prompt reference into an edited reusable prompt", async ({
+  page,
+}, info) => {
+  const title = info.project.name + " boat study";
+  await page.goto("/#/library");
+  await page.getByLabel("Role").selectOption("prompt-reference");
+  await page.getByPlaceholder("Name", { exact: true }).fill(title);
+  await page.locator("[type=file]").setInputFiles({
+    name: "boat.png",
+    mimeType: "image/png",
+    buffer: await sharp({
+      create: { width: 30, height: 30, channels: 3, background: "gold" },
+    })
+      .png()
+      .toBuffer(),
+  });
+  await page.getByRole("button", { name: "Save prompt reference" }).click();
+  await page.route("**/assets/*/describe", (route) =>
+    route.fulfill({ json: { text: "A gold boat" } }),
+  );
+  const card = page.locator("article").filter({ hasText: title });
+  await card.getByRole("button", { name: "Create prompt" }).click();
+  await expect(card.getByLabel("Generated prompt")).toHaveValue("A gold boat");
+  await card.getByLabel("Generated prompt").fill("A gold boat at sunset");
+  await card.getByRole("button", { name: "Save to prompts" }).click();
+  await page.getByRole("button", { name: "+ " + title, exact: true }).click();
+  await page.getByRole("link", { name: "Studio" }).click();
+  await page.getByRole("button", { name: "Preview prompts" }).click();
+  await expect(page.getByText(/A gold boat at sunset/).first()).toBeVisible();
+});

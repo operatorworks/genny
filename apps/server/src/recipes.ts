@@ -110,9 +110,15 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       throw new Problem(422, "empty", "Add a prompt or a reference.");
     lines.push("Compose one coherent image using the numbered references.");
   }
-  inputs.forEach(({ asset }, i) =>
-    lines.push(`${instructions[asset.role]} image ${i + 1}.`),
-  );
+  inputs.forEach(({ asset }, i) => {
+    if (asset.role === "prompt-reference")
+      throw new Problem(
+        422,
+        "role",
+        "Convert the reference to a prompt first.",
+      );
+    lines.push(`${instructions[asset.role]} image ${i + 1}.`);
+  });
   const instruction =
     command.kind === "refine" ? command.instruction : undefined;
   if (instruction) lines.push("Make this change: " + instruction);

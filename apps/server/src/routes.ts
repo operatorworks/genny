@@ -127,6 +127,10 @@ export function routes(
   app.get(api + "assets/:id/image", async (req, reply) =>
     reply.type("image/png").send(store.image(params.parse(req.params).id)),
   );
+  app.post(api + "assets/:id/describe", async (req) => {
+    z.strictObject({}).optional().parse(req.body);
+    return queue.describe(params.parse(req.params).id);
+  });
   app.post(api + "prompts", async (req) => {
     const p = SavedPrompt.pick({ name: true, text: true }).parse(req.body);
     return store.prompt(p.name, p.text);

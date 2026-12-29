@@ -42,6 +42,7 @@ const config = z
     runtime: path,
     requiredMemoryBytes: positive,
     turboModelRoot: path.optional(),
+    visionRoot: path.optional(),
     profiles: z.array(entry).max(13),
   })
   .refine(({ profiles }) => {
@@ -359,6 +360,16 @@ export class Profiles {
     } catch {
       throw unavailable();
     }
+  }
+  vision() {
+    const { visionRoot, runtime, gpuLock } = this.read();
+    if (!visionRoot)
+      throw new Problem(
+        503,
+        "vision",
+        "The local vision model is not configured.",
+      );
+    return { visionRoot, runtime, gpuLock };
   }
   paused(model: string) {
     try {

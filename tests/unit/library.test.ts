@@ -68,9 +68,9 @@ test("two roles can share one normalized and rotated file across restarts", asyn
 });
 
 test("refuses newer schema versions without rewriting them", () => {
-  store.db.exec("PRAGMA user_version=2");
+  store.db.exec("PRAGMA user_version=3");
   expect(() => new Store(root)).toThrow(/Unsupported/);
-  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(2);
+  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
 });
 
 test("failed database commit leaves an orphan that a later upload safely reuses", async () => {
@@ -235,3 +235,28 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
   expect(store.batch(grid.id)).toEqual(grid);
   expect(store.page("assets").items).toHaveLength(3);
 }, 30000);
+
+test("only active prompt references can go to vision and they do not consume guidance slots", async () => {
+  const q = new Queue(
+    store,
+    new Profiles(makeConfig(root)),
+    () => {},
+    () => {
+      throw Error();
+    },
+  );
+  const png = await image().png().toBuffer();
+  const ref = await saveAsset(store, png, "Orange", "prompt-reference");
+  const other = await saveAsset(store, png, "Pose", "pose");
+  expect(() =>
+    resolveRecipe(store, {
+      kind: "grid",
+      draft: { ...empty, scene: [ref.id] },
+    }),
+  ).toThrow(/matching/);
+  await expect(q.describe(other.id)).rejects.toMatchObject({ status: 422 });
+  await expect(q.describe(ref.id)).rejects.toMatchObject({ code: "vision" });
+  expect(q.active).toBe(false);
+  store.patch("assets", ref.id, { archived: true });
+  await expect(q.describe(ref.id)).rejects.toMatchObject({ status: 422 });
+});
