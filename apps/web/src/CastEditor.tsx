@@ -300,7 +300,10 @@ export function CastEditor({
             placeholder="e.g. round glasses, freckles, silver nose ring"
             value={signature}
             onChange={(e) =>
-              onChange({ ...cast, signature: e.target.value || undefined })
+              onChange({
+                ...cast,
+                signature: e.target.value.trim() ? e.target.value : undefined,
+              })
             }
           />
           <small

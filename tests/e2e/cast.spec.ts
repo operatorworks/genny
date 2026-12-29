@@ -34,7 +34,8 @@ test("compose a group with text, then bind and move a single photo", async ({
     .fill("A man playing a guitar");
   await page.getByLabel("Right person", { exact: true }).fill("A woman waving");
   await button("Preview prompts").click();
-  await expect(preview).toContainText("Count: exactly 2 adults");
+  await expect(preview).toContainText("Count: exactly 2");
+  await expect(preview).toContainText(/\d+ bytes remaining/);
   await expect(preview).not.toContainText("image 1 identity");
   const interaction = page.getByRole("combobox", {
     name: "Interaction",

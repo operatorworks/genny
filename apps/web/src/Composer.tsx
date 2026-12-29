@@ -74,6 +74,18 @@ export function Composer({
     total > 0 &&
     !profile?.available &&
     profiles.some((p) => p.model === base && p.count === total && p.available);
+  const typedBytes =
+    draft.cast &&
+    new TextEncoder().encode(
+      [
+        draft.freeText,
+        ...draft.cast.people,
+        draft.cast.signature,
+        ...draft.savedPromptIds.map(
+          (id) => library.prompts.find((p) => p.id === id)?.text,
+        ),
+      ].join(""),
+    ).byteLength;
   const castProblems = castIssues(draft);
   const issue =
     edit.overflow !== undefined
@@ -249,6 +261,13 @@ export function Composer({
           locked={locked}
           onChange={(cast) => change({ cast })}
         />
+        {draft.cast && profile && !locked && (
+          <small>
+            {typedBytes} bytes of text. People, scene, saved prompts,
+            instructions and directions share a {profile.maxPromptBytes} byte
+            limit per image. Preview to check the full size.
+          </small>
+        )}
         {(kind === "refine" || (locked && instruction)) && (
           <label>
             Change instruction
@@ -502,6 +521,12 @@ export function Composer({
       {prepared && (
         <div className="prompt-preview">
           <strong>Full prompts for this draft</strong>
+          {draft.cast && (
+            <small>
+              {Math.min(...prepared.preview.remainingBytes)} bytes remaining in
+              the longest prompt
+            </small>
+          )}
           {prepared.preview.effectivePrompts.map((text, i) => (
             <details key={i} open={i === 0}>
               <summary>Image {i + 1}</summary>

@@ -81,7 +81,7 @@ export const Cast = z
     people: z.array(z.string().trim().min(1).max(512)).min(2).max(3),
     interaction: Interaction.optional(),
     photoIndex: z.int().nonnegative().optional(),
-    signature: z.string().trim().max(200).optional(),
+    signature: z.string().trim().min(1).max(200).optional(),
   })
   .refine(
     ({ people, photoIndex, interaction }) =>

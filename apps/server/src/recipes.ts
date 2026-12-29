@@ -141,7 +141,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       );
     selected.add(role);
   }
-  const traits: string[] = [];
+  const traits: SavedPrompt[] = [];
   const lines = !draft.cast && draft.freeText.trim() ? [draft.freeText] : [];
   for (const role of promptRoles) {
     const prompt = prompts.find((p) => p.role === role);
@@ -149,7 +149,8 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
     const personal =
       draft.cast &&
       ["body", "expression", "outfit", "object", "hair"].includes(role);
-    (personal ? traits : lines).push(roleName(role) + ": " + prompt.text);
+    if (personal) traits.push(prompt);
+    else lines.push(roleName(role) + ": " + prompt.text);
   }
   if (draft.cast) {
     const index = inputs.findIndex(({ asset }) => asset.role === "character");
