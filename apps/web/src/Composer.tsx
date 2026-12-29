@@ -1,35 +1,19 @@
-import {
-  roleName,
-  imageIds,
-  type Asset,
-  type SavedPrompt,
-} from "@genny/contracts";
+import { roleName, type Asset, type SavedPrompt } from "@genny/contracts";
 import { applyCharacterProfile } from "./draft.js";
-import { CastEditor, castIssues } from "./CastEditor.js";
+import { CastEditor } from "./CastEditor.js";
 import {
-  Directives,
   roles,
   base,
   turbo,
   imageUrl,
   type RecipeDraft,
   type QualifiedProfile,
-  type Command,
-  type Batch,
-  type Preview,
 } from "@genny/contracts";
 import { useState } from "react";
 import type { Library } from "./ReferenceLibrary.js";
-import { api, ApiError } from "./api.js";
 
-export type Editing = {
-  draft: RecipeDraft;
-  overflow?: string;
-  kind: Command["kind"];
-  parent?: string;
-  instruction: string;
-  source?: string;
-};
+import type { Generation, Editing } from "./useGeneration.js";
+export type { Editing } from "./useGeneration.js";
 export function Composer({
   edit,
   add,
@@ -37,8 +21,10 @@ export function Composer({
   library,
   open,
   profiles,
-  done,
+  generation,
   reset,
+  back,
+  field,
 }: {
   edit: Editing;
   add: (entry: Asset | SavedPrompt) => string;
@@ -46,119 +32,27 @@ export function Composer({
   library: Library;
   open: () => void;
   profiles: QualifiedProfile[];
-  done: (b: Batch) => void;
+  generation: Generation;
+  field: React.RefObject<HTMLTextAreaElement | null>;
+  back?: () => void;
   reset: () => void;
 }) {
-  const [pending, setPending] = useState<{
-    edit: Editing;
-    command: Command;
-    preview: Preview;
-    key: string;
-    submitted: boolean;
-    selection: string;
-  }>();
-  const [message, report] = useState(""),
-    [busy, working] = useState(false);
+  const [message, report] = useState("");
+  const {
+    issue,
+    profile,
+    count,
+    switchToBase,
+    locked,
+    prepared,
+    act,
+    blocked: busy,
+  } = generation;
   const { kind, draft, instruction, parent } = edit;
   const change = (patch: Partial<RecipeDraft>) => {
     report("");
     update({ ...edit, draft: { ...draft, ...patch } });
   };
-  const count = roles.flatMap((r) => imageIds(draft, r)).length;
-  const total = count + Number(!!parent);
-  const profile = profiles.find(
-    (p) => p.model === draft.model && p.count === total,
-  );
-  const switchToBase =
-    draft.model === turbo &&
-    total > 0 &&
-    !profile?.available &&
-    profiles.some((p) => p.model === base && p.count === total && p.available);
-  const castProblems = castIssues(draft);
-  const issue =
-    edit.overflow !== undefined
-      ? "Shorten the main prompt to 2048 characters or replace it."
-      : draft.directives && !Directives.safeParse(draft.directives).success
-        ? "Give all four directions distinct text, up to 2048 characters each."
-        : castProblems[0]
-          ? castProblems[0]
-          : count > 9
-            ? "Remove references to keep nine or fewer."
-            : switchToBase
-              ? "Turbo can’t use these images. Switch to base Qwen to keep your references."
-              : !total &&
-                  !draft.freeText.trim() &&
-                  !draft.savedPromptIds.length &&
-                  !draft.cast
-                ? "Write a prompt or add a reference."
-                : kind === "refine" && !instruction.trim()
-                  ? "Describe the change to make."
-                  : !profile?.available
-                    ? (profile?.reason ??
-                      "No qualified profile for these inputs. Change model or reference count.")
-                    : "";
-  const locked = kind === "reroll";
-  const selection = JSON.stringify([
-    draft.savedPromptIds.map((id) => library.prompts.find((p) => p.id === id)),
-    roles
-      .flatMap((role) => imageIds(draft, role))
-      .map((id) => library.assets.find((a) => a.id === id)),
-    profile?.revision,
-  ]);
-  const prepared =
-    pending?.edit === edit &&
-    (pending.submitted || pending.selection === selection)
-      ? pending
-      : undefined;
-  async function prepare() {
-    const command: Command =
-      kind === "grid"
-        ? { kind, draft }
-        : kind === "reroll"
-          ? { kind, batchId: edit.source!, directives: draft.directives }
-          : kind === "vary"
-            ? { kind, draft, parentOutputId: parent! }
-            : { kind, draft, parentOutputId: parent!, instruction };
-    const result = await api<Preview>("preview", command);
-    return {
-      edit,
-      command,
-      preview: result,
-      key: crypto.randomUUID(),
-      selection,
-      submitted: false,
-    };
-  }
-  async function act(previewOnly = false) {
-    working(true);
-    report("");
-    try {
-      // Keep the same frozen request and key if the batch acknowledgement is lost.
-      const request =
-        prepared && (prepared.submitted || !previewOnly)
-          ? prepared
-          : await prepare();
-      setPending({ ...request, submitted: request.submitted || !previewOnly });
-      if (previewOnly) return;
-      const {
-        directives,
-        revision: expectedRevision,
-        digest,
-      } = request.preview;
-      const batch = await api<Batch>(
-        "batches",
-        { command: request.command, directives, expectedRevision, digest },
-        request.key,
-      );
-      setPending(undefined);
-      done(batch);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) setPending(undefined);
-      report((e as Error).message);
-    } finally {
-      working(false);
-    }
-  }
   const directions = draft.directives ?? ["", "", "", ""];
   let ordinal = parent ? 1 : 0;
   return (
@@ -170,35 +64,39 @@ export function Composer({
               grid: "Compose",
               reroll: "Reroll",
               vary: "Variations",
-              refine: "Refine",
+              refine: "Edit",
             }[kind]
           }
         </h2>
+        {back && (
+          <button disabled={busy} onClick={back}>
+            Back
+          </button>
+        )}
         <button disabled={busy} onClick={reset}>
           New +
         </button>
       </header>
       <fieldset disabled={busy || locked}>
-        <label>
-          Model
-          <select
-            value={draft.model}
-            onChange={(e) =>
-              change({ model: e.target.value as RecipeDraft["model"] })
-            }
-          >
-            <option value={base}>Qwen Image 2.1</option>
-            <option value={turbo}>Turbo · Evaluation only</option>
-          </select>
-        </label>
-        <small>
-          {profile?.available
-            ? "● Ready · " + profile.settings?.width + " px"
-            : (profile?.reason ?? "Profile unavailable")}
-        </small>
+        {parent && (
+          <div className="chip">
+            <img alt="" src={imageUrl(parent)} />1 · Parent
+          </div>
+        )}
+        {(kind === "refine" || (locked && instruction)) && (
+          <label>
+            Change instruction
+            <textarea
+              ref={field}
+              value={instruction}
+              onChange={(e) => update({ ...edit, instruction: e.target.value })}
+            />
+          </label>
+        )}
         <label htmlFor="main-prompt">Prompt</label>
         <textarea
           id="main-prompt"
+          ref={kind === "refine" ? undefined : field}
           placeholder={
             draft.cast
               ? "Describe the setting and shared action (optional)…"
@@ -219,10 +117,7 @@ export function Composer({
         />
         {!locked && (edit.overflow || draft.freeText) && (
           <div className="prompt-actions">
-            <small>
-              {(edit.overflow ?? draft.freeText).length} characters · stays in
-              this draft until cleared
-            </small>
+            <small>{(edit.overflow ?? draft.freeText).length} / 2048</small>
             <button
               onClick={() => {
                 update({
@@ -243,280 +138,328 @@ export function Composer({
             prompt.
           </small>
         )}
-        <CastEditor
-          draft={draft}
-          assets={library.assets}
-          locked={locked}
-          onChange={(cast) => change({ cast })}
-        />
-        {(kind === "refine" || (locked && instruction)) && (
-          <label>
-            Change instruction
-            <textarea
-              value={instruction}
-              onChange={(e) => update({ ...edit, instruction: e.target.value })}
-            />
-          </label>
+        <label>
+          Model
+          <select
+            value={draft.model}
+            onChange={(e) =>
+              change({ model: e.target.value as RecipeDraft["model"] })
+            }
+          >
+            {[base, turbo].map((model) => {
+              const row = profiles.find(
+                (p) => p.model === model && p.count === generation.total,
+              );
+              return (
+                <option key={model} value={model} disabled={!row?.available}>
+                  {model === base
+                    ? "Qwen Image 2.1"
+                    : "Turbo Heretic · Evaluation only"}
+                  {!row?.available
+                    ? " · " + (row?.reason ?? "Unavailable")
+                    : ""}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        <small>
+          {profile?.available
+            ? "● Ready · " + profile.settings?.width + " px"
+            : (profile?.reason ?? "Profile unavailable")}
+        </small>
+        {switchToBase && !locked && (
+          <button
+            className="switch-model"
+            disabled={busy}
+            onClick={() => change({ model: base })}
+          >
+            Use Qwen Image 2.1
+          </button>
         )}
-        <header>
-          <strong>References · {9 - count} left</strong>
-          <button onClick={open}>Browse library</button>
-        </header>
-        {!locked && library.presets.some((p) => !p.archived) && (
-          <label>
-            Character profile
-            <select
-              value=""
-              onChange={(e) => {
-                const profile = library.presets.find(
-                  (p) => p.id === e.target.value,
-                );
-                if (!profile) return;
-                let result = applyCharacterProfile(draft, profile, library);
-                if (
-                  !result.error &&
-                  result.conflicts.length &&
-                  !window.confirm(
-                    "Replace " +
-                      result.conflicts.join(", ") +
-                      " with profile values? Cancel to keep current choices.",
-                  )
-                )
-                  result = applyCharacterProfile(draft, profile, library, true);
-                if (result.error) report(result.error);
-                else change(result.draft);
-              }}
-            >
-              <option value="">Apply profile…</option>
-              {library.presets
-                .filter((p) => !p.archived)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-            </select>
-          </label>
-        )}
-        {draft.character.length > 0 &&
-          (draft.pose.length > 0 || draft.freeText.trim()) && (
+        <details>
+          <summary>
+            References{" "}
             <small>
-              Check for competing appearance details in the main prompt or pose
-              photo. Describe only the needed features with a scoped prompt.
+              {count} photos · {draft.savedPromptIds.length} prompts
             </small>
-          )}
-        {draft.character.length > 0 && draft.pose.length > 0 && (
-          <>
+          </summary>
+          <header>
+            <strong>References · {9 - count} left</strong>
+            <button onClick={open}>Browse library</button>
+          </header>
+          {!locked && library.presets.some((p) => !p.archived) && (
             <label>
-              Pose input
+              Character profile
               <select
-                value={draft.poseMode ?? (locked ? "photo" : "guide")}
-                onChange={(e) =>
-                  change({
-                    poseMode: e.target.value as RecipeDraft["poseMode"],
-                  })
-                }
+                value=""
+                onChange={(e) => {
+                  const profile = library.presets.find(
+                    (p) => p.id === e.target.value,
+                  );
+                  if (!profile) return;
+                  let result = applyCharacterProfile(draft, profile, library);
+                  if (
+                    !result.error &&
+                    result.conflicts.length &&
+                    !window.confirm(
+                      "Replace " +
+                        result.conflicts.join(", ") +
+                        " with profile values? Cancel to keep current choices.",
+                    )
+                  )
+                    result = applyCharacterProfile(
+                      draft,
+                      profile,
+                      library,
+                      true,
+                    );
+                  if (result.error) report(result.error);
+                  else change(result.draft);
+                }}
               >
-                <option value="guide">Pose guide · prioritize character</option>
-                <option value="photo">Full pose photo</option>
+                <option value="">Apply profile…</option>
+                {library.presets
+                  .filter((p) => !p.archived)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
               </select>
             </label>
-            <small>
-              {(draft.poseMode ?? (locked ? "photo" : "guide")) === "guide"
-                ? "Use the character for identity and a simplified guide for body position."
-                : "The pose photo can also influence appearance."}
-            </small>
-          </>
-        )}
-        {parent && (
-          <div className="chip">
-            <img alt="" src={imageUrl(parent)} />1 · Parent
-          </div>
-        )}
-        {(["savedPromptIds", ...roles] as const).map((r) =>
-          (draft[r] ?? []).map((id, i) => {
-            const ids = [...(draft[r] ?? [])],
-              asset = library.assets.find((a) => a.id === id),
-              prompt = library.prompts.find((p) => p.id === id);
-            return (
-              <div key={r + i} className="chip">
-                {asset && <img alt="" src={asset.imageUrl} />}
-                <span title={prompt?.text}>
-                  {r === "savedPromptIds"
-                    ? roleName(prompt?.role ?? "general") + " text"
-                    : ++ordinal + " · " + r}{" "}
-                  / {asset?.name ?? prompt?.name}
-                </span>
-                {r !== "savedPromptIds" && i > 0 && (
+          )}
+          {draft.character.length > 0 &&
+            (draft.pose.length > 0 || draft.freeText.trim()) && (
+              <small>
+                Check for competing appearance details in the main prompt or
+                pose photo. Describe only the needed features with a scoped
+                prompt.
+              </small>
+            )}
+          {(["savedPromptIds", ...roles] as const).map((r) =>
+            (draft[r] ?? []).map((id, i) => {
+              const ids = [...(draft[r] ?? [])],
+                asset = library.assets.find((a) => a.id === id),
+                prompt = library.prompts.find((p) => p.id === id);
+              return (
+                <div key={r + i} className="chip">
+                  {asset && <img alt="" src={asset.imageUrl} />}
+                  <span title={prompt?.text}>
+                    {r === "savedPromptIds"
+                      ? roleName(prompt?.role ?? "general") + " text"
+                      : ++ordinal + " · " + r}{" "}
+                    / {asset?.name ?? prompt?.name}
+                  </span>
+                  {r !== "savedPromptIds" && i > 0 && (
+                    <button
+                      aria-label="Move earlier"
+                      onClick={() => {
+                        [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+                        change({ [r]: ids });
+                      }}
+                    >
+                      ↑
+                    </button>
+                  )}
                   <button
-                    aria-label="Move earlier"
+                    aria-label="Remove"
                     onClick={() => {
-                      [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
-                      change({ [r]: ids });
+                      ids.splice(i, 1);
+                      if (r === "character" && ids.length === 0 && draft.cast) {
+                        if (
+                          draft.cast.signature?.trim() &&
+                          !window.confirm(
+                            "Remove the character photo and discard its distinctive features?",
+                          )
+                        )
+                          return;
+                        change({
+                          character: ids,
+                          cast: {
+                            people: draft.cast.people,
+                            interaction: draft.cast.interaction,
+                          },
+                        });
+                      } else {
+                        change({ [r]: ids });
+                      }
                     }}
                   >
-                    ↑
+                    ×
                   </button>
-                )}
-                <button
-                  aria-label="Remove"
-                  onClick={() => {
-                    ids.splice(i, 1);
-                    if (r === "character" && ids.length === 0 && draft.cast) {
-                      if (
-                        draft.cast.signature?.trim() &&
-                        !window.confirm(
-                          "Remove the character photo and discard its distinctive features?",
-                        )
-                      )
-                        return;
-                      change({
-                        character: ids,
-                        cast: {
-                          people: draft.cast.people,
-                          interaction: draft.cast.interaction,
-                        },
-                      });
-                    } else {
-                      change({ [r]: ids });
-                    }
-                  }}
-                >
-                  ×
-                </button>
-              </div>
-            );
-          }),
-        )}
-        {!locked &&
-          (
-            [
-              "pose",
-              "character",
-              "scene",
-              "outfit",
-              "object",
-              "savedPromptIds",
-            ] as const
-          ).map((key) => {
-            const entries = (
-              key === "savedPromptIds"
-                ? library.prompts
-                : library.assets.filter((a) => a.role === key)
-            ).filter(
-              (a) =>
-                !a.archived &&
-                (("text" in a && a.role === "general") ||
-                  !(draft[key] ?? []).includes(a.id)),
-            );
-            if (!entries.length) return null;
-            const label = {
-              pose: "Pose",
-              character: "Character",
-              scene: "Scene",
-              outfit: "Outfit",
-              object: "Object",
-              savedPromptIds: "Saved prompt",
-            }[key];
-            return (
-              <div className="picker" key={key}>
-                <strong>{label}</strong>
-                <div className="choices">
-                  {entries.map((a) => (
-                    <button
-                      type="button"
-                      key={a.id}
-                      aria-label={"Add " + label.toLowerCase() + " " + a.name}
-                      title={"text" in a ? a.text : a.name}
-                      onClick={() => report(add(a))}
-                    >
-                      {"imageUrl" in a && (
-                        <img loading="lazy" alt="" src={a.imageUrl} />
-                      )}
-                      <span>
-                        {"text" in a ? roleName(a.role) + " · " : ""}
-                        {a.name}
-                      </span>
-                      <b aria-hidden="true">+</b>
-                    </button>
-                  ))}
                 </div>
-              </div>
-            );
-          })}
-        {!count &&
-          !parent &&
-          !library.assets.some(
-            (a) => !a.archived && roles.some((role) => role === a.role),
-          ) && (
-            <small>
-              Add character, pose or scene photos and saved prompts.
-            </small>
+              );
+            }),
           )}
-      </fieldset>
-      {kind !== "refine" && (
-        <details>
-          <summary>Variation directions</summary>
-          <small>
-            Leave all four blank for automatic directions, or fill in all four.
-          </small>
-          {directions.map((d, i) => (
-            <textarea
-              key={i}
-              disabled={busy}
-              aria-label={"Direction " + (i + 1)}
-              value={d}
-              onChange={(e) => {
-                const directives = [...directions];
-                directives[i] = e.target.value;
-                change({
-                  directives: directives.some((d) => d.trim())
-                    ? directives
-                    : undefined,
-                });
-              }}
-            />
-          ))}
-          <button
-            disabled={busy}
-            onClick={() => change({ directives: undefined })}
-          >
-            Use automatic directions
-          </button>
+          {!locked &&
+            (
+              [
+                "pose",
+                "character",
+                "scene",
+                "outfit",
+                "object",
+                "savedPromptIds",
+              ] as const
+            ).map((key) => {
+              const entries = (
+                key === "savedPromptIds"
+                  ? library.prompts
+                  : library.assets.filter((a) => a.role === key)
+              ).filter(
+                (a) =>
+                  !a.archived &&
+                  (("text" in a && a.role === "general") ||
+                    !(draft[key] ?? []).includes(a.id)),
+              );
+              if (!entries.length) return null;
+              const label = {
+                pose: "Pose",
+                character: "Character",
+                scene: "Scene",
+                outfit: "Outfit",
+                object: "Object",
+                savedPromptIds: "Saved prompt",
+              }[key];
+              return (
+                <div className="picker" key={key}>
+                  <strong>{label}</strong>
+                  <div className="choices">
+                    {entries.map((a) => (
+                      <button
+                        type="button"
+                        key={a.id}
+                        aria-label={"Add " + label.toLowerCase() + " " + a.name}
+                        title={"text" in a ? a.text : a.name}
+                        onClick={() => report(add(a))}
+                      >
+                        {"imageUrl" in a && (
+                          <img loading="lazy" alt="" src={a.imageUrl} />
+                        )}
+                        <span>
+                          {"text" in a ? roleName(a.role) + " · " : ""}
+                          {a.name}
+                        </span>
+                        <b aria-hidden="true">+</b>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          {!count &&
+            !parent &&
+            !library.assets.some(
+              (a) => !a.archived && roles.some((role) => role === a.role),
+            ) && (
+              <small>
+                Add character, pose or scene photos and saved prompts.
+              </small>
+            )}
         </details>
-      )}
-      {issue && <small>{issue}</small>}
-      {switchToBase && !locked && (
-        <button
-          className="switch-model"
-          disabled={busy}
-          onClick={() => change({ model: base })}
-        >
-          Use Qwen Image 2.1
+        <details>
+          <summary>
+            People <small>{draft.cast?.people.length ?? "Add"}</small>
+          </summary>
+          <CastEditor
+            draft={draft}
+            assets={library.assets}
+            locked={locked}
+            onChange={(cast) => change({ cast })}
+          />
+        </details>
+      </fieldset>
+      <details>
+        <summary>More</summary>
+        <fieldset disabled={busy || locked}>
+          {" "}
+          {draft.character.length > 0 && draft.pose.length > 0 && (
+            <>
+              <label>
+                Pose input
+                <select
+                  value={draft.poseMode ?? (locked ? "photo" : "guide")}
+                  onChange={(e) =>
+                    change({
+                      poseMode: e.target.value as RecipeDraft["poseMode"],
+                    })
+                  }
+                >
+                  <option value="guide">
+                    Pose guide · prioritize character
+                  </option>
+                  <option value="photo">Full pose photo</option>
+                </select>
+              </label>
+              <small>
+                {(draft.poseMode ?? (locked ? "photo" : "guide")) === "guide"
+                  ? "Use the character for identity and a simplified guide for body position."
+                  : "The pose photo can also influence appearance."}
+              </small>
+            </>
+          )}
+        </fieldset>
+        {kind !== "refine" && (
+          <details>
+            <summary>Variation directions</summary>
+            <small>
+              Leave all four blank for automatic directions, or fill in all
+              four.
+            </small>
+            {directions.map((d, i) => (
+              <textarea
+                key={i}
+                disabled={busy}
+                aria-label={"Direction " + (i + 1)}
+                value={d}
+                onChange={(e) => {
+                  const directives = [...directions];
+                  directives[i] = e.target.value;
+                  change({
+                    directives: directives.some((d) => d.trim())
+                      ? directives
+                      : undefined,
+                  });
+                }}
+              />
+            ))}
+            <button
+              disabled={busy}
+              onClick={() => change({ directives: undefined })}
+            >
+              Use automatic directions
+            </button>
+          </details>
+        )}
+        <button disabled={!!issue || busy} onClick={() => void act(true)}>
+          Preview prompts
         </button>
-      )}
+        {prepared && (
+          <div className="prompt-preview">
+            <strong>Full prompts for this draft</strong>
+            {prepared.preview.effectivePrompts.map((text, i) => (
+              <details key={i} open={i === 0}>
+                <summary>Image {i + 1}</summary>
+                <p>{text}</p>
+              </details>
+            ))}
+          </div>
+        )}
+      </details>{" "}
+      {issue && <small role="status">{issue}</small>}
+      {generation.error && <p role="alert">{generation.error}</p>}
       {message && <p role="alert">{message}</p>}
-      <button disabled={!!issue || busy} onClick={() => void act(true)}>
-        Preview prompts
-      </button>
-      {prepared && (
-        <div className="prompt-preview">
-          <strong>Full prompts for this draft</strong>
-          {prepared.preview.effectivePrompts.map((text, i) => (
-            <details key={i} open={i === 0}>
-              <summary>Image {i + 1}</summary>
-              <p>{text}</p>
-            </details>
-          ))}
-        </div>
+      {generation.conflict && (
+        <button onClick={generation.reload}>Reload profiles and library</button>
       )}
-      <button
-        className="primary"
-        disabled={!!issue || busy}
-        onClick={() => void act()}
-      >
-        {busy ? "Working…" : kind === "refine" ? "Generate 1" : "Generate 4"}
-      </button>
+      {generation.uncertain && (
+        <p role="alert">
+          This batch may already exist.{" "}
+          <a href="#/library">Check recent results</a>{" "}
+          <button onClick={generation.discard}>Discard pending request</button>
+        </p>
+      )}
     </aside>
   );
 }

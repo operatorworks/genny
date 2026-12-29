@@ -1,3 +1,4 @@
+import { origin } from "../fixtureOrigin.js";
 import { expect, test } from "@playwright/test";
 import { Batch } from "@genny/contracts";
 import sharp from "sharp";
@@ -8,7 +9,7 @@ test("a profile matches manual selections, allows outfit swaps and rejects stale
   page,
   request,
 }, info) => {
-  const headers = { origin: "http://127.0.0.1:4179" };
+  const headers = { origin };
   const name = "Traveler " + info.project.name;
   const buffer = await sharp({
     create: { width: 12, height: 14, channels: 3, background: "orange" },
@@ -40,6 +41,7 @@ test("a profile matches manual selections, allows outfit swaps and rejects stale
   expect(saved.ok()).toBeTruthy();
   const jacket = await saved.json();
   await page.goto("/#/library");
+  await page.getByRole("button", { name: "Manage references" }).click();
   await page.getByText("Character profiles", { exact: true }).click();
   await page.getByLabel("Profile name").fill(name);
   await page.locator('select[name="character"]').selectOption(person.id);
@@ -48,9 +50,14 @@ test("a profile matches manual selections, allows outfit swaps and rejects stale
   await expect(
     page.locator("details .row").filter({ hasText: name }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Studio", exact: true }).click();
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("link", { name: "Create", exact: true }).click();
   const main = page.getByRole("textbox", { name: "Prompt", exact: true });
   const preset = page.getByRole("combobox", { name: "Character profile" });
+  await page
+    .locator("summary")
+    .filter({ hasText: /^References/ })
+    .click();
   await main.fill("A winter day");
   await preset.selectOption({ label: name });
   const chips = page.locator("aside .chip");
@@ -93,6 +100,10 @@ test("a profile matches manual selections, allows outfit swaps and rejects stale
   ).toBeTruthy();
   await page.reload();
   await main.fill("Do not change");
+  await page
+    .locator("summary")
+    .filter({ hasText: /^References/ })
+    .click();
   await preset.selectOption({ label: name });
   await expect(
     page.getByText(/Replace unavailable members: outfit/),

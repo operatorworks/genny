@@ -1,3 +1,4 @@
+import { origin } from "../fixtureOrigin.js";
 import { expect, test } from "@playwright/test";
 import sharp from "sharp";
 import { Batch } from "@genny/contracts";
@@ -6,7 +7,7 @@ test("recover, preview and remove a saved opening without losing the batch refer
   page,
   request,
 }, info) => {
-  const headers = { origin: "http://127.0.0.1:4179" };
+  const headers = { origin };
   const name = "Prompt test " + info.project.name;
   const file = {
     name: "reference.png",
@@ -32,6 +33,10 @@ test("recover, preview and remove a saved opening without losing the batch refer
   await page.goto("/#/studio");
   const click = async (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
+  await page
+    .locator("summary")
+    .filter({ hasText: /^References/ })
+    .click();
   await click("Add character " + name);
   await click("Add saved prompt " + name);
   const prompt = page.getByLabel("Prompt", { exact: true });
@@ -45,12 +50,14 @@ test("recover, preview and remove a saved opening without losing the batch refer
   };
   const first = await submit();
   await page.reload();
+  await page.getByRole("button", { name: "Result options" }).click();
   await expect(page.locator(".batch-prompt p")).toHaveText(text);
   await expect(prompt).toHaveValue("");
   await click("Edit as draft");
   await expect(prompt).toHaveValue(text);
   await click("Clear prompt");
   await expect(prompt).toHaveValue("");
+  await page.getByText("More", { exact: true }).click();
   await click("Preview prompts");
   const preview = page.locator(".prompt-preview");
   await expect(preview).toContainText(
@@ -59,6 +66,8 @@ test("recover, preview and remove a saved opening without losing the batch refer
   await expect(preview).not.toContainText(text);
   await prompt.fill("A different opening");
   await expect(preview).toHaveCount(0);
+  await page.getByRole("button", { name: "Result options" }).click();
+  page.once("dialog", (d) => d.accept());
   await click("Use without main prompt");
   await expect(prompt).toHaveValue("");
   const second = await submit();
@@ -78,7 +87,7 @@ test("refresh a selected style preview and keep the editor during a remote archi
   request,
 }, info) => {
   const name = "Preview style " + info.project.name;
-  const headers = { origin: "http://127.0.0.1:4179" };
+  const headers = { origin };
   const created = await request.post("/api/v1/prompts", {
     headers,
     data: { name, role: "style", text: "Ink wash" },
@@ -87,6 +96,11 @@ test("refresh a selected style preview and keep the editor during a remote archi
   await page.goto("/#/studio");
   const click = async (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
+  await page
+    .locator("summary")
+    .filter({ hasText: /^References/ })
+    .click();
+  await page.getByText("More", { exact: true }).click();
   await click("Add saved prompt " + name);
   await click("Preview prompts");
   const preview = page.locator(".prompt-preview");
@@ -103,7 +117,7 @@ test("refresh a selected style preview and keep the editor during a remote archi
   await editor.getByLabel("Prompt text").fill("Burnished copper");
   await editor.getByRole("button", { name: "Save changes" }).click();
   await expect(card).toContainText("Burnished copper");
-  await click("Done");
+  await click("Close");
   await expect(preview).toHaveCount(0);
   await click("Preview prompts");
   await expect(preview).toContainText("Burnished copper");

@@ -1,9 +1,10 @@
+import { Dialog } from "./Dialog.js";
 import { TextCost } from "./Jobs.js";
 import { CharacterProfiles } from "./CharacterProfiles.js";
 import type { CharacterProfile, PromptRole } from "@genny/contracts";
-import type { JobLists } from "./Jobs.js";
+
 import { PromptRoleOptions } from "./PromptReference.js";
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState } from "react";
 import {
   roleName,
   libraryRoles,
@@ -11,7 +12,7 @@ import {
   type Asset,
   type SavedPrompt,
 } from "@genny/contracts";
-import { PromptReference } from "./PromptReference.js";
+
 import { api } from "./api.js";
 
 export type Library = {
@@ -21,44 +22,30 @@ export type Library = {
 };
 export function ReferenceLibrary({
   library,
-  jobs,
-  reload,
+  describe,
   add,
   refresh,
   close,
-  dialog,
+
   output,
 }: {
   library: Library;
-  jobs: JobLists;
-  reload: () => void;
+  describe: (id: string, role: PromptRole) => void;
   add: (entry: Asset | SavedPrompt) => string;
   refresh: () => Promise<void>;
   close: () => void;
-  dialog: boolean;
+
   output?: string;
 }) {
   const [editing, edit] = useState<SavedPrompt>();
   const [manual, setManual] = useState("");
   const [target, choose] = useState<PromptRole>("general");
   const [notice, notify] = useState("");
-  const modal = useRef<HTMLDialogElement>(null);
+
   const [role, setRole] = useState<Role | "prompt">("character"),
     [query, search] = useState(""),
     [message, report] = useState(""),
     [busy, setBusy] = useState(false);
-  const [available, ready] = useState<boolean>();
-  const check = useCallback(() => {
-    void api<{ available: boolean }>("vision")
-      .then((v) => ready(v.available))
-      .catch(() => ready(false));
-  }, []);
-  useEffect(() => {
-    if (role === "prompt-reference") check();
-  }, [check, role]);
-  useEffect(() => {
-    modal.current?.showModal();
-  }, [dialog]);
   async function save(action?: () => Promise<unknown>) {
     report("");
     setBusy(true);
@@ -77,10 +64,6 @@ export function ReferenceLibrary({
       : library.assets.filter((a) => a.role === role);
   const content = (
     <>
-      <header>
-        {output ? <h2>Save reference</h2> : <h1 tabIndex={-1}>Library</h1>}
-        <button onClick={close}>Done</button>
-      </header>
       {notice && <p role="status">{notice}</p>}
       <form
         onSubmit={(e) => {
@@ -298,14 +281,12 @@ export function ReferenceLibrary({
                       </>
                     )}
                     {"role" in a && a.role === "prompt-reference" && (
-                      <PromptReference
-                        asset={a}
-                        initial={target}
-                        available={available}
-                        check={check}
-                        jobs={jobs}
-                        reload={reload}
-                      />
+                      <>
+                        <strong>{a.name}</strong>
+                        <button onClick={() => describe(a.id, target)}>
+                          Open in Describe
+                        </button>
+                      </>
                     )}
                     <div className="row">
                       {a.role !== "prompt-reference" && (
@@ -345,16 +326,13 @@ export function ReferenceLibrary({
       )}
     </>
   );
-  return dialog ? (
-    <dialog
-      aria-label={output ? "Save reference" : "Browse library"}
+  return (
+    <Dialog
+      title={output ? "Save reference" : "Browse library"}
+      close={close}
       className="collection"
-      ref={modal}
-      onCancel={close}
     >
       {content}
-    </dialog>
-  ) : (
-    <main className="collection">{content}</main>
+    </Dialog>
   );
 }

@@ -1,3 +1,4 @@
+import { origin, port } from "../fixtureOrigin.js";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -55,7 +56,7 @@ const queue = new Queue(
   stream.publish,
   () => process.exit(1),
 );
-const app = routes(queue, stream, "fixture", "http://127.0.0.1:4179");
+const app = routes(queue, stream, "fixture", origin);
 app.post("/fixture/fail-once", async () => {
   writeFileSync(join(root, "mode"), "fail-once");
   return { ok: true };
@@ -68,7 +69,7 @@ app.post("/fixture/resume", async () => {
   rmSync(join(root, "paused"), { force: true });
   return { ok: true };
 });
-await app.listen({ host: "127.0.0.1", port: 4179 });
+await app.listen({ host: "127.0.0.1", port });
 setInterval(() => void queue.tick(), 50);
 process.once("SIGTERM", () => {
   rmSync(root, { recursive: true, force: true });

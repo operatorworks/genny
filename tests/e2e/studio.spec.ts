@@ -1,3 +1,4 @@
+import { origin } from "../fixtureOrigin.js";
 import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import sharp from "sharp";
@@ -12,7 +13,8 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).first().click();
   await page.getByRole("link", { name: "Library" }).click();
-  const drawer = page.getByRole("main");
+  await page.getByRole("button", { name: "Manage references" }).click();
+  const drawer = page.getByRole("dialog");
   const role = drawer.locator('select[name="role"]');
   for (const r of ["character", "pose", "scene", "prompt", "prompt2"]) {
     const kind = r.startsWith("prompt") ? "prompt" : r;
@@ -40,17 +42,19 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
       drawer.getByText("+ " + label + r, { exact: true }),
     ).toBeVisible();
   }
-  await click("Done");
+  await click("Close");
+  await page.getByRole("link", { name: "Create", exact: true }).click();
   await page.reload();
   await page.getByRole("link", { name: "Library" }).click();
+  await page.getByRole("button", { name: "Manage references" }).click();
   for (const r of ["character", "pose", "scene", "prompt", "prompt2"]) {
     await role.selectOption(r.startsWith("prompt") ? "prompt" : r);
     await click("+ " + label + r);
   }
-  await click("Done");
+  await click("Close");
+  await page.getByRole("link", { name: "Create", exact: true }).click();
   const model = page.getByLabel("Model");
-  await model.selectOption({ index: 1 });
-  await expect(page.getByText(/Switch to base/)).toBeVisible();
+  await expect(model.locator("option").nth(1)).toBeDisabled();
   await model.selectOption({ index: 0 });
   async function history() {
     const data: Page<Batch> = await (
@@ -65,7 +69,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
         r.request().method() === "POST" &&
         r.status() === 202,
     );
-    await click("Generate " + n);
+    await click(n === 1 ? "Generate edit (1)" : "Generate 4");
     const batch = Batch.parse(await (await response).json());
     await expect
       .poll(
@@ -85,6 +89,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
     }
     await route.continue();
   });
+  await page.getByText("More", { exact: true }).click();
   await expect(page.getByLabel("Pose input")).toHaveValue("guide");
   const first = await generate();
   const poseInput = first.snapshot.inputs[1];
@@ -102,6 +107,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
     new Set(first.slots.map((s) => s.attempts[0].effectivePrompt)).size,
   ).toBe(4);
   await page.getByRole("link", { name: "Library" }).click();
+  await page.getByRole("button", { name: "Manage references" }).click();
   await drawer
     .getByText("+ " + label + "character", { exact: true })
     .locator("..")
@@ -110,7 +116,9 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   await expect(
     drawer.getByText("+ " + label + "character", { exact: true }),
   ).toHaveCount(0);
-  await click("Done");
+  await click("Close");
+  await page.getByRole("link", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "Result options" }).click();
   await click("↻ Reroll 4");
   const reroll = await generate();
   expect(reroll.sourceBatchId).toBe(first.id);
@@ -119,9 +127,12 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
       new Set(first.snapshot.directives).has(d),
     ),
   ).toBe(false);
+  await page.getByRole("button", { name: "Result options" }).click();
   await click("← Source batch");
   await expect(page.locator("h1")).toBeFocused();
-  await page.getByText("Vary 4", { exact: true }).nth(1).click();
+  await page.locator(".strip button").nth(1).click();
+  await page.getByRole("button", { name: "Result options" }).click();
+  await click("Vary 4");
   const variation = await generate();
   expect(variation.parentOutputId).toBe(first.slots[1].outputId);
   const result = await request.get(
@@ -132,7 +143,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
       .update(await result.body())
       .digest("hex"),
   );
-  await click("Refine 1");
+  await click("Edit");
   await page.getByLabel("Change instruction").fill("Cooler light");
   const refined = await generate(1);
   expect(refined.parentOutputId).toBe(variation.slots[0].outputId);
@@ -143,8 +154,12 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   );
   expect(batches.flatMap((b) => b.slots)).toHaveLength(13);
   expect(batches.at(-1)).toEqual(first);
-  await page.getByRole("link", { name: "History" }).click();
-  await page.locator(".history").nth(3).click();
+  await page.getByRole("link", { name: "Library" }).click();
+  await page
+    .getByRole("button", {
+      name: "Batch " + first.id.slice(0, 8) + " · result 1",
+    })
+    .click();
   await click("Vary 4");
   expect((await generate()).sourceBatchId).toBe(first.id);
   expect(
@@ -156,7 +171,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
 test("preview each reference subset and text alone", async ({
   request,
 }, info) => {
-  const headers = { origin: "http://127.0.0.1:4179" };
+  const headers = { origin };
   const assets = (await (await request.get("/api/v1/assets")).json()).items;
   for (let bits = 0; bits < 8; bits++) {
     const draft: Record<string, unknown> = {
@@ -210,13 +225,14 @@ test("reconnect after gateway error, edit long prompt and retry a failed tile", 
   await page.getByLabel("Prompt", { exact: true }).fill("A".repeat(1950));
   await page.getByText("Generate 4", { exact: true }).click();
   await expect(page.getByText(/2048 UTF/)).toBeVisible();
+  await page.getByText("More", { exact: true }).click();
   await page.getByText("Variation directions").click();
   for (let i = 1; i <= 4; i++)
     await page.getByLabel("Direction " + i).fill(String(i));
   await expect.poll(() => connections, { timeout: 8000 }).toBeGreaterThan(1);
   await expect(page.getByText(/Connection interrupted/)).toHaveCount(0);
   const arm = await request.post("/fixture/fail-once", {
-    headers: { origin: "http://127.0.0.1:4179" },
+    headers: { origin },
   });
   expect(arm.ok()).toBe(true);
   await page.getByText("Generate 4", { exact: true }).click();
@@ -253,7 +269,11 @@ test("generate with Turbo, vary and refine the same result with base Qwen", asyn
     const posted = page.waitForResponse(
       (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
     );
-    await page.getByText("Generate " + count, { exact: true }).click();
+    await page
+      .getByText(count === 1 ? "Generate edit (1)" : "Generate 4", {
+        exact: true,
+      })
+      .click();
     const { id } = Batch.parse(await (await posted).json());
     const read = async () =>
       Batch.parse(await (await request.get("/api/v1/batches/" + id)).json());
@@ -275,12 +295,15 @@ test("generate with Turbo, vary and refine the same result with base Qwen", asyn
     await request.get("/api/v1/assets/" + parent + "/image")
   ).body();
   for (const count of [4, 1]) {
+    await page.locator(".strip button").nth(1).click();
+    if (count === 4) {
+      await page.getByRole("button", { name: "Result options" }).click();
+    }
     await page
       .getByRole("button", {
-        name: count === 4 ? "Vary 4" : "Refine 1",
+        name: count === 4 ? "Vary 4" : "Edit",
         exact: true,
       })
-      .nth(1)
       .click();
     await model.selectOption(base);
     if (count === 1)
@@ -295,6 +318,7 @@ test("generate with Turbo, vary and refine the same result with base Qwen", asyn
     expect(branch.snapshot.inputs[0].preparedHash).toBe(
       createHash("sha256").update(bytes).digest("hex"),
     );
+    await page.getByRole("button", { name: "Result options" }).click();
     await page.getByText("← Source batch").click();
     await expect(page.locator(".photo")).toHaveCount(4);
   }
@@ -305,12 +329,12 @@ test("generate with Turbo, vary and refine the same result with base Qwen", asyn
   ).toEqual(original);
 });
 
-test("dedicated pages support links, reload, back and a retained studio draft", async ({
+test("workspace modes support links, reload, back and a retained studio draft", async ({
   page,
 }) => {
   await page.goto("/");
   await page.getByLabel("Prompt", { exact: true }).fill("Study in sienna");
-  for (const name of ["Library", "History"]) {
+  for (const name of ["Library", "Describe"]) {
     await page.getByRole("link", { name }).click();
     await expect(page).toHaveURL(new RegExp("#/" + name.toLowerCase() + "$"));
     await expect(
@@ -330,7 +354,7 @@ test("dedicated pages support links, reload, back and a retained studio draft", 
   await expect(
     page.getByRole("textbox", { name: "Prompt", exact: true }),
   ).toHaveValue("Study in sienna");
-  for (const name of ["Library", "History"]) {
+  for (const name of ["Library", "Describe"]) {
     await page.getByRole("link", { name }).click();
     await expect(page.getByRole("heading", { name })).toBeVisible();
     await page.reload();
@@ -343,6 +367,7 @@ test("turn a prompt reference into an edited reusable prompt", async ({
 }, info) => {
   const title = info.project.name + " boat study";
   await page.goto("/#/library");
+  await page.getByRole("button", { name: "Manage references" }).click();
   await page.locator('select[name="role"]').selectOption("prompt-reference");
   await page.getByPlaceholder("Name", { exact: true }).fill(title);
   await page.locator("[type=file]").setInputFiles({
@@ -356,12 +381,10 @@ test("turn a prompt reference into an edited reusable prompt", async ({
   });
   await page.getByRole("button", { name: "Save prompt reference" }).click();
   const card = page.locator("article").filter({ hasText: title });
-  await card.getByRole("button", { name: "Create prompt" }).click();
-  await card.getByRole("link", { name: /Jobs/ }).first().click();
-  const review = page
-    .locator("article")
-    .filter({ hasText: title })
-    .filter({ has: page.locator("textarea") });
+  await card.getByRole("button", { name: "Open in Describe" }).click();
+
+  await page.getByRole("button", { name: "Describe", exact: true }).click();
+  const review = page.locator(".review");
   await expect(review.getByLabel("Generated prompt")).toHaveValue(
     "A gold boat",
   );
@@ -377,6 +400,10 @@ test("turn a prompt reference into an edited reusable prompt", async ({
     "A gold boat at sunset",
   );
   await page.reload();
+  await page
+    .locator(".timeline")
+    .getByRole("button", { name: new RegExp(title) })
+    .click();
   await expect(review.getByLabel("Generated prompt")).toHaveValue(
     "A gold boat at sunset",
   );
@@ -398,9 +425,7 @@ test("turn a prompt reference into an edited reusable prompt", async ({
   await review.getByRole("button", { name: "Save to prompts" }).click();
   expect((await saved).ok()).toBeTruthy();
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  await page.locator('select[name="role"]').selectOption("prompt");
-  await page.getByRole("button", { name: "+ " + title, exact: true }).click();
-  await page.getByRole("link", { name: "Studio" }).click();
+  await page.locator(".gallery button").filter({ hasText: title }).click();
   const posted = page.waitForResponse(
     (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
   );
@@ -416,7 +441,7 @@ test("choose a library pose directly in Studio and switch from text-only Turbo",
 }, info) => {
   const name = "studio-pose-" + info.project.name;
   const response = await request.post("/api/v1/assets", {
-    headers: { origin: "http://127.0.0.1:4179", "x-genny-owner": "fixture" },
+    headers: { origin, "x-genny-owner": "fixture" },
     multipart: {
       role: "pose",
       name,
@@ -444,6 +469,10 @@ test("choose a library pose directly in Studio and switch from text-only Turbo",
     name: "Add pose " + name,
     exact: true,
   });
+  await page
+    .locator("summary")
+    .filter({ hasText: /^References/ })
+    .click();
   await add.click();
   await expect(page.locator("aside .chip")).toContainText("pose / " + name);
   await page.getByRole("button", { name: "Use Qwen Image 2.1" }).click();
@@ -465,7 +494,7 @@ test("choose a library pose directly in Studio and switch from text-only Turbo",
   await library.getByPlaceholder("Search by name").fill(name);
   await library.getByRole("button", { name: "+ " + name, exact: true }).click();
   await expect(page).toHaveURL(/#\/studio$/);
-  await library.getByRole("button", { name: "Done" }).click();
+  await library.getByRole("button", { name: "Close" }).click();
   await expect(page.locator("aside .chip")).toContainText("pose / " + name);
 });
 
@@ -474,8 +503,12 @@ test("create a style in the drawer and retain it through prompt and model change
 }, info) => {
   const name = "Style " + info.project.name;
   await page.goto("/");
-  const main = page.locator("aside textarea").first();
+  const main = page.locator("#main-prompt");
   await main.fill("A lighthouse");
+  await page
+    .locator("summary")
+    .filter({ hasText: /^References/ })
+    .click();
   await page.getByRole("button", { name: "Browse library" }).click();
   const drawer = page.getByRole("dialog", { name: "Browse library" });
   await drawer.locator("select[name=role]").selectOption("prompt-reference");
@@ -491,13 +524,10 @@ test("create a style in the drawer and retain it through prompt and model change
   });
   await drawer.getByRole("button", { name: "Save prompt reference" }).click();
   const source = drawer.locator("article").filter({ hasText: name });
-  await source.locator("select").selectOption("style");
-  await source.getByRole("button", { name: "Create prompt" }).click();
-  await source.getByRole("link", { name: /Jobs/ }).first().click();
-  const card = page
-    .locator("article")
-    .filter({ hasText: name })
-    .filter({ has: page.locator("textarea") });
+  await source.getByRole("button", { name: "Open in Describe" }).click();
+  await page.getByLabel("Describe as").selectOption("style");
+  await page.getByRole("button", { name: "Describe", exact: true }).click();
+  const card = page.locator(".review");
   await expect(card.getByLabel("Generated prompt")).toHaveValue(/watercolor/i);
   await card
     .getByLabel("Generated prompt")
@@ -505,7 +535,11 @@ test("create a style in the drawer and retain it through prompt and model change
   const save = page.waitForResponse((r) => r.url().endsWith("/review/save"));
   await card.getByRole("button", { name: "Save to prompts" }).click();
   expect((await save).ok()).toBeTruthy();
-  await page.getByRole("link", { name: "Studio", exact: true }).click();
+  await page.getByRole("link", { name: "Create", exact: true }).click();
+  await page
+    .locator("summary")
+    .filter({ hasText: /^References/ })
+    .click();
   await page
     .getByRole("button", { name: "Add saved prompt " + name, exact: true })
     .click();
@@ -531,7 +565,7 @@ test("cancel paused generation and retry a single tile after reload", async ({
   request,
   page,
 }) => {
-  const headers = { origin: "http://127.0.0.1:4179" };
+  const headers = { origin };
   expect((await request.post("/fixture/pause", { headers })).ok()).toBeTruthy();
   try {
     await page.goto("/");
@@ -541,7 +575,7 @@ test("cancel paused generation and retry a single tile after reload", async ({
     );
     await page.getByRole("button", { name: "Generate 4" }).click();
     const batch = Batch.parse(await (await post).json());
-    await page.getByRole("link", { name: /Jobs/ }).click();
+    await page.getByRole("button", { name: /Activity/ }).click();
     const group = page
       .locator("details")
       .filter({ hasText: batch.id.slice(0, 8) })
@@ -583,6 +617,7 @@ test("cancel paused generation and retry a single tile after reload", async ({
       )
       .toBe("cancelled");
     await page.reload();
+    await page.getByRole("button", { name: /Activity/ }).click();
     await group.getByRole("button", { name: "View batch" }).click();
     await expect(
       page.getByRole("button", { name: "Retry", exact: true }),
@@ -606,12 +641,13 @@ test("edit a saved prompt and preserve local changes on conflict", async ({
 }, info) => {
   const name = "Sketch " + info.project.name;
   const created = await request.post("/api/v1/prompts", {
-    headers: { origin: "http://127.0.0.1:4179" },
+    headers: { origin },
     data: { name, text: "Ink", role: "general" },
   });
   expect(created.ok()).toBeTruthy();
   const { id } = await created.json();
   await page.goto("/#/library");
+  await page.getByRole("button", { name: "Manage references" }).click();
   const prompts = () =>
     page.locator('select[name="role"]').selectOption("prompt");
   await prompts();
@@ -624,12 +660,13 @@ test("edit a saved prompt and preserve local changes on conflict", async ({
   await editor.getByRole("button", { name: "Save changes" }).click();
   await expect(card.getByText("Blue ink")).toBeVisible();
   await page.reload();
+  await page.getByRole("button", { name: "Manage references" }).click();
   await prompts();
   await card.getByRole("button", { name: "Edit prompt" }).click();
   await editor.getByLabel("Prompt text").fill("Local ink");
   const rename = await request.patch("/api/v1/prompts/" + id, {
     data: { name: name + " remote" },
-    headers: { origin: "http://127.0.0.1:4179" },
+    headers: { origin },
   });
   expect(rename.ok()).toBeTruthy();
   await editor.getByRole("button", { name: "Save changes" }).click();
@@ -637,6 +674,7 @@ test("edit a saved prompt and preserve local changes on conflict", async ({
   await expect(editor.getByLabel("Prompt text")).toHaveValue("Local ink");
   await editor.getByRole("button", { name: "Cancel" }).click();
   await card.getByRole("button", { name: "+ " + name + " remote" }).click();
-  await page.getByRole("link", { name: "Studio" }).click();
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("link", { name: "Create", exact: true }).click();
   await expect(page.locator("#main-prompt")).toHaveValue(/Blue ink/);
 });

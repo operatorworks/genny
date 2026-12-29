@@ -1,3 +1,4 @@
+import { origin } from "../fixtureOrigin.js";
 import { expect, test } from "@playwright/test";
 import sharp from "sharp";
 import { Batch } from "@genny/contracts";
@@ -7,7 +8,7 @@ test("compose a group with text, then bind and move a single photo", async ({
   page,
   request,
 }, info) => {
-  const headers = { origin: "http://127.0.0.1:4179" };
+  const headers = { origin };
   const name = "Group test " + info.project.name;
   const file = {
     name: "reference.png",
@@ -27,12 +28,17 @@ test("compose a group with text, then bind and move a single photo", async ({
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   const preview = page.locator(".prompt-preview");
+  await page
+    .locator("summary")
+    .filter({ hasText: /^People/ })
+    .click();
   await button("+ Add people").click();
   await expect(button("Generate 4")).toBeDisabled();
   await page
     .getByLabel("Left person", { exact: true })
     .fill("A man playing a guitar");
   await page.getByLabel("Right person", { exact: true }).fill("A woman waving");
+  await page.getByText("More", { exact: true }).click();
   await button("Preview prompts").click();
   await expect(preview).toContainText("Count: exactly 2 adults");
   await expect(preview).not.toContainText("image 1 identity");
@@ -45,6 +51,10 @@ test("compose a group with text, then bind and move a single photo", async ({
   await button("Preview prompts").click();
   await expect(preview).toContainText("holding hands");
   await expect(preview).not.toContainText("visually separated");
+  await page
+    .locator("summary")
+    .filter({ hasText: /^References/ })
+    .click();
   await button("Add character " + name).click();
   const binding = page.getByLabel("Use " + name + " for");
   await binding.selectOption("1");
@@ -75,12 +85,15 @@ test("compose a group with text, then bind and move a single photo", async ({
   await button("Generate 4").click();
   const batch = Batch.parse(await (await posted).json());
   expect(batch.snapshot.draft.cast?.photoIndex).toBe(1);
+  await page.getByRole("button", { name: "Result options" }).click();
   await expect(page.locator(".batch-prompt")).toContainText(
     "2 · Photo — A woman waving · round glasses",
   );
   await button("↻ Reroll 4").click();
   await expect(binding).toBeDisabled();
   await expect(button("Remove people")).toBeDisabled();
+  await page.getByRole("button", { name: "Result options" }).click();
+  page.once("dialog", (d) => d.accept());
   await button("Edit as draft").click();
   await expect(binding).toHaveValue("1");
   page.once("dialog", (d) => d.dismiss());

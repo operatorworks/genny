@@ -1,13 +1,17 @@
-import { interactionLabels } from "./CastEditor.js";
+import { useGeneration } from "./useGeneration.js";
+import { HeroStage, type Selection } from "./HeroStage.js";
+import { ResultInspector } from "./ResultInspector.js";
+import { RecentRail } from "./RecentRail.js";
 import { selectEntry, editSnapshot } from "./draft.js";
 import { Jobs, useReviews } from "./Jobs.js";
 import type { Asset, SavedPrompt } from "@genny/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { roleName, base, type Batch } from "@genny/contracts";
+import { base, type Batch } from "@genny/contracts";
 import { Composer, type Editing } from "./Composer.js";
-import { History } from "./History.js";
-import { BatchGrid } from "./BatchGrid.js";
+import { Dialog } from "./Dialog.js";
+import { DescribePanel, useDescription } from "./DescribePanel.js";
+
 import { ReferenceLibrary } from "./ReferenceLibrary.js";
 import { useStudioData } from "./useStudioData.js";
 import { merge } from "./api.js";
@@ -29,29 +33,53 @@ function empty(): Editing {
     },
   };
 }
-const pages = ["Studio", "Library", "History", "Jobs"] as const;
-function currentPage() {
+const pages = ["Create", "Describe", "Library"] as const;
+type StudioMode = (typeof pages)[number];
+function currentPage(): StudioMode {
   return (
     pages.find(
       (name) => location.hash.split("?")[0] === "#/" + name.toLowerCase(),
-    ) ?? "Studio"
+    ) ?? "Create"
   );
 }
 
 function Studio() {
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    function resize() {
+      if (!viewport || viewport.scale !== 1) return;
+      const inset = Math.max(
+        0,
+        innerHeight - viewport.height - viewport.offsetTop,
+      );
+      document.documentElement.style.setProperty("--keyboard", inset + "px");
+      const field = document.activeElement;
+      if (
+        field instanceof HTMLInputElement ||
+        field instanceof HTMLTextAreaElement
+      ) {
+        field.scrollIntoView({ block: "center" });
+      }
+    }
+    viewport.addEventListener("resize", resize);
+    return () => viewport.removeEventListener("resize", resize);
+  }, []);
+
+  const [modal, open] = useState<
+    { kind: "references"; output?: string } | { kind: "result" | "activity" }
+  >();
   const [page, setPage] = useState(currentPage);
   useEffect(() => {
     function changed() {
       open(undefined);
       setPage(currentPage());
-      requestAnimationFrame(() =>
-        document.querySelector<HTMLElement>("main h1")?.focus(),
-      );
     }
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    heading.current?.focus({ preventScroll: true });
     document.title = page + " · Genny";
   }, [page]);
 
@@ -60,6 +88,7 @@ function Studio() {
     setItems,
     library,
     profiles,
+    reloadMetadata,
     refresh,
     jobs,
     jobsDown,
@@ -67,62 +96,95 @@ function Studio() {
     offline,
     metadataDown,
     libraryDown,
-  } = useStudioData(page === "Jobs");
+  } = useStudioData(page === "Describe" || modal?.kind === "activity");
   const reviews = useReviews(() => {
     reloadJobs();
     void refresh().catch(() => {});
   });
-  const [selected, select] = useState("");
+  const description = useDescription(page === "Describe", reloadJobs, refresh);
+  const [selection, pick] = useState<Selection>();
+  const [edit, update] = useState(empty);
+  const [previous, restore] = useState<Editing>();
+  const field = useRef<HTMLTextAreaElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  function navigate(id: string) {
-    select(id);
-    location.hash = "/studio";
+  const clean = useRef(edit);
+  useEffect(() => {
+    if (items.length) pick((old) => old ?? { batchId: items[0].id, index: 0 });
+  }, [items]);
+  const current = items.find((b) => b.id === selection?.batchId);
+  function navigate(batchId: string, index = 0) {
+    pick({ batchId, index });
+    open(undefined);
+    location.hash = "/create";
     requestAnimationFrame(() => heading.current?.focus());
   }
-  const [modal, open] = useState<{ output?: string }>();
-  const [edit, update] = useState(empty);
-
-  const current = items.find((b) => b.id === selected) ?? items[0];
   function done(b: Batch) {
     setItems((old) => merge(old, [b]));
-    select(b.id);
+    pick({ batchId: b.id, index: 0 });
+    clean.current = edit;
+  }
+  const generation = useGeneration(
+    edit,
+    profiles,
+    items,
+    library,
+    done,
+    reloadMetadata,
+  );
+  function replace(next: Editing, back = false) {
+    if (
+      generation.blocked ||
+      (edit !== clean.current && !confirm("Replace the current draft?"))
+    )
+      return;
+    restore(back ? (previous ?? edit) : undefined);
+    update(next);
+    open(undefined);
+    location.hash = "/create";
+    requestAnimationFrame(() => field.current?.focus());
   }
   const batchDraft = current && editSnapshot(current.snapshot);
-  const batchCast = batchDraft?.draft.cast;
-  const batchText = batchDraft?.overflow ?? batchDraft?.draft.freeText;
   function editBatch(clear: boolean) {
     if (!current || !batchDraft) return;
     const { parentOutputId: parent, snapshot } = current;
     const instruction = snapshot.instruction ?? "";
-    update({
+    replace({
       kind: !parent ? "grid" : instruction ? "refine" : "vary",
       parent,
       instruction,
       draft: clear ? { ...batchDraft.draft, freeText: "" } : batchDraft.draft,
       overflow: clear ? undefined : batchDraft.overflow,
     });
-    requestAnimationFrame(() =>
-      document.getElementById("main-prompt")?.focus(),
+  }
+  function branch(kind: "reroll" | "vary" | "refine") {
+    const parent = current?.slots[selection?.index ?? 0]?.outputId;
+    if (!current) return;
+    replace(
+      {
+        kind,
+        parent: kind === "reroll" ? current.parentOutputId : parent,
+        source: current.id,
+        ...(kind === "reroll"
+          ? { draft: { ...current.snapshot.draft, directives: undefined } }
+          : editSnapshot(current.snapshot)),
+        instruction:
+          kind === "reroll" ? (current.snapshot.instruction ?? "") : "",
+      },
+      kind === "refine",
     );
   }
-  function branch(kind: "reroll" | "vary" | "refine", parent?: string) {
-    if (!current) return;
-    update({
-      kind,
-      parent: kind === "reroll" ? current.parentOutputId : parent,
-      source: current.id,
-      ...(kind === "reroll"
-        ? { draft: { ...current.snapshot.draft, directives: undefined } }
-        : editSnapshot(current.snapshot)),
-      instruction:
-        kind === "reroll" ? (current.snapshot.instruction ?? "") : "",
-    });
-    document.querySelector("aside button")?.scrollIntoView({ block: "center" });
-    document
-      .querySelector<HTMLButtonElement>("aside button")
-      ?.focus({ preventScroll: true });
-  }
+  const result =
+    current && selection
+      ? {
+          batch: current,
+          index: selection.index,
+          pick,
+          branch,
+          blocked: generation.blocked,
+        }
+      : undefined;
   function add(entry: Asset | SavedPrompt) {
+    if (generation.blocked) return "Resolve the pending generation first.";
     if (edit.kind === "reroll") return "Start a new draft to add references.";
     const { draft, conflicts, error } = selectEntry(edit.draft, entry, library);
     if (error) return error;
@@ -137,6 +199,51 @@ function Studio() {
       overflow: entry.role === "general" ? undefined : edit.overflow,
     });
     return "Added " + entry.name + " to the studio draft.";
+  }
+  function apply(text: string, prompt?: SavedPrompt) {
+    if (generation.blocked || text.length > 2048) return;
+    const general = !prompt || prompt.role === "general";
+    const { draft, conflicts, error } = selectEntry(
+      edit.draft,
+      prompt ?? {
+        name: "Description",
+        text,
+        id: "",
+        role: "general",
+        archived: false,
+      },
+      library,
+    );
+    if (error) {
+      alert(error);
+      return;
+    }
+    if (
+      edit.kind !== "grid" ||
+      conflicts.length ||
+      (general &&
+        (edit.overflow ||
+          edit.draft.freeText.trim() ||
+          draft.savedPromptIds.length !== edit.draft.savedPromptIds.length))
+    ) {
+      if (
+        !confirm(
+          "Start a Create draft" +
+            (general ? " with this main prompt" : " using " + prompt?.name) +
+            (conflicts.length ? ", replacing " + conflicts.join(", ") : "") +
+            "?",
+        )
+      )
+        return;
+    }
+    restore(undefined);
+    update({
+      kind: "grid",
+      instruction: "",
+      draft: { ...draft, directives: undefined },
+      overflow: general ? undefined : edit.overflow,
+    });
+    location.hash = "/create";
   }
   const frozen =
     edit.kind === "reroll"
@@ -156,31 +263,49 @@ function Studio() {
               aria-current={page === name ? "page" : undefined}
             >
               {name}
-              {name === "Jobs" && jobs.active.length > 0
-                ? " (" + jobs.active.length + ")"
-                : ""}
             </a>
           ))}
         </div>
+        <button onClick={() => open({ kind: "activity" })}>
+          Activity · {jobs.active.length} active · {jobs.review.length} review
+        </button>
       </nav>
+      <h1 className="sr" tabIndex={-1} ref={heading}>
+        {page}
+      </h1>
       {offline && <p role="alert">Connection interrupted. Reconnecting…</p>}
       {metadataDown && (
         <p role="alert">Model readiness could not refresh. Retrying…</p>
       )}
       {libraryDown && <p role="alert">Library unavailable. Retrying…</p>}
       {jobsDown && <p role="alert">Jobs unavailable. Retrying…</p>}
-      {page === "Jobs" && (
-        <Jobs
-          jobs={jobs}
-          assets={library.assets}
-          batches={items}
-          navigate={navigate}
-          reload={reloadJobs}
-          reviews={reviews}
-        />
+      {modal?.kind === "activity" && (
+        <Dialog title="Activity" close={() => open(undefined)} className="jobs">
+          <Jobs
+            jobs={jobs}
+            assets={library.assets}
+            batches={items}
+            navigate={navigate}
+            reload={reloadJobs}
+            describe={(job) => {
+              open(undefined);
+              description.follow(job);
+              location.hash = "/describe";
+              requestAnimationFrame(() => heading.current?.focus());
+            }}
+          />
+        </Dialog>
       )}
-      {page === "Studio" && (
-        <main>
+      {page === "Create" && (
+        <main
+          className="create"
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+              e.preventDefault();
+              void generation.act();
+            }
+          }}
+        >
           <Composer
             edit={edit}
             add={add}
@@ -195,134 +320,88 @@ function Studio() {
                 : library
             }
             profiles={profiles}
-            open={() => open({})}
-            done={done}
-            reset={() => update(empty())}
+            open={() => open({ kind: "references" })}
+            field={field}
+            back={
+              previous
+                ? () => {
+                    update(previous);
+                    restore(undefined);
+                  }
+                : undefined
+            }
+            generation={generation}
+            reset={() => {
+              const next = empty();
+              replace(next);
+            }}
           />
-          <section className="workspace">
-            <header>
-              <h1 ref={heading} tabIndex={-1}>
-                {current ? current.kind : "Your canvas"}
-              </h1>
-              {current ? (
-                <button onClick={() => branch("reroll")}>↻ Reroll 4</button>
-              ) : (
-                <small>2 × 2</small>
-              )}
-            </header>
-            {batchDraft && (
-              <div className="batch-prompt">
-                <strong>Prompt used for this batch</strong>
-                <p>{batchText?.trim() ? batchText : "No main prompt"}</p>
-                {batchCast && (
-                  <>
-                    <strong>
-                      People from left to right
-                      {batchCast.interaction &&
-                        " · " + interactionLabels[batchCast.interaction]}
-                    </strong>
-                    <p>
-                      {batchCast.people
-                        .map((person, i) => {
-                          const photo =
-                            batchDraft.draft.character.length &&
-                            (batchCast.photoIndex ?? 0) === i;
-                          const label = photo ? " · Photo" : "";
-                          const features =
-                            photo && batchCast.signature
-                              ? " · " + batchCast.signature
-                              : "";
-                          return `${i + 1}${label} — ${person}${features}`;
-                        })
-                        .join("\n")}
-                    </p>
-                  </>
-                )}
-                <button onClick={() => editBatch(false)}>Edit as draft</button>{" "}
-                {!!batchText?.trim() && (
-                  <button onClick={() => editBatch(true)}>
-                    Use without main prompt
-                  </button>
-                )}
-                <small>
-                  Reuses the references. Reroll always repeats the original
-                  prompt.
-                </small>
-              </div>
-            )}
-            {current ? (
-              <details>
-                <summary>{current.status} · Inspect inputs</summary>
-                <p>{current.snapshot.text}</p>
-                {current.snapshot.prompts.map((p) => (
-                  <p key={p.id}>
-                    <strong>
-                      {roleName(p.role)} · {p.name}
-                    </strong>{" "}
-                    {p.text}
-                  </p>
-                ))}
-                {current.snapshot.inputs.map(({ asset }, i) => (
-                  <div className="chip" key={i}>
-                    <a
-                      href={`/api/v1/batches/${current.id}/inputs/${i}/image`}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={"View prepared " + asset.role}
-                    >
-                      <img
-                        loading="lazy"
-                        alt=""
-                        src={`/api/v1/batches/${current.id}/inputs/${i}/image`}
-                      />
-                    </a>
-                    {i + 1} ·{" "}
-                    {asset.role === "pose" &&
-                    current.snapshot.draft.poseMode === "guide"
-                      ? "pose guide"
-                      : asset.role}{" "}
-                    / {asset.name}
-                  </div>
-                ))}
-                {current.slots.map((s) => (
-                  <p key={s.index}>{s.attempts[0].effectivePrompt}</p>
-                ))}
-              </details>
-            ) : (
-              <p>Four previews will appear here as they finish.</p>
-            )}
-            {current?.sourceBatchId && (
-              <button onClick={() => navigate(current.sourceBatchId!)}>
-                ← Source batch
-              </button>
-            )}
-            <BatchGrid
-              batch={current}
-              branch={(id, k) => branch(k, id)}
-              save={(output) => open({ output })}
-              done={done}
-            />
-          </section>
+          <HeroStage
+            result={result}
+            generation={generation}
+            edit={edit}
+            inspect={() => open({ kind: "result" })}
+            reload={reloadJobs}
+          />
+          <RecentRail
+            items={items}
+            selection={selection}
+            pick={pick}
+            blocked={generation.blocked}
+          />
         </main>
       )}
-      {page === "History" && (
-        <main className="collection">
-          <History items={items} select={navigate} current={current} />
+      {modal?.kind === "result" && result && (
+        <ResultInspector
+          {...result}
+          editBatch={editBatch}
+          navigate={navigate}
+          close={() => open(undefined)}
+          save={(output) => open({ kind: "references", output })}
+        />
+      )}
+      {page === "Library" && (
+        <main>
+          <RecentRail
+            items={items}
+            prompts={library.prompts}
+            manage={() => open({ kind: "references" })}
+            blocked={generation.blocked}
+            selection={selection}
+            pick={(s) => {
+              pick(s);
+              open({ kind: "result" });
+            }}
+            apply={(p) => apply(p.text, p)}
+          />
         </main>
       )}
-      {(page === "Library" || (page === "Studio" && modal)) && (
+      {page === "Describe" && (
+        <main className="describe">
+          <DescribePanel
+            state={description}
+            assets={library.assets}
+            prompts={library.prompts}
+            jobs={jobs}
+            reviews={reviews}
+            reload={reloadJobs}
+            blocked={generation.blocked}
+            apply={apply}
+          />
+        </main>
+      )}
+      {modal?.kind === "references" && (
         <ReferenceLibrary
           library={library}
-          dialog={page === "Studio"}
-          output={modal?.output}
+          output={modal.output}
           refresh={refresh}
-          jobs={jobs}
-          reload={reloadJobs}
-          close={() => {
-            if (page === "Library") location.hash = "/studio";
-            else open(undefined);
-          }}
+          close={() => open(undefined)}
           add={add}
+          describe={(assetId, role) => {
+            description.choose({ assetId, role });
+            open(undefined);
+            location.hash = "/describe";
+          }}
         />
       )}
     </>

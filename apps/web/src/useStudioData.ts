@@ -37,6 +37,7 @@ export function useStudioData(jobsOpen: boolean) {
     cursor: undefined as number | undefined,
   });
   const [jobsDown, jobsError] = useState(false);
+  const reloadMetadata = useRef(() => {});
   const reloadJobs = useRef<() => void>(() => {});
   const generation = useRef(0);
   const refresh = useCallback(async () => {
@@ -92,14 +93,23 @@ export function useStudioData(jobsOpen: boolean) {
         }
       }
     }
+    let check = 0;
+    reloadMetadata.current = metadata;
     function metadata() {
+      const id = ++check;
       void refresh().catch(() => {});
       void api<QualifiedProfile[]>("profiles")
         .then((rows) => {
+          if (id !== check) return;
           setProfiles(QualifiedProfile.array().parse(rows));
           metadataError(false);
         })
-        .catch(() => metadataError(true));
+        .catch(() => {
+          if (id === check) {
+            setProfiles([]);
+            metadataError(true);
+          }
+        });
     }
     let loading = false,
       again = false;
@@ -197,6 +207,7 @@ export function useStudioData(jobsOpen: boolean) {
     items,
     jobs,
     jobsDown,
+    reloadMetadata: () => reloadMetadata.current(),
     reloadJobs: () => reloadJobs.current(),
     setItems,
     library,

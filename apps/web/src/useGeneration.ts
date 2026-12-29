@@ -1,0 +1,184 @@
+import {
+  base,
+  turbo,
+  Directives,
+  roles,
+  imageIds,
+  type Batch,
+  type Command,
+  type QualifiedProfile,
+  type Preview,
+  type RecipeDraft,
+  type Submit,
+} from "@genny/contracts";
+import { useLayoutEffect, useRef, useState } from "react";
+import { castIssues } from "./CastEditor.js";
+import type { Library } from "./ReferenceLibrary.js";
+import { api, ApiError } from "./api.js";
+export type Editing = {
+  draft: RecipeDraft;
+  overflow?: string;
+  kind: Command["kind"];
+  parent?: string;
+  instruction: string;
+  source?: string;
+};
+
+export function generation(
+  edit: Editing,
+  profiles: QualifiedProfile[],
+  items: Batch[],
+) {
+  const { kind, draft, parent, instruction } = edit;
+  const count = roles.flatMap((r) => imageIds(draft, r)).length;
+  const total = count + Number(!!parent);
+  const profile = profiles.find(
+    (p) => p.model === draft.model && p.count === total,
+  );
+  const switchToBase =
+    draft.model === turbo &&
+    kind !== "reroll" &&
+    !profile?.available &&
+    profiles.some((p) => p.model === base && p.count === total && p.available);
+  function validate(){
+    if(kind==="reroll"&&!items.some(b=>b.id===edit.source))return "Choose a source batch.";
+    if((kind==="vary"||kind==="refine")&&(!parent||!items.some(b=>b.slots.some(s=>s.outputId===parent))))return "Choose a finished image.";
+    if(instruction.trim().length>2048)return "Shorten the instruction to 2048 characters.";
+    if(edit.overflow!==undefined)return "Shorten the main prompt to 2048 characters or replace it.";
+    if(draft.directives&&!Directives.safeParse(draft.directives).success)return "Give all four directions distinct text, up to 2048 characters each.";
+    const [problem]=castIssues(draft);
+    if(problem)return problem;
+    if(count>9)return "Remove references to keep nine or fewer.";
+    if(switchToBase)return "Turbo unavailable for these inputs. Switch to base Qwen to keep your references.";
+    if(!total&&!draft.freeText.trim()&&!draft.savedPromptIds.length&&!draft.cast)return "Write a prompt or add a reference.";
+    if(kind==="refine"&&!instruction.trim())return "Describe the change to make.";
+    if(!profile?.available)return profile?.reason??"No qualified profile for these inputs. Change model or reference count.";
+    return "";
+  }
+  const issue=validate();
+  const locked = kind === "reroll";
+  const command: Command =
+    kind === "grid"
+      ? { kind, draft }
+      : kind === "reroll"
+        ? { kind, batchId: edit.source!, directives: draft.directives }
+        : kind === "vary"
+          ? { kind, draft, parentOutputId: parent! }
+          : { kind, draft, parentOutputId: parent!, instruction };
+
+  return {
+    issue,
+    profile,
+    total,
+    count,
+    switchToBase,
+    locked,
+    command: issue ? undefined : command,
+  };
+}
+type Request = { body: Submit; preview: Preview; key: string };
+export function useGeneration(
+  edit: Editing,
+  profiles: QualifiedProfile[],
+  items: Batch[],
+  library: Library,
+  done: (b: Batch) => void,
+  reload: () => void,
+) {
+  const state = generation(edit, profiles, items);
+  const { profile, command } = state;
+  const { draft } = edit;
+  const selection = JSON.stringify([
+    draft.savedPromptIds.map((id) => library.prompts.find((p) => p.id === id)),
+    roles
+      .flatMap((role) => imageIds(draft, role))
+      .map((id) => library.assets.find((a) => a.id === id)),
+    profile?.revision,
+    profile?.available,
+  ]);
+
+  const [preview, previewed] = useState<Request>();
+  const [pending, freeze] = useState<Request>();
+  const [error, report] = useState("");
+  const [conflict, setConflict] = useState(false);
+  const [busy, working] = useState(false);
+  const epoch = useRef(0);
+  const sending = useRef(false);
+  useLayoutEffect(() => {
+    epoch.current++;
+    previewed(undefined);
+  }, [edit, selection]);
+  async function act(previewOnly = false) {
+    if (sending.current || (pending ? previewOnly : !command)) return;
+    sending.current = true;
+    working(true);
+    report("");
+    setConflict(false);
+    const version = epoch.current;
+    try {
+      let request = pending ?? preview;
+      if (!request && command) {
+        const result = await api<Preview>("preview", command);
+        if (version !== epoch.current) {
+          report("Inputs changed. Preview again.");
+          return;
+        }
+        request = {
+          key: crypto.randomUUID(),
+          preview: result,
+          body: {
+            command,
+            directives: result.directives,
+            expectedRevision: result.revision,
+            digest: result.digest,
+          },
+        };
+        previewed(request);
+      }
+      if (!request || previewOnly) return;
+      freeze(request);
+      const batch = await api<Batch>("batches", request.body, request.key);
+      freeze(undefined);
+      previewed(undefined);
+      done(batch);
+    } catch (e) {
+      if (e instanceof ApiError && e.status < 500) {
+        freeze(undefined);
+        previewed(undefined);
+        if (e.status === 409) {
+          setConflict(true);
+          reload();
+        }
+      }
+      report((e as Error).message);
+    } finally {
+      sending.current = false;
+      working(false);
+    }
+  }
+  function discard() {
+    if (
+      !sending.current &&
+      confirm(
+        "This batch may already exist. Check recent results before generating again. Discard the pending receipt?",
+      )
+    ) {
+      freeze(undefined);
+      previewed(undefined);
+      report("");
+    }
+  }
+  return {
+    ...state,
+    act,
+    busy,
+    blocked: busy || !!pending,
+    uncertain: !!pending && !busy,
+    discard,
+    error,
+    conflict,
+    reload,
+    prepared: preview,
+  };
+}
+export type Generation = ReturnType<typeof useGeneration>;

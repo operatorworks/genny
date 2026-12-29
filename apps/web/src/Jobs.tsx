@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, useRef } from "react";
 import {
   roleName,
   canRetryState,
-  imageUrl,
+  type SavedPrompt,
   type JobSummary,
   type JobDetail,
   type ReviewEdit,
@@ -33,14 +33,18 @@ export function batchIntent(batch: Batch) {
 export function Action({
   path,
   intent = path,
+  success,
   label,
   reload,
 }: {
   path: string;
   intent?: string;
+  success?: (result: JobSummary) => void;
   label: string;
   reload: () => void;
 }) {
+  const mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[path]);
   const [busy, setBusy] = useState(false),
     [error, report] = useState("");
   return (
@@ -55,7 +59,8 @@ export function Action({
           setBusy(true);
           report("");
           try {
-            await api(path, {}, key);
+            const result = await api<JobSummary>(path, {}, key);
+            if(mounted.current)success?.(result);
             if (pendingKeys.get(path)?.key === key) pendingKeys.delete(path);
           } catch (e) {
             report((e as Error).message);
@@ -103,17 +108,34 @@ export function useReviews(saved: () => void) {
     else delete edits.current[id];
     render((i) => i + 1);
   }
-  async function persist(id: string, save = false) {
+  async function persist(
+    id: string,
+    save = false,
+  ): Promise<SavedPrompt | undefined> {
     const local = edits.current[id];
-    if (!local || local.busy) return;
+    if (!local || local.busy || local.conflict || (local.key && !save)) return;
     const { revision, text, name } = local;
     const key = save ? (local.key ?? crypto.randomUUID()) : undefined;
     const path = "jobs/describe/" + id;
     change(id, { ...local, key, busy: true, error: undefined });
     try {
       if (save) {
-        await api(path + "/review/save", { revision, text, name }, key);
+        const prompt = await api<SavedPrompt>(
+          path + "/review/save",
+          { revision, text, name },
+          key,
+        );
+        const task = tasks.current[id];
+        tasks.current[id] = {
+          ...task,
+          review: "saved",
+          savedPromptId: prompt.id,
+          editedText: prompt.text,
+          editedName: prompt.name,
+        };
+        change(id);
         saved();
+        return prompt;
       } else
         remember(
           await api<Task>(
@@ -126,7 +148,12 @@ export function useReviews(saved: () => void) {
       change(id);
     } catch (e) {
       const error = (e as Error).message;
-      change(id, { ...local, key, busy: false, error });
+      change(id, {
+        ...local,
+        key: e instanceof ApiError && e.status < 500 ? undefined : key,
+        busy: false,
+        error,
+      });
       if (e instanceof ApiError && e.status === 409) {
         const remote = await api<Task>(path).catch(() => undefined);
         if (remote) {
@@ -160,17 +187,28 @@ export function useReviews(saved: () => void) {
     remember,
   };
 }
-type Reviews = ReturnType<typeof useReviews>;
-function Review({
+export type Reviews = ReturnType<typeof useReviews>;
+export function Review({
   id,
   reviews,
   name,
+  apply,
+  blocked,
 }: {
   id: string;
   reviews: Reviews;
   name?: string;
+  blocked: boolean;
+  apply: (text: string, prompt?: SavedPrompt) => void;
 }) {
   const { remember } = reviews;
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const task = reviews.tasks[id];
   const [error, report] = useState("");
   const local = reviews.edits[id];
@@ -200,7 +238,7 @@ function Review({
     reviews.change(id, {
       ...value,
       ...patch,
-      conflict: undefined,
+      conflict: patch.revision === undefined ? local?.conflict : false,
       key: undefined,
       error: undefined,
     });
@@ -210,6 +248,7 @@ function Review({
       <label>
         Prompt name
         <input
+          readOnly={!!local?.key || !!task.savedPromptId}
           value={value.name}
           maxLength={120}
           onChange={(e) => edit({ name: e.target.value })}
@@ -219,12 +258,56 @@ function Review({
       <label>
         Generated prompt
         <textarea
+          readOnly={!!local?.key || !!task.savedPromptId}
           value={value.text}
           rows={6}
           onChange={(e) => edit({ text: e.target.value })}
         />
       </label>
       {task.target !== "general" && <TextCost text={value.text} />}
+      <div className="row">
+        <button
+          onClick={() =>
+            navigator.clipboard
+              .writeText(value.text)
+              .catch(() => report("Copy failed. Select the text to copy."))
+          }
+        >
+          Copy
+        </button>
+        {(!task.savedPromptId || local?.key) && (
+          <button
+            className="primary"
+            disabled={
+              blocked ||
+              !!local?.conflict ||
+              !value.text.trim() ||
+              value.text.length > 2048
+            }
+            onClick={async () => {
+              if (task.target === "general") {
+                apply(value.text);
+                return;
+              }
+              if (!local) edit({});
+              const saved = await reviews.persist(id, true);
+              if (saved && mounted.current) apply(value.text, saved);
+            }}
+          >
+            Use in Create
+          </button>
+        )}
+      </div>
+      <small>
+        {roleName(task.target)} ·{" "}
+        {task.target === "general"
+          ? "Copies text only"
+          : "Saves to prompts first"}
+      </small>
+      {value.text.length > 2048 && (
+        <p role="alert">Shorten the description to 2048 characters.</p>
+      )}
+      {error && <p role="alert">{error}</p>}
       {local?.error && <p role="alert">{local.error}</p>}
       {local?.conflict && !task.savedPromptId && (
         <details open>
@@ -236,7 +319,7 @@ function Review({
           <button onClick={() => reviews.change(id)}>Load server draft</button>
         </details>
       )}
-      {task.savedPromptId ? (
+      {task.savedPromptId && !local?.key ? (
         <>
           <p>
             Already saved as {task.editedName}. {task.editedText}
@@ -247,17 +330,20 @@ function Review({
         </>
       ) : (
         <div className="row">
-          <button disabled={!local} onClick={() => void reviews.persist(id)}>
+          <button
+            disabled={!local || !!local.key || !!local.conflict}
+            onClick={() => void reviews.persist(id)}
+          >
             Save draft
           </button>
           <button
-            className="primary"
+            disabled={!!local?.conflict}
             onClick={() => {
               if (!local) edit({});
               void reviews.persist(id, true);
             }}
           >
-            Save to prompts
+            {local?.key ? "Retry save" : "Save to prompts"}
           </button>
         </div>
       )}
@@ -271,14 +357,14 @@ export function Jobs({
   assets,
   navigate,
   reload,
-  reviews,
+  describe,
 }: {
   jobs: JobLists & { cursor?: number };
   batches: Batch[];
   assets: Asset[];
-  navigate: (id: string) => void;
+  navigate: (id: string, index?: number) => void;
   reload: () => void;
-  reviews: Reviews;
+  describe: (job: Extract<JobSummary, { kind: "describe" }>) => void;
 }) {
   const [older, showOlder] = useState<Awaited<ReturnType<typeof recentJobs>>>();
   const [loading, setLoading] = useState(false),
@@ -305,13 +391,6 @@ export function Jobs({
       [...(older?.items ?? []), ...jobs.recent].map((j) => [j.id, j]),
     ).values(),
   ].sort((a, b) => b.dispatchSeq - a.dispatchSeq);
-  const focus = new URLSearchParams(location.hash.split("?")[1]).get("task");
-  useEffect(() => {
-    if (focus)
-      document
-        .getElementById("job-" + focus)
-        ?.scrollIntoView({ block: "center" });
-  }, [focus, jobs.review.length]);
   function section(title: string, rows: JobSummary[], active = false) {
     const groups = new Map<string, JobSummary[]>();
     for (const row of rows) {
@@ -342,6 +421,11 @@ export function Jobs({
             {row.nextAt &&
               " · Next check " + new Date(row.nextAt).toLocaleTimeString()}
           </p>
+          {row.kind === "generate" && (
+            <button onClick={() => navigate(row.batchId, row.slot)}>
+              View tile
+            </button>
+          )}
           {active && !row.cancelRequested && (
             <Action
               path={"jobs/" + row.kind + "/" + row.id + "/cancel"}
@@ -351,26 +435,22 @@ export function Jobs({
           )}
           {row.kind === "describe" && (
             <>
-              {row.reason === "stale" && (
-                <a href="#/library">Request a fresh description</a>
-              )}
+              <button onClick={() => describe(row)}>
+                {row.successorId
+                  ? "View retry"
+                  : row.review === "pending"
+                    ? "Review"
+                    : "View description"}
+              </button>
               {row.retryable && (
                 <Action
                   path={"jobs/describe/" + row.id + "/retry"}
                   label="Retry"
                   reload={reload}
+                  success={(job) => {
+                    if (job.kind === "describe") describe(job);
+                  }}
                 />
-              )}
-              {((row.review === "pending" && title === "Pending review") ||
-                (row.review === "saved" && !!reviews.edits[row.id])) && (
-                <>
-                  <img
-                    loading="lazy"
-                    alt={asset?.name ?? "Source"}
-                    src={imageUrl(row.assetId)}
-                  />
-                  <Review id={row.id} reviews={reviews} name={asset?.name} />
-                </>
               )}
               {row.review === "saved" && (
                 <a href="#/library">Saved to prompts</a>
@@ -432,8 +512,7 @@ export function Jobs({
     );
   }
   return (
-    <main className="collection jobs">
-      <h1 tabIndex={-1}>Jobs</h1>
+    <>
       {section("Active", jobs.active, true)}
       {section("Pending review", jobs.review)}
       {section(
@@ -448,6 +527,6 @@ export function Jobs({
         </button>
       )}
       {error && <p role="alert">{error}</p>}
-    </main>
+    </>
   );
 }
