@@ -86,6 +86,22 @@ function Studio() {
     setItems((old) => merge(old, [b]));
     select(b.id);
   }
+  const batchDraft = current && editSnapshot(current.snapshot);
+  function editBatch(clear: boolean) {
+    if (!current || !batchDraft) return;
+    const { parentOutputId: parent, snapshot } = current;
+    const instruction = snapshot.instruction ?? "";
+    update({
+      kind: !parent ? "grid" : instruction ? "refine" : "vary",
+      parent,
+      instruction,
+      draft: clear ? { ...batchDraft.draft, freeText: "" } : batchDraft.draft,
+      overflow: clear ? undefined : batchDraft.overflow,
+    });
+    requestAnimationFrame(() =>
+      document.getElementById("main-prompt")?.focus(),
+    );
+  }
   function branch(kind: "reroll" | "vary" | "refine", parent?: string) {
     if (!current) return;
     update({
@@ -191,6 +207,26 @@ function Studio() {
                 <small>2 × 2</small>
               )}
             </header>
+            {batchDraft && (
+              <div className="batch-prompt">
+                <strong>Prompt used for this batch</strong>
+                <p>
+                  {batchDraft.overflow ||
+                    batchDraft.draft.freeText ||
+                    "No main prompt"}
+                </p>
+                <button onClick={() => editBatch(false)}>Edit as draft</button>{" "}
+                {(batchDraft.overflow || batchDraft.draft.freeText) && (
+                  <button onClick={() => editBatch(true)}>
+                    Use without main prompt
+                  </button>
+                )}
+                <small>
+                  Reuses the references. Reroll always repeats the original
+                  prompt.
+                </small>
+              </div>
+            )}
             {current ? (
               <details>
                 <summary>{current.status} · Inspect inputs</summary>

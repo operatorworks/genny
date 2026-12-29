@@ -101,13 +101,14 @@ export function Composer({
     const result = await api<Preview>("preview", command);
     return { edit, command, preview: result, key: crypto.randomUUID() };
   }
-  async function act() {
+  async function act(previewOnly = false) {
     working(true);
     report("");
     try {
       // Keep the same frozen request and key if the batch acknowledgement is lost.
       const request = pending?.edit === edit ? pending : await prepare();
       setPending(request);
+      if (previewOnly) return;
       const {
         directives,
         revision: expectedRevision,
@@ -166,24 +167,49 @@ export function Composer({
             ? "● Ready · " + profile.settings?.width + " px"
             : (profile?.reason ?? "Profile unavailable")}
         </small>
-        <label>
-          Prompt
-          <textarea
-            placeholder="Describe the image you have in mind…"
-            value={edit.overflow ?? draft.freeText}
-            onChange={(e) =>
-              update({
-                ...edit,
-                overflow:
-                  e.target.value.length > 2048 ? e.target.value : undefined,
-                draft: {
-                  ...draft,
-                  freeText: e.target.value.length > 2048 ? "" : e.target.value,
-                },
-              })
-            }
-          />
-        </label>
+        <label htmlFor="main-prompt">Prompt</label>
+        <textarea
+          id="main-prompt"
+          placeholder="Describe the image you have in mind…"
+          value={edit.overflow ?? draft.freeText}
+          onChange={(e) =>
+            update({
+              ...edit,
+              overflow:
+                e.target.value.length > 2048 ? e.target.value : undefined,
+              draft: {
+                ...draft,
+                freeText: e.target.value.length > 2048 ? "" : e.target.value,
+              },
+            })
+          }
+        />
+        {!locked && (edit.overflow || draft.freeText) && (
+          <div className="prompt-actions">
+            <small>
+              {(edit.overflow ?? draft.freeText).length} characters · stays in
+              this draft until cleared
+            </small>
+            <button
+              onClick={() => {
+                update({
+                  ...edit,
+                  overflow: undefined,
+                  draft: { ...draft, freeText: "" },
+                });
+                document.getElementById("main-prompt")?.focus();
+              }}
+            >
+              Clear prompt
+            </button>
+          </div>
+        )}
+        {locked && (
+          <small>
+            Reroll reuses the saved batch. Choose Edit as draft to change the
+            prompt.
+          </small>
+        )}
         {(kind === "refine" || (locked && instruction)) && (
           <label>
             Change instruction
@@ -414,8 +440,26 @@ export function Composer({
         </button>
       )}
       {message && <p role="alert">{message}</p>}
-      <button className="primary" disabled={!!issue || busy} onClick={act}>
-        {busy ? "Submitting…" : kind === "refine" ? "Generate 1" : "Generate 4"}
+      <button disabled={!!issue || busy} onClick={() => void act(true)}>
+        Preview prompts
+      </button>
+      {pending?.edit === edit && (
+        <div className="prompt-preview">
+          <strong>Full prompts for this draft</strong>
+          {pending.preview.effectivePrompts.map((text, i) => (
+            <details key={i} open={i === 0}>
+              <summary>Image {i + 1}</summary>
+              <p>{text}</p>
+            </details>
+          ))}
+        </div>
+      )}
+      <button
+        className="primary"
+        disabled={!!issue || busy}
+        onClick={() => void act()}
+      >
+        {busy ? "Working…" : kind === "refine" ? "Generate 1" : "Generate 4"}
       </button>
     </aside>
   );

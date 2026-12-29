@@ -458,3 +458,42 @@ test("new edits on historical stacked prompts send the parent plus nine ordered 
       ?.snapshot,
   ).toBe(snapshot);
 });
+
+test("editing scoped text invalidates previews but keeps old batches and rerolls frozen", async () => {
+  const q = new Queue(
+    store,
+    new Profiles(makeConfig(root)),
+    () => {},
+    () => {
+      throw Error("unexpected restart");
+    },
+  );
+  const style = store.prompt("Style", "Fine ink", "style");
+  const command: Command = {
+    kind: "grid",
+    draft: { ...empty, savedPromptIds: [style.id] },
+  };
+  const { revision, directives, digest } = await q.preview(command);
+  const body = { command, directives, digest, expectedRevision: revision };
+  const key = randomUUID();
+  const first = await q.submit(key, body);
+  store.editPrompt(style.id, {
+    name: "Updated",
+    text: "Oil paint",
+    expectedName: style.name,
+    expectedText: style.text,
+  });
+  await expect(q.submit(randomUUID(), body)).rejects.toMatchObject({
+    code: "stale",
+  });
+  expect((await q.submit(key, body)).snapshot).toEqual(first.snapshot);
+  const reroll = await q.preview({ kind: "reroll", batchId: first.id });
+  expect(reroll.effectivePrompts.every((p) => p.includes("Fine ink"))).toBe(
+    true,
+  );
+  expect(
+    (await q.preview(command)).effectivePrompts.every((p) =>
+      p.includes("Oil paint"),
+    ),
+  ).toBe(true);
+});

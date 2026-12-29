@@ -45,6 +45,12 @@ const key = (req: FastifyRequest) =>
     .regex(/^[\w.-]{1,128}$/)
     .parse(req.headers["idempotency-key"]);
 const params = z.strictObject({ id });
+const promptEdit = z.strictObject({
+  name,
+  text: SavedPrompt.shape.text,
+  expectedName: z.string().min(1).max(120),
+  expectedText: z.string().min(1).max(2048),
+});
 const change = z
   .strictObject({ name: name.optional(), archived: z.boolean().optional() })
   .refine((c) => Object.keys(c).length > 0);
@@ -134,9 +140,12 @@ export function routes(
       ),
     );
     if (table !== "batches")
-      app.patch(api + table + "/:id", async (req) =>
-        store.patch(table, params.parse(req.params).id, change.parse(req.body)),
-      );
+      app.patch(api + table + "/:id", async (req) => {
+        const { id } = params.parse(req.params);
+        if (table === "prompts" && !change.safeParse(req.body).success)
+          return store.editPrompt(id, promptEdit.parse(req.body));
+        return store.patch(table, id, change.parse(req.body));
+      });
   }
   app.post(api + "assets", async (req) => {
     const fields: Record<string, unknown> = Object.create(null);

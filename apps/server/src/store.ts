@@ -188,6 +188,39 @@ export class Store {
     return this.tx(() => this.insertPrompt(name, text, role, sourceAssetId));
   }
 
+  editPrompt(
+    id: string,
+    edit: {
+      name: string;
+      text: string;
+      expectedName: string;
+      expectedText: string;
+    },
+  ) {
+    return this.tx(() => {
+      const current = this.saved(id);
+      if (current.archived)
+        throw new Problem(
+          409,
+          "archived",
+          "Restore the archived prompt first.",
+        );
+      if (
+        current.name !== edit.expectedName ||
+        current.text !== edit.expectedText
+      )
+        throw new Problem(
+          409,
+          "stale",
+          "Prompt changed. Reopen it to review the latest version.",
+        );
+      this.db
+        .prepare("UPDATE prompts SET name=?, text=? WHERE id=?")
+        .run(edit.name, edit.text, id);
+      return this.saved(id);
+    });
+  }
+
   insertPrompt(
     name: string,
     text: string,
