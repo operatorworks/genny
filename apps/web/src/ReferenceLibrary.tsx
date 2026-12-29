@@ -3,7 +3,7 @@ import { TextCost } from "./Jobs.js";
 import { CharacterProfiles } from "./CharacterProfiles.js";
 import type { CharacterProfile, PromptRole } from "@genny/contracts";
 
-import { PromptRoleOptions } from "./PromptReference.js";
+import { PromptRoleOptions } from "./PromptRoleOptions.js";
 import { useState } from "react";
 import {
   roleName,

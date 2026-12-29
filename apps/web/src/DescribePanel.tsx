@@ -8,8 +8,14 @@ import {
   roleName,
 } from "@genny/contracts";
 import { api, ApiError } from "./api.js";
-import { Action, Review, type Reviews, type JobLists } from "./Jobs.js";
-import { PromptRoleOptions } from "./PromptReference.js";
+import {
+  Action,
+  Review,
+  type Reviews,
+  type Task,
+  type JobLists,
+} from "./Jobs.js";
+import { PromptRoleOptions } from "./PromptRoleOptions.js";
 type Description = Extract<JobSummary, { kind: "describe" }>;
 type Choice = { assetId: string; role: PromptRole; task?: Description };
 
@@ -147,14 +153,14 @@ export function DescribePanel({
     (j) => j.id === choice.task?.id,
   );
   // Active work can finish outside the first page of recent jobs.
-  const [detail, setDetail] = useState<Description>();
+  const { remember, tasks } = reviews;
   const taskId = choice.task?.id;
   useEffect(() => {
     if (!taskId || row) return;
     let closed = false;
-    void api<Description>("jobs/describe/" + taskId)
+    void api<Task>("jobs/describe/" + taskId)
       .then((next) => {
-        if (!closed) setDetail(next);
+        if (!closed) remember(next);
       })
       .catch(() => {
         /* The next job reconciliation retries the lookup. */
@@ -162,13 +168,9 @@ export function DescribePanel({
     return () => {
       closed = true;
     };
-  }, [taskId, row, jobs]);
+  }, [taskId, row, jobs, remember]);
   const job =
-    row?.kind === "describe"
-      ? row
-      : detail?.id === taskId
-        ? detail
-        : choice.task;
+    row?.kind === "describe" ? row : (taskId && tasks[taskId]) || choice.task;
   const saved = prompts.find(
     (p) => p.id === reviews.tasks[job?.id ?? ""]?.savedPromptId,
   );

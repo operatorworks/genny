@@ -1,14 +1,14 @@
-import { useGeneration } from "./useGeneration.js";
+import { useGeneration, type Editing } from "./useGeneration.js";
 import { HeroStage, type Selection } from "./HeroStage.js";
 import { ResultInspector } from "./ResultInspector.js";
 import { RecentRail } from "./RecentRail.js";
 import { selectEntry, editSnapshot } from "./draft.js";
 import { Jobs, useReviews } from "./Jobs.js";
 import type { Asset, SavedPrompt } from "@genny/contracts";
-import { useLayoutEffect, useEffect, useRef, useState } from "react";
+import { useMemo, useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { base, type Batch } from "@genny/contracts";
-import { Composer, type Editing } from "./Composer.js";
+import { Composer } from "./Composer.js";
 import { Dialog } from "./Dialog.js";
 import { DescribePanel, useDescription } from "./DescribePanel.js";
 
@@ -67,7 +67,9 @@ function Studio() {
   }, []);
 
   const [modal, open] = useState<
-    { kind: "references"; output?: string } | { kind: "result" | "activity" }
+    | { kind: "references"; output?: string }
+    | { kind: "result"; selection: Selection }
+    | { kind: "activity" }
   >();
   const [page, setPage] = useState(currentPage);
   useEffect(() => {
@@ -112,7 +114,11 @@ function Studio() {
       void refresh().catch(() => {});
     },
   );
-  const [selection, pick] = useState<Selection>();
+  const [stage, pick] = useState<Selection>();
+  const selection = modal?.kind === "result" ? modal.selection : stage;
+  function inspect(selection: Selection) {
+    open({ kind: "result", selection });
+  }
   const [edit, update] = useState(empty);
   const [previous, restore] = useState<{ edit: Editing; clean: Editing }>();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -123,11 +129,18 @@ function Studio() {
     if (items.length) pick((old) => old ?? { batchId: items[0].id, index: 0 });
   }, [items]);
   const current = items.find((b) => b.id === selection?.batchId);
+  function go(destination: StudioMode, focusPrompt = false) {
+    open(undefined);
+    location.hash = "/" + destination.toLowerCase();
+    requestAnimationFrame(() => {
+      if (!focusPrompt) return heading.current?.focus();
+      field.current?.focus({ preventScroll: true });
+      field.current?.scrollIntoView({ block: "center" });
+    });
+  }
   function navigate(batchId: string, index = 0) {
     pick({ batchId, index });
-    open(undefined);
-    location.hash = "/create";
-    requestAnimationFrame(() => heading.current?.focus());
+    go("Create");
   }
   function done(b: Batch) {
     setItems((old) => merge(old, [b]));
@@ -154,21 +167,24 @@ function Studio() {
     restore(back ? (previous ?? { edit, clean: clean.current }) : undefined);
     clean.current = next;
     update(next);
-    open(undefined);
-    location.hash = "/create";
-    requestAnimationFrame(() => {
-      field.current?.focus({ preventScroll: true });
-      field.current?.scrollIntoView({ block: "center" });
-    });
+    go("Create", true);
   }
-  const batchDraft = current && editSnapshot(current.snapshot);
+  const snapshot = current?.snapshot;
+  const batchDraft = useMemo(
+    () => snapshot && editSnapshot(snapshot),
+    [snapshot],
+  );
   function editBatch(clear: boolean) {
     if (!current || !batchDraft) return;
     const { parentOutputId: parent, snapshot } = current;
     const instruction = snapshot.instruction ?? "";
     replace({
-      kind: !parent ? "grid" : instruction ? "refine" : "vary",
-      parent,
+      ...(parent
+        ? {
+            kind: instruction ? ("refine" as const) : ("vary" as const),
+            parent,
+          }
+        : { kind: "grid" as const }),
       instruction,
       draft: clear ? { ...batchDraft.draft, freeText: "" } : batchDraft.draft,
       overflow: clear ? undefined : batchDraft.overflow,
@@ -176,20 +192,21 @@ function Studio() {
   }
   function branch(kind: "reroll" | "vary" | "refine") {
     const parent = current?.slots[selection?.index ?? 0]?.outputId;
-    if (!current) return;
-    replace(
-      {
+    if (!current || !batchDraft) return;
+    if (kind === "reroll") {
+      replace({
         kind,
-        parent: kind === "reroll" ? current.parentOutputId : parent,
+        parent: current.parentOutputId,
         source: current.id,
-        ...(kind === "reroll"
-          ? { draft: { ...current.snapshot.draft, directives: undefined } }
-          : editSnapshot(current.snapshot)),
-        instruction:
-          kind === "reroll" ? (current.snapshot.instruction ?? "") : "",
-      },
-      kind === "refine",
-    );
+        draft: { ...current.snapshot.draft, directives: undefined },
+        instruction: current.snapshot.instruction ?? "",
+      });
+    } else if (parent) {
+      replace(
+        { kind, parent, ...batchDraft, instruction: "" },
+        kind === "refine",
+      );
+    }
   }
   const result =
     current && selection
@@ -268,7 +285,7 @@ function Studio() {
       draft: { ...draft, directives: undefined },
       overflow: general ? undefined : starting.overflow,
     });
-    location.hash = "/create";
+    go("Create");
   }
   const frozen =
     edit.kind === "reroll"
@@ -311,17 +328,11 @@ function Studio() {
             assets={library.assets}
             batches={items}
             navigate={navigate}
-            showLibrary={() => {
-              open(undefined);
-              location.hash = "/library";
-              requestAnimationFrame(() => heading.current?.focus());
-            }}
+            showLibrary={() => go("Library")}
             reload={reloadJobs}
             describe={(job) => {
-              open(undefined);
               description.follow(job);
-              location.hash = "/describe";
-              requestAnimationFrame(() => heading.current?.focus());
+              go("Describe");
             }}
           />
         </Dialog>
@@ -373,7 +384,7 @@ function Studio() {
             result={result}
             generation={generation}
             edit={edit}
-            inspect={() => open({ kind: "result" })}
+            inspect={() => selection && inspect(selection)}
             reload={reloadJobs}
           />
           <RecentRail
@@ -384,9 +395,11 @@ function Studio() {
           />
         </main>
       )}
-      {modal?.kind === "result" && result && (
+      {modal?.kind === "result" && result && batchDraft && (
         <ResultInspector
           {...result}
+          pick={inspect}
+          batchDraft={batchDraft}
           editBatch={editBatch}
           navigate={navigate}
           close={() => open(undefined)}
@@ -401,10 +414,7 @@ function Studio() {
             manage={() => open({ kind: "references" })}
             blocked={generation.blocked}
             selection={selection}
-            pick={(s) => {
-              pick(s);
-              open({ kind: "result" });
-            }}
+            pick={inspect}
             apply={(p) => apply(p.text, p)}
           />
         </main>
@@ -432,8 +442,7 @@ function Studio() {
           add={add}
           describe={(assetId, role) => {
             description.choose({ assetId, role });
-            open(undefined);
-            location.hash = "/describe";
+            go("Describe");
           }}
         />
       )}

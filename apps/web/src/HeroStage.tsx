@@ -1,7 +1,7 @@
-import { canRetryState, imageUrl, turbo, type Batch } from "@genny/contracts";
+import { imageUrl, type Batch } from "@genny/contracts";
 import { useRef } from "react";
-import { Action, batchIntent } from "./Jobs.js";
-import type { Generation, Editing } from "./useGeneration.js";
+import { Action, cancelBatch, retrySlot } from "./Jobs.js";
+import { modelName, type Generation, type Editing } from "./useGeneration.js";
 
 export type Selection = { batchId: string; index: number };
 export type ResultProps = {
@@ -43,7 +43,7 @@ export function Strip({
 export function metadata(batch: Batch) {
   const { settings, draft } = batch.snapshot;
   return [
-    draft.model === turbo ? "Turbo Heretic" : "Qwen Image 2.1",
+    modelName(draft.model),
     settings.width + " × " + settings.height,
     settings.steps + " steps",
     batch.status,
@@ -125,27 +125,16 @@ export function HeroStage({
           <div className="meta">
             <small>{metadata(batch)}</small>
             {batch.status === "active" && (
-              <Action
-                path={"batches/" + batch.id + "/cancel"}
-                label="Cancel remaining"
-                intent={batchIntent(batch)}
-                reload={reload}
-              />
+              <Action {...cancelBatch(batch.id, batch)} reload={reload} />
             )}
             {batch.slots.map((s) => {
               const a = s.attempts.at(-1)!;
+              const retry = retrySlot(batch, s.index);
               return (
-                canRetryState(a.state) && (
+                retry && (
                   <span className="tile" key={s.index}>
                     #{s.index + 1} {a.state}{" "}
-                    <Action
-                      path={
-                        "batches/" + batch.id + "/slots/" + s.index + "/retry"
-                      }
-                      intent={a.id}
-                      label="Retry"
-                      reload={reload}
-                    />
+                    <Action {...retry} reload={reload} />
                   </span>
                 )
               );

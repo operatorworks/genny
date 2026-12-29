@@ -1,10 +1,11 @@
 import { castSubject, roleName, imageUrl } from "@genny/contracts";
 import { interactionLabels } from "./CastEditor.js";
-import { editSnapshot } from "./draft.js";
+import type { editSnapshot } from "./draft.js";
 import { Strip, metadata, type ResultProps } from "./HeroStage.js";
 import { Dialog } from "./Dialog.js";
 export function ResultInspector(
   props: ResultProps & {
+    batchDraft: ReturnType<typeof editSnapshot>;
     editBatch: (clear: boolean) => void;
     navigate: (id: string) => void;
     save: (url: string) => void;
@@ -23,7 +24,7 @@ export function ResultInspector(
   } = props;
   const slot = current.slots[index],
     url = slot.outputId && imageUrl(slot.outputId);
-  const batchDraft = current && editSnapshot(current.snapshot);
+  const { batchDraft } = props;
   const batchCast = batchDraft?.draft.cast;
   const batchText = batchDraft?.overflow ?? batchDraft?.draft.freeText;
 

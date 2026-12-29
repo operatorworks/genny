@@ -27,8 +27,29 @@ export type JobLists = Record<"active" | "review" | "recent", JobSummary[]>;
 // Keep an unacknowledged intent across navigation, but never replay it
 // against a newer attempt of the same tile or batch.
 const pendingKeys = new Map<string, { intent: string; key: string }>();
-export function batchIntent(batch: Batch) {
-  return batch.slots.map((slot) => slot.attempts.at(-1)!.id).join("/");
+export function cancelBatch(
+  id: string,
+  batch?: Batch,
+  fallback: JobSummary[] = [],
+) {
+  const attempts = batch
+    ? batch.slots.map((slot) => slot.attempts.at(-1)!.id)
+    : fallback.map((row) => row.id);
+  return {
+    path: "batches/" + id + "/cancel",
+    intent: attempts.join("/"),
+    label: "Cancel remaining",
+  };
+}
+export function retrySlot(batch: Batch, index: number, attemptId?: string) {
+  const last = batch.slots[index].attempts.at(-1)!;
+  if (!canRetryState(last.state) || (attemptId && last.id !== attemptId))
+    return;
+  return {
+    path: "batches/" + batch.id + "/slots/" + index + "/retry",
+    intent: last.id,
+    label: "Retry",
+  };
 }
 export function Action({
   path,
@@ -82,7 +103,7 @@ type Edit = ReviewEdit & {
   key?: string;
   conflict?: boolean;
 };
-type Task = Extract<JobDetail, { kind: "describe" }>;
+export type Task = Extract<JobDetail, { kind: "describe" }>;
 function draft(task: Task): ReviewEdit {
   return {
     revision: task.revision,
@@ -95,7 +116,13 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
   const tasks = useRef<Record<string, Task>>({});
   const remember = useCallback((task: Task) => {
     const current = tasks.current[task.id];
-    if (!current || task.revision > current.revision) {
+    if (
+      !current ||
+      task.revision > current.revision ||
+      (task.revision === current.revision &&
+        task.successorId &&
+        !current.successorId)
+    ) {
       tasks.current[task.id] = task;
       render((n) => n + 1);
     }
@@ -146,24 +173,21 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
         );
       change(id);
     } catch (e) {
-      const error = (e as Error).message;
+      // Do not let an older comparison race a new save with the same revision.
+      const remote =
+        e instanceof ApiError && e.status === 409
+          ? await api<Task>(path).catch(() => undefined)
+          : undefined;
+      if (remote) remember(remote);
       change(id, {
         ...local,
         key: e instanceof ApiError && e.status < 500 ? undefined : key,
         busy: false,
-        error,
+        error: (e as Error).message,
+        conflict:
+          !!remote &&
+          (remote.revision > local.revision || !!remote.savedPromptId),
       });
-      if (e instanceof ApiError && e.status === 409) {
-        const remote = await api<Task>(path).catch(() => undefined);
-        if (remote) {
-          remember(remote);
-          if (
-            (remote.revision > local.revision || remote.savedPromptId) &&
-            edits.current[id]?.revision === local.revision
-          )
-            change(id, { ...edits.current[id], conflict: true });
-        }
-      }
     }
   }
   useEffect(() => {
@@ -347,7 +371,7 @@ export function Review({
               void reviews.persist(id, true);
             }}
           >
-            {local?.key ? "Retry save" : "Save to prompts"}
+            {local?.key && !local.busy ? "Retry save" : "Save to prompts"}
           </button>
         </div>
       )}
@@ -508,33 +532,21 @@ export function Jobs({
               <div className="row">
                 <button onClick={() => navigate(id)}>View batch</button>
                 {active && (
-                  <Action
-                    path={"batches/" + id + "/cancel"}
-                    intent={
-                      batch
-                        ? batchIntent(batch)
-                        : list.map((row) => row.id).join("/")
-                    }
-                    label="Cancel remaining"
-                    reload={reload}
-                  />
+                  <Action {...cancelBatch(id, batch, list)} reload={reload} />
                 )}
               </div>
-              {list.map((row) => (
-                <div key={row.id}>
-                  {line(row)}
-                  {row.kind === "generate" &&
-                    batch?.slots[row.slot].attempts.at(-1)?.id === row.id &&
-                    canRetryState(row.state) && (
-                      <Action
-                        path={"batches/" + id + "/slots/" + row.slot + "/retry"}
-                        intent={row.id}
-                        label="Retry"
-                        reload={reload}
-                      />
-                    )}
-                </div>
-              ))}
+              {list.map((row) => {
+                const retry =
+                  batch &&
+                  row.kind === "generate" &&
+                  retrySlot(batch, row.slot, row.id);
+                return (
+                  <div key={row.id}>
+                    {line(row)}
+                    {retry && <Action {...retry} reload={reload} />}
+                  </div>
+                );
+              })}
             </details>
           );
         })}

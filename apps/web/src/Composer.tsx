@@ -13,7 +13,7 @@ import { useState } from "react";
 import type { Library } from "./ReferenceLibrary.js";
 
 import type { Generation, Editing } from "./useGeneration.js";
-export type { Editing } from "./useGeneration.js";
+import { modelName } from "./useGeneration.js";
 export function Composer({
   edit,
   add,
@@ -158,15 +158,14 @@ export function Composer({
               change({ model: e.target.value as RecipeDraft["model"] })
             }
           >
-            {[base, turbo].map((model) => {
+            {([base, turbo] as const).map((model) => {
               const row = profiles.find(
                 (p) => p.model === model && p.count === generation.total,
               );
               return (
                 <option key={model} value={model} disabled={!row?.available}>
-                  {model === base
-                    ? "Qwen Image 2.1"
-                    : "Turbo Heretic · Evaluation only"}
+                  {modelName(model)}
+                  {model === turbo && " · Evaluation only"}
                   {!row?.available ? " · Unavailable" : ""}
                 </option>
               );
@@ -187,7 +186,7 @@ export function Composer({
             disabled={busy}
             onClick={() => change({ model: base })}
           >
-            Use Qwen Image 2.1
+            Use {modelName(base)}
           </button>
         )}
         <details>

@@ -543,3 +543,74 @@ test("acknowledged upload stays usable while the library is unavailable", async 
   await button(page, "Describe").click();
   await expect(page.getByLabel("Generated prompt")).toHaveValue("A gold boat");
 });
+test("a late generation acknowledgement cannot redirect an open Library inspector", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await prompt(page).fill("First");
+  const first = await generate(page);
+  await expect(page.locator(".photo")).toHaveCount(4);
+  const held = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>();
+  await page.route("**/api/v1/batches", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    held.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  });
+  await prompt(page).fill("Second");
+  await button(page, "Generate 4").click();
+  await held.promise;
+  await mode(page, "Library");
+  await button(page, "Batch " + first.id.slice(0, 8) + " · result 3").click();
+  const download = page.getByRole("link", { name: "Download PNG" });
+  const href = await download.getAttribute("href");
+  expect(href).toBeTruthy();
+  const edit = page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Edit", exact: true });
+  await expect(edit).toBeDisabled();
+  release.resolve();
+  await expect(edit).toBeEnabled();
+  await expect(download).toHaveAttribute("href", href!);
+  await edit.click();
+  await expect(page.getByLabel("Change instruction")).toBeVisible();
+  await expect(page.locator("aside img").first()).toHaveAttribute("src", href!);
+});
+test("review conflict comparison finishes before a new save starts", async ({
+  page,
+}, info) => {
+  await page.goto("/#/describe");
+  await upload(page, info.project.name + " comparison.png");
+  await button(page, "Describe").click();
+  await page.getByLabel("Generated prompt").fill("Edited boat");
+  const held = Promise.withResolvers<void>(),
+    release = Promise.withResolvers<void>();
+  await page.route(
+    "**/review/save",
+    (r) =>
+      r.fulfill({
+        status: 409,
+        json: { message: "Restore the source image before saving." },
+      }),
+    { times: 1 },
+  );
+  await page.route(
+    "**/jobs/describe/*",
+    async (r) => {
+      held.resolve();
+      await release.promise;
+      await r.continue();
+    },
+    { times: 1 },
+  );
+  const save = button(page, "Save to prompts");
+  await save.click();
+  await held.promise;
+  await expect(save).toBeDisabled();
+  release.resolve();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.getByText(/Already saved as/)).toBeVisible();
+});

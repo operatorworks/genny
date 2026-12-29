@@ -18,11 +18,16 @@ import { api, ApiError } from "./api.js";
 export type Editing = {
   draft: RecipeDraft;
   overflow?: string;
-  kind: Command["kind"];
-  parent?: string;
   instruction: string;
-  source?: string;
-};
+} & (
+  | { kind: "grid"; parent?: never }
+  | { kind: "refine" | "vary"; parent: string }
+  | { kind: "reroll"; source: string; parent?: string }
+);
+
+export function modelName(model: RecipeDraft["model"]) {
+  return model === turbo ? "Turbo Heretic" : "Qwen Image 2.1";
+}
 
 export function generation(
   edit: Editing,
@@ -82,10 +87,10 @@ export function generation(
     kind === "grid"
       ? { kind, draft }
       : kind === "reroll"
-        ? { kind, batchId: edit.source!, directives: draft.directives }
+        ? { kind, batchId: edit.source, directives: draft.directives }
         : kind === "vary"
-          ? { kind, draft, parentOutputId: parent! }
-          : { kind, draft, parentOutputId: parent!, instruction };
+          ? { kind, draft, parentOutputId: parent }
+          : { kind, draft, parentOutputId: parent, instruction };
 
   return {
     issue,

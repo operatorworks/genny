@@ -18,11 +18,11 @@ const profiles = [0, 1, 2].map(
   (count) => ({ model: base, count, available: true }) as QualifiedProfile,
 );
 const items = [{ id: "source", slots: [{ outputId: "parent" }] }] as Batch[];
-const prepare = (patch: Partial<Editing>) =>
-  generation({ ...edit, ...patch }, profiles, items);
+const prepare = (value: Editing) => generation(value, profiles, items);
 test("qualifies exact counts including a finished parent", () => {
-  expect(prepare({}).profile?.count).toBe(0);
+  expect(prepare(edit).profile?.count).toBe(0);
   const branch = {
+    ...edit,
     kind: "refine" as const,
     parent: "parent",
     instruction: "sunset",
@@ -37,10 +37,15 @@ test("qualifies exact counts including a finished parent", () => {
 });
 test("invalid people and missing source block submission, reroll sends no mutable draft", () => {
   expect(
-    prepare({ draft: { ...edit.draft, cast: { people: ["", ""] } } }).command,
+    prepare({ ...edit, draft: { ...edit.draft, cast: { people: ["", ""] } } })
+      .command,
   ).toBeUndefined();
-  expect(prepare({ kind: "reroll" }).command).toBeUndefined();
-  expect(prepare({ kind: "reroll", source: "source" }).command).toEqual({
+  expect(
+    prepare({ ...edit, kind: "reroll", source: "missing" }).command,
+  ).toBeUndefined();
+  expect(
+    prepare({ ...edit, kind: "reroll", source: "source" }).command,
+  ).toEqual({
     kind: "reroll",
     batchId: "source",
   });
