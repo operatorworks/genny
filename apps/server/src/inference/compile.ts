@@ -123,7 +123,7 @@ export function compileMapped(
   profile: Profile,
 ) {
   const lines = [
-    "Create one full-frame photograph. Keep the left square's camera, poses, limb ownership and contacts. Match each skeleton to its same-letter bordered portrait. Preserve face, hair, body and outfit except where specified. Omit the board, strip, lines, lettering and portrait backgrounds.",
+    "Retouch this rough photo composite into a seamless realistic photograph. Repair the artificial limbs, hands, clothing edges and shadows. Keep every person's exact face, hairstyle, body shape, clothing, position and pose. Keep the same framing and scale. Apply only the following changes.",
   ];
   for (const [i, f] of scene.figures.entries()) {
     const x = (f.joints[11]!.x + f.joints[12]!.x) / 2;

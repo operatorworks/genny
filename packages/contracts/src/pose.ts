@@ -133,7 +133,7 @@ export const Board = z.strictObject({
   preparedHash: hash,
   width: side,
   height: side,
-  renderer: z.literal("board-v1"),
+  renderer: z.enum(["board-v1", "composition-v2"]),
   geometryHash: hash,
   guide: rect,
   scale: z.number().positive(),

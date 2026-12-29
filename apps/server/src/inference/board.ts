@@ -1,123 +1,134 @@
 import sharp from "sharp";
-import { bones, type Board, type PoseScene } from "@genny/contracts";
+import { type Board, type PoseScene } from "@genny/contracts";
 import { digest, Problem } from "../common.js";
+type Point = [number, number];
+const midpoint = (a: Point, b: Point): Point => [
+  (a[0] + b[0]) / 2,
+  (a[1] + b[1]) / 2,
+];
+const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-const palette = { A: "#ff7858", B: "#40d0ff", C: "#cefa56" };
-const glyph = {
-  A: "M1 10 L5 0 L9 10 M3 6H7",
-  B: "M1 0V10H6 Q11 8 6 5 Q11 2 6 0Z M1 5H6",
-  C: "M9 2 C0 -5 0 15 9 8",
-};
-const background = "#25262a";
+// Experimental input format: frontal head-to-thigh studio portraits, centered,
+// shoulders at 36% and waist at 80% of the reference height.
+async function figure(source: Buffer, points: (Point | null)[], index: number) {
+  const pixels = await sharp(source, { limitInputPixels: 25000000 })
+    .resize(512, 512, { fit: "contain", background: "#dedbd4" })
+    .flatten()
+    .toColourspace("srgb")
+    .raw()
+    .toBuffer();
+  const color = (x: number, y: number) =>
+    "#" +
+    pixels.subarray((512 * y + x) * 3, (512 * y + x) * 3 + 3).toString("hex");
+  const shirt = color(256, 275),
+    pants = color(223, 491),
+    skin = color(250, 92);
+  const image = await sharp(pixels, {
+    raw: { width: 512, height: 512, channels: 3 },
+  })
+    .png()
+    .toBuffer();
+  const shoulders = midpoint(points[11]!, points[12]!),
+    hips = midpoint(points[23]!, points[24]!);
+  const [x, y] = shoulders,
+    h = distance(shoulders, hips),
+    w = distance(points[11]!, points[12]!);
+  if (h < 4 || w < 4)
+    throw new Problem(422, "torso", "Separate the shoulders and hips.");
+  const radius = w * 0.22;
+  let legs = "",
+    arms = "";
+  function limb(a: number, b: number, r: number, t: number, c: string) {
+    const from = points[a],
+      to = points[b];
+    if (!from || !to) return "";
+    const angle =
+      (Math.atan2(to[1] - from[1], to[0] - from[0]) * 180) / Math.PI;
+    const d = distance(from, to);
+    return `<g transform="translate(${from}) rotate(${angle})" fill="${c}"><circle r="${r}"/><path d="M0 -${r} L${d} -${t} V${t} L0 ${r}Z"/><circle cx="${d}" r="${t}"/></g>`;
+  }
+  for (const i of [0, 1]) {
+    legs +=
+      limb(23 + i, 25 + i, radius * 1.5, radius * 1.15, pants) +
+      limb(25 + i, 27 + i, radius * 1.15, radius * 0.82, pants);
+    const ankle = points[27 + i];
+    if (ankle)
+      legs += `<ellipse cx="${ankle[0]}" cy="${ankle[1] + radius * 0.65}" rx="${radius}" ry="${radius * 0.7}" fill="#342f2c"/>`;
+    arms +=
+      limb(11 + i, 13 + i, radius, radius * 0.86, shirt) +
+      limb(13 + i, 15 + i, radius * 0.86, radius * 0.62, shirt);
+    const wrist = points[15 + i];
+    if (wrist)
+      arms += `<circle cx="${wrist[0]}" cy="${wrist[1]}" r="${radius * 0.7}" fill="${skin}"/>`;
+  }
+  const nose = points[0] ?? [x, y - 0.39 * h];
+  const sx = w / 148,
+    sy = h / 235;
+  const headScale = Math.min(w / 135, (y - nose[1]) / 88);
+  const photo = `<image id="p${index}" width="512" height="512" xlink:href="data:image/png;base64,${image.toString("base64")}"/>`;
+  const torsoAngle = (Math.atan2(x - hips[0], hips[1] - y) * 180) / Math.PI;
+  const torso = `<g transform="translate(${x} ${y}) rotate(${torsoAngle}) scale(${sx} ${sy}) translate(-256 -186)"><clipPath id="body${index}"><path d="M186 163 Q256 115 326 163 L334 427 Q256 459 178 427Z"/></clipPath><use xlink:href="#p${index}" clip-path="url(#body${index})"/></g>`;
+  const head =
+    headScale > 0
+      ? `<g transform="translate(${nose}) scale(${headScale}) translate(-256 -92)"><clipPath id="face${index}"><ellipse cx="256" cy="101" rx="77" ry="100"/></clipPath><use xlink:href="#p${index}" clip-path="url(#face${index})"/></g>`
+      : "";
+  return `<defs>${photo}</defs>${legs}${torso}${arms}${head}`;
+}
 export async function renderBoard(
   scene: PoseScene,
   photo: (id: string) => Buffer,
   { width, height }: { width: number; height: number },
   side: number,
 ) {
-  const left = Math.floor(width * 0.75),
-    size = Math.min(left, height),
-    n = scene.figures.length;
-  if (width * height > 25000000 || width - left < 24 || height / n < 24)
+  if (width !== height || width * height > 25000000)
     throw new Problem(
       422,
       "board_size",
-      "Review the qualified frame dimensions.",
+      "Choose a qualified square edit frame.",
     );
-  const guide = {
-    left: Math.round((left - size) / 2),
-    top: Math.round((height - size) / 2),
-    width: size,
-    height: size,
-  };
-  const k = size / side,
+  const guide = { left: 0, top: 0, width, height },
+    k = width / side,
     scale = side / Math.max(scene.width, scene.height),
     offsetX = (side - scale * scene.width) / 2,
     offsetY = (side - scale * scene.height) / 2;
-  const cells: Board["cells"] = [],
-    targets: Board["targets"] = [],
-    layers: import("sharp").OverlayOptions[] = [];
-  const unit = Math.max(1, Math.round(size / 180));
-  let svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" width="' +
-    width +
-    '" height="' +
-    height +
-    '"><defs><clipPath id="g"><rect x="' +
-    guide.left +
-    '" y="' +
-    guide.top +
-    '" width="' +
-    size +
-    '" height="' +
-    size +
-    '"/></clipPath></defs>';
-  function badge(letter: keyof typeof glyph, x: number, y: number) {
-    return `<g transform="translate(${x} ${y})"><rect width="16" height="16" fill="${palette[letter]}"/><path transform="translate(3 3)" d="${glyph[letter]}" stroke="black" stroke-width="2" fill="none"/></g>`;
+  const targets: Board["targets"] = scene.figures.map((f) => ({
+    figureId: f.id,
+    points: f.joints.map((p) =>
+      p?.visible
+        ? [
+            offsetX + p.x * scale * scene.width,
+            offsetY + p.y * scale * scene.height,
+          ]
+        : null,
+    ),
+  }));
+  const cells = targets.map(({ points }) => {
+    const visible = points.filter((p) => p !== null);
+    const xs = visible.map((p) => p[0] * k),
+      ys = visible.map((p) => p[1] * k);
+    const left = Math.floor(Math.min(...xs)),
+      top = Math.floor(Math.min(...ys));
+    return {
+      left,
+      top,
+      width: Math.max(1, Math.ceil(Math.max(...xs)) - left),
+      height: Math.max(1, Math.ceil(Math.max(...ys)) - top),
+    };
+  });
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="0 0 ${side} ${side}"><rect width="100%" height="100%" fill="#dad7d0"/>`;
+  for (const [i, id] of scene.order.entries()) {
+    const target = targets.find((t) => t.figureId === id)!;
+    svg += await figure(photo(id), target.points, i);
   }
-  for (const [i, f] of scene.figures.entries()) {
-    const top = Math.round((i * height) / n),
-      h = Math.round(((i + 1) * height) / n) - top,
-      w = width - left;
-    cells.push({ left, top, width: w, height: h });
-    const input = await sharp(photo(f.id), { limitInputPixels: 25000000 })
-      .flatten({ background })
-      .resize(w - 6, h - 6, { fit: "contain", background })
-      .png()
-      .toBuffer();
-    layers.push({ input, left: left + 3, top: top + 3 });
-    svg +=
-      `<rect x="${left + 1}" y="${top + 1}" width="${w - 2}" height="${h - 2}" fill="none" stroke="${palette[f.label]}" stroke-width="2"/>` +
-      badge(f.label, left + 2, top + 2);
-    targets.push({
-      figureId: f.id,
-      points: f.joints.map((p) =>
-        p?.visible
-          ? [
-              offsetX + p.x * scale * scene.width,
-              offsetY + p.y * scale * scene.height,
-            ]
-          : null,
-      ),
-    });
-  }
-  svg += '<g clip-path="url(#g)">';
-  for (const id of scene.order) {
-    const { label } = scene.figures.find((f) => f.id === id)!;
-    const points = targets
-      .find((t) => t.figureId === id)!
-      .points.map(
-        (p) =>
-          p && [
-            Math.round(guide.left + p[0] * k),
-            Math.round(guide.top + p[1] * k),
-          ],
-      );
-    svg += `<g stroke="${palette[label]}" fill="${palette[label]}" stroke-width="${unit}">`;
-    for (const [a, b] of bones) {
-      const p = points[a],
-        q = points[b];
-      if (p && q)
-        svg += `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`;
-    }
-    for (const p of points)
-      if (p) svg += `<circle cx="${p[0]}" cy="${p[1]}" r="${unit}"/>`;
-    svg +=
-      "</g>" + badge(label, ...anchor(points[11]!, points[12]!, guide, size));
-  }
-  layers.push({ input: Buffer.from(svg + "</g></svg>"), left: 0, top: 0 });
-  const bytes = await sharp({
-    create: { width, height, channels: 3, background },
-  })
-    .composite(layers)
+  const bytes = await sharp(Buffer.from(svg + "</svg>"))
+    .removeAlpha()
     .png()
     .toBuffer();
-  const rgb = await sharp(bytes).removeAlpha().png().toBuffer();
   const board: Board = {
     kind: "board",
-    renderer: "board-v1",
+    renderer: "composition-v2",
     geometryHash: digest(scene),
-    preparedHash: digest(rgb),
+    preparedHash: digest(bytes),
     width,
     height,
     guide,
@@ -128,18 +139,5 @@ export async function renderBoard(
     cells,
     targets,
   };
-  return { board, bytes: rgb };
-}
-function anchor(
-  a: number[],
-  b: number[],
-  guide: { left: number; top: number },
-  size: number,
-): [number, number] {
-  const clamp = (v: number, start: number) =>
-    Math.min(start + size - 16, Math.max(start, Math.round(v)));
-  return [
-    clamp((a[0] + b[0]) / 2 - 8, guide.left),
-    clamp((a[1] + b[1]) / 2, guide.top),
-  ];
+  return { board, bytes };
 }

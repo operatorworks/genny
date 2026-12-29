@@ -28,30 +28,13 @@ test.each([
       256 - (0.05 * 512 * h) / Math.max(w, h),
     ].map((v) => expect.closeTo(v)),
   );
-  expect(a.board.guide).toEqual({ left: 0, top: 64, width: 384, height: 384 });
+  expect(a.board.guide).toEqual({ left: 0, top: 0, width: 512, height: 512 });
   expect((await sharp(a.bytes).metadata()).channels).toBe(3);
   photos.reverse();
   const b = await draw();
-  const crop = (buf: Buffer, left: number, width: number) =>
-    sharp(buf).extract({ left, width, top: 0, height: 512 }).raw().toBuffer();
-  expect(
-    (await crop(a.bytes, 0, 384)).equals(await crop(b.bytes, 0, 384)),
-  ).toBe(true);
-  const centers = async (bytes: Buffer) =>
-    Promise.all(
-      a.board.cells.map(({ top, height }) =>
-        sharp(bytes)
-          .extract({
-            left: 448,
-            top: top + Math.floor(height / 2),
-            width: 1,
-            height: 1,
-          })
-          .raw()
-          .toBuffer(),
-      ),
-    );
-  expect(await centers(b.bytes)).toEqual((await centers(a.bytes)).reverse());
+  expect(b.board.targets).toEqual(a.board.targets);
+  expect(b.board.cells).toEqual(a.board.cells);
+  expect(b.board.renderer).toBe("composition-v2");
   expect(b.board.preparedHash).not.toBe(a.board.preparedHash);
   photos.reverse();
   expect((await draw()).bytes.equals(a.bytes)).toBe(true);
