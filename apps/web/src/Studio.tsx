@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { base, type Batch } from "@genny/contracts";
 import { Composer, type Editing } from "./Composer.js";
@@ -23,7 +23,31 @@ function empty(): Editing {
     },
   };
 }
+const pages = ["Studio", "Library", "History"] as const;
+function currentPage() {
+  return (
+    pages.find((name) => location.hash === "#/" + name.toLowerCase()) ??
+    "Studio"
+  );
+}
+
 function Studio() {
+  const [page, setPage] = useState(currentPage);
+  useEffect(() => {
+    function changed() {
+      open(undefined);
+      setPage(currentPage());
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>("main h1")?.focus(),
+      );
+    }
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+  useEffect(() => {
+    document.title = page + " · Genny";
+  }, [page]);
+
   const {
     items,
     setItems,
@@ -38,6 +62,7 @@ function Studio() {
   const heading = useRef<HTMLHeadingElement>(null);
   function navigate(id: string) {
     select(id);
+    location.hash = "/studio";
     requestAnimationFrame(() => heading.current?.focus());
   }
   const [modal, open] = useState<string>();
@@ -73,80 +98,110 @@ function Studio() {
         <div>
           <b>✳</b> Genny <span>Image studio</span>
         </div>
-        <button onClick={() => open("")}>Library</button>
+        <div className="tabs">
+          {pages.map((name) => (
+            <a
+              key={name}
+              href={"#/" + name.toLowerCase()}
+              aria-current={page === name ? "page" : undefined}
+            >
+              {name}
+            </a>
+          ))}
+        </div>
       </nav>
       {offline && <p role="alert">Connection interrupted. Reconnecting…</p>}
       {metadataDown && (
         <p role="alert">Model readiness could not refresh. Retrying…</p>
       )}
       {libraryDown && <p role="alert">Library unavailable. Retrying…</p>}
-      <main>
-        <Composer
-          edit={edit}
-          update={update}
-          library={
-            frozen
-              ? {
-                  assets: frozen.inputs.map((i) => i.asset),
-                  prompts: frozen.prompts,
-                }
-              : library
-          }
-          profiles={profiles}
-          open={() => open("")}
-          done={done}
-          reset={() => update(empty())}
-        />
-        <section className="workspace">
-          <header>
-            <h1 ref={heading} tabIndex={-1}>
-              {current ? current.kind : "Your canvas"}
-            </h1>
-            {current ? (
-              <button onClick={() => branch("reroll")}>↻ Reroll 4</button>
-            ) : (
-              <small>2 × 2</small>
-            )}
-          </header>
-          {current ? (
-            <details>
-              <summary>{current.status} · Inspect inputs</summary>
-              <p>{current.snapshot.text}</p>
-              {current.snapshot.inputs.map(({ asset }, i) => (
-                <div className="chip" key={i}>
-                  <img alt="" src={asset.imageUrl} />
-                  {i + 1} · {asset.role} / {asset.name}
-                </div>
-              ))}
-              {current.slots.map((s) => (
-                <p key={s.index}>{s.attempts[0].effectivePrompt}</p>
-              ))}
-            </details>
-          ) : (
-            <p>Four previews will appear here as they finish.</p>
-          )}
-          <BatchGrid
-            batch={current}
-            branch={(id, k) => branch(k, id)}
-            save={open}
+      {page === "Studio" && (
+        <main>
+          <Composer
+            edit={edit}
+            update={update}
+            library={
+              frozen
+                ? {
+                    assets: frozen.inputs.map((i) => i.asset),
+                    prompts: frozen.prompts,
+                  }
+                : library
+            }
+            profiles={profiles}
+            open={() => {
+              location.hash = "/library";
+            }}
             done={done}
+            reset={() => update(empty())}
           />
-        </section>
-        <History items={items} select={navigate} current={current} />
-      </main>
-      {modal !== undefined && (
+          <section className="workspace">
+            <header>
+              <h1 ref={heading} tabIndex={-1}>
+                {current ? current.kind : "Your canvas"}
+              </h1>
+              {current ? (
+                <button onClick={() => branch("reroll")}>↻ Reroll 4</button>
+              ) : (
+                <small>2 × 2</small>
+              )}
+            </header>
+            {current ? (
+              <details>
+                <summary>{current.status} · Inspect inputs</summary>
+                <p>{current.snapshot.text}</p>
+                {current.snapshot.inputs.map(({ asset }, i) => (
+                  <div className="chip" key={i}>
+                    <img alt="" src={asset.imageUrl} />
+                    {i + 1} · {asset.role} / {asset.name}
+                  </div>
+                ))}
+                {current.slots.map((s) => (
+                  <p key={s.index}>{s.attempts[0].effectivePrompt}</p>
+                ))}
+              </details>
+            ) : (
+              <p>Four previews will appear here as they finish.</p>
+            )}
+            {current?.sourceBatchId && (
+              <button onClick={() => navigate(current.sourceBatchId!)}>
+                ← Source batch
+              </button>
+            )}
+            <BatchGrid
+              batch={current}
+              branch={(id, k) => branch(k, id)}
+              save={open}
+              done={done}
+            />
+          </section>
+        </main>
+      )}
+      {page === "History" && (
+        <main className="collection">
+          <History items={items} select={navigate} current={current} />
+        </main>
+      )}
+      {(page === "Library" || (page === "Studio" && modal)) && (
         <ReferenceLibrary
           library={library}
-          output={modal}
+          output={page === "Studio" ? modal : undefined}
           refresh={refresh}
-          close={() => open(undefined)}
+          close={() => {
+            if (page === "Library") location.hash = "/studio";
+            else open(undefined);
+          }}
           add={(entry) => {
             const key = "role" in entry ? entry.role : "savedPromptIds";
-            if (key === "output" || edit.kind === "reroll") return;
+            if (key === "output" || edit.kind === "reroll")
+              return "Start a new draft to add references.";
+            if (edit.draft[key].includes(entry.id))
+              return entry.name + " is already in the draft.";
             update({
               ...edit,
               draft: { ...edit.draft, [key]: [...edit.draft[key], entry.id] },
             });
+            return "Added " + entry.name + " to the studio draft.";
           }}
         />
       )}

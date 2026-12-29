@@ -110,7 +110,7 @@ nav span {
 }
 main {
   display: grid;
-  grid-template-columns: minmax(290px, 23vw) 1fr minmax(180px, 16vw);
+  grid-template-columns: minmax(290px, 25vw) minmax(0, 1fr);
   gap: 3vw;
   padding: 2rem 3vw;
   margin: auto;
@@ -293,4 +293,93 @@ aside > .primary {
   position: sticky;
   bottom: 0;
   box-shadow: 0 1rem 0 0.4rem #fffefa;
+}
+.tabs {
+  display: flex;
+  gap: 0.3rem;
+  letter-spacing: normal;
+}
+.tabs a {
+  text-decoration: none;
+  background: transparent;
+  border-color: transparent;
+}
+.tabs [aria-current] {
+  color: var(--accent);
+  background: #fffefa;
+  border-color: var(--line);
+}
+main.collection {
+  display: block;
+  max-width: 1280px;
+}
+.collection form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: end;
+  background: #fffefa;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 1.2rem;
+  margin-bottom: 2rem;
+}
+.collection form > * {
+  flex: 1 1 160px;
+  width: auto;
+  margin: 0;
+}
+.collection form textarea {
+  min-height: 5rem;
+}
+.results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.results article {
+  background: white;
+  border-radius: 1rem;
+  border: 1px solid var(--line);
+  padding: 1rem;
+}
+.results article img {
+  width: 100%;
+  height: 14rem;
+  object-fit: contain;
+  background: #f8f7f2;
+  border-radius: 0.6rem;
+  margin-bottom: 0.7rem;
+}
+.results .row {
+  flex-wrap: wrap;
+}
+.results .history {
+  margin: 0;
+  padding: 1rem;
+  gap: 1rem;
+}
+.results .history img {
+  width: 5rem;
+  height: 5rem;
+}
+.results .history span {
+  min-width: 0;
+}
+.results .history small {
+  display: block;
+}
+@media (max-width: 540px) {
+  nav {
+    flex-wrap: wrap;
+    font-size: 1.2rem;
+  }
+  .tabs {
+    gap: 0;
+  }
+  .tabs a {
+    padding: 0.45rem;
+    font-size: 0.85rem;
+  }
 }

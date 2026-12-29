@@ -11,8 +11,8 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   await page.goto("/");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).first().click();
-  await click("Library");
-  const drawer = page.getByRole("dialog");
+  await page.getByRole("link", { name: "Library" }).click();
+  const drawer = page.getByRole("main");
   const role = drawer.getByRole("combobox");
   for (const r of ["character", "pose", "scene", "prompt", "prompt2"]) {
     const kind = r.startsWith("prompt") ? "prompt" : r;
@@ -42,7 +42,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   }
   await click("Done");
   await page.reload();
-  await click("Library");
+  await page.getByRole("link", { name: "Library" }).click();
   for (const r of ["character", "pose", "scene", "prompt", "prompt2"]) {
     await role.selectOption(r.startsWith("prompt") ? "prompt" : r);
     await click("+ " + label + r);
@@ -92,7 +92,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   expect(
     new Set(first.slots.map((s) => s.attempts[0].effectivePrompt)).size,
   ).toBe(4);
-  await click("Library");
+  await page.getByRole("link", { name: "Library" }).click();
   await drawer
     .getByText("+ " + label + "character", { exact: true })
     .locator("..")
@@ -134,6 +134,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   );
   expect(batches.flatMap((b) => b.slots)).toHaveLength(13);
   expect(batches.at(-1)).toEqual(first);
+  await page.getByRole("link", { name: "History" }).click();
   await page.locator(".history").nth(3).click();
   await click("Vary 4");
   expect((await generate()).sourceBatchId).toBe(first.id);
@@ -292,4 +293,37 @@ test("generate with Turbo, vary and refine the same result with base Qwen", asyn
       await (await request.get("/api/v1/batches/" + original.id)).json(),
     ),
   ).toEqual(original);
+});
+
+test("dedicated pages support links, reload, back and a retained studio draft", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Prompt", { exact: true }).fill("Study in sienna");
+  for (const name of ["Library", "History"]) {
+    await page.getByRole("link", { name }).click();
+    await expect(page).toHaveURL(new RegExp("#/" + name.toLowerCase() + "$"));
+    await expect(
+      page.getByRole("heading", { name, exact: true }),
+    ).toBeFocused();
+    await expect(page.getByLabel("Model")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  }
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
+  await page.goBack();
+  await expect(
+    page.getByRole("textbox", { name: "Prompt", exact: true }),
+  ).toHaveValue("Study in sienna");
+  for (const name of ["Library", "History"]) {
+    await page.getByRole("link", { name }).click();
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+  }
 });

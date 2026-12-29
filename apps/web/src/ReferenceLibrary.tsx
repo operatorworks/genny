@@ -16,11 +16,12 @@ export function ReferenceLibrary({
   output,
 }: {
   library: Library;
-  add: (entry: Asset | SavedPrompt) => void;
+  add: (entry: Asset | SavedPrompt) => string;
   refresh: () => Promise<void>;
   close: () => void;
   output?: string;
 }) {
+  const [notice, notify] = useState("");
   const modal = useRef<HTMLDialogElement>(null);
   const [role, setRole] = useState<Role | "prompt">("character"),
     [query, search] = useState(""),
@@ -45,12 +46,13 @@ export function ReferenceLibrary({
     role === "prompt"
       ? library.prompts
       : library.assets.filter((a) => a.role === role);
-  return (
-    <dialog ref={modal} onCancel={close}>
+  const content = (
+    <>
       <header>
-        <h2>{output ? "Save reference" : "Library"}</h2>
+        {output ? <h2>Save reference</h2> : <h1 tabIndex={-1}>Library</h1>}
         <button onClick={close}>Done</button>
       </header>
+      {notice && <p role="status">{notice}</p>}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -116,48 +118,57 @@ export function ReferenceLibrary({
             value={query}
             onChange={(e) => search(e.target.value)}
           />
-          {choices
-            .filter(
-              (a) =>
-                !a.archived &&
-                a.name.toLowerCase().includes(query.toLowerCase()),
-            )
-            .map((a) => {
-              const patch = (data: object) =>
-                save(() =>
-                  api(
-                    (role === "prompt" ? "prompts/" : "assets/") + a.id,
-                    data,
-                    undefined,
-                    "PATCH",
-                  ),
+          <div className="results">
+            {choices
+              .filter(
+                (a) =>
+                  !a.archived &&
+                  a.name.toLowerCase().includes(query.toLowerCase()),
+              )
+              .map((a) => {
+                const patch = (data: object) =>
+                  save(() =>
+                    api(
+                      (role === "prompt" ? "prompts/" : "assets/") + a.id,
+                      data,
+                      undefined,
+                      "PATCH",
+                    ),
+                  );
+                return (
+                  <article key={a.id}>
+                    {"imageUrl" in a ? (
+                      <img loading="lazy" src={a.imageUrl} alt={a.name} />
+                    ) : (
+                      <p>{a.text}</p>
+                    )}
+                    <div className="row">
+                      <button onClick={() => notify(add(a))}>+ {a.name}</button>
+                      <button
+                        onClick={() => {
+                          const name = prompt("New name", a.name);
+                          if (name) void patch({ name });
+                        }}
+                      >
+                        Rename
+                      </button>
+                      <button onClick={() => void patch({ archived: true })}>
+                        Archive
+                      </button>
+                    </div>
+                  </article>
                 );
-              return (
-                <article key={a.id}>
-                  {"imageUrl" in a ? (
-                    <img src={a.imageUrl} alt={a.name} />
-                  ) : (
-                    <p>{a.text}</p>
-                  )}
-                  <div className="row">
-                    <button onClick={() => add(a)}>+ {a.name}</button>
-                    <button
-                      onClick={() => {
-                        const name = prompt("New name", a.name);
-                        if (name) void patch({ name });
-                      }}
-                    >
-                      Rename
-                    </button>
-                    <button onClick={() => void patch({ archived: true })}>
-                      Archive
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
+              })}
+          </div>
         </>
       )}
+    </>
+  );
+  return output ? (
+    <dialog ref={modal} onCancel={close}>
+      {content}
     </dialog>
+  ) : (
+    <main className="collection">{content}</main>
   );
 }
