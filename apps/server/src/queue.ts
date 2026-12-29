@@ -154,6 +154,7 @@ export class Queue extends Jobs {
                 height: region.size,
               })
               .resize(512)
+              .flop(region.mirror === true)
               .removeAlpha()
               .png({ compressionLevel: 9, adaptiveFiltering: true })
               .toBuffer()

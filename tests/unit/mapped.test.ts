@@ -204,6 +204,11 @@ test.each([2, 3])(
         }).success,
       ).toBe(false);
       const approved = await q.preview(detail);
+      const mirrored = Command.parse({
+        ...detail,
+        region: { left: 200, top: 190, size: 112, mirror: true },
+      });
+      expect((await q.preview(mirrored)).digest).not.toBe(approved.digest);
       const moved = Command.parse({
         ...detail,
         region: { left: 201, top: 190, size: 112 },

@@ -89,8 +89,11 @@ async function fixture() {
     board,
     bindings,
     characters,
-    run: (shoulders = false) =>
-      planGripEdits(snapshot, parentId, parent, lookup, { shoulders }),
+    run: (shoulders = false, mirrorGrips = false) =>
+      planGripEdits(snapshot, parentId, parent, lookup, {
+        shoulders,
+        mirrorGrips,
+      }),
   };
 }
 test("two localized edits follow actual hand centers and bound portraits through a rotation", async () => {
@@ -112,6 +115,14 @@ test("two localized edits follow actual hand centers and bound portraits through
     instruction: expect.stringContaining(
       "blue sleeve on the left has fair skin",
     ),
+  });
+  const mirrored = await run(false, true);
+  expect(mirrored[0].command).toMatchObject({
+    region: { mirror: true, left: 115, top: 193, size: 112 },
+    instruction: expect.stringContaining(
+      "blue sleeve on the right has fair skin",
+    ),
+    draft: { freeText: expect.stringContaining("orange sleeve on the left") },
   });
   for (const [i, b] of bindings.entries())
     b.characterAssetId = characters[(i + 1) % 3].asset.id;

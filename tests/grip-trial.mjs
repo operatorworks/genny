@@ -72,6 +72,7 @@ async function freezeShot(session, base, record, entry, arm) {
     photos.set(hash, photo);
   }
   const plans = await planGripEdits(s, parentId, parent, (h) => photos.get(h), {
+    mirrorGrips: session.spec.mirrorGrips === true,
     shoulders: session.spec.shoulderContacts === true,
   });
   const edits = [];
@@ -88,6 +89,7 @@ async function freezeShot(session, base, record, entry, arm) {
     const crop = await sharp(parent)
       .extract({ left, top, width: size, height: size })
       .resize(512)
+      .flop(command.region.mirror === true)
       .removeAlpha()
       .png({ compressionLevel: 9, adaptiveFiltering: true })
       .toBuffer();
@@ -170,7 +172,9 @@ async function refine(session, path, edit) {
     const shoulder = edit.owners[1].joint < 13;
     return {
       ...s.region,
-      bytes,
+      bytes: s.region.mirror
+        ? await sharp(bytes).flop().png().toBuffer()
+        : bytes,
       radius: shoulder ? 34 : 28,
       feather: 7,
       protectBackdrop: shoulder,

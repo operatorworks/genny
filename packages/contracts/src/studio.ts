@@ -152,6 +152,7 @@ const newDraft = RecipeDraft.refine(
 );
 const branch = { parentOutputId: id, draft: newDraft.refine((d) => !d.mapped) };
 const GripRegion = z.strictObject({
+  mirror: z.literal(true).optional(),
   left: z.int().min(0).max(400),
   top: z.int().min(0).max(400),
   size: z.literal(112),

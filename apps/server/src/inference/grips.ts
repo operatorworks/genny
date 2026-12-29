@@ -88,7 +88,7 @@ export async function planGripEdits(
   parentOutputId: string,
   parent: Buffer,
   portrait: (hash: string) => Buffer,
-  { shoulders = false } = {},
+  { shoulders = false, mirrorGrips = false } = {},
 ) {
   const { draft, characters, inputs } = snapshot,
     board = inputs[0];
@@ -139,6 +139,7 @@ export async function planGripEdits(
     owners: (typeof plans)[number]["owners"],
     freeText: string,
     instruction: string,
+    mirror = false,
   ) {
     const [x, y] = center;
     if (
@@ -156,7 +157,12 @@ export async function planGripEdits(
     const command = Command.parse({
       kind: "refine",
       parentOutputId,
-      region: { left: x - 56, top: y - 56, size: 112 },
+      region: {
+        ...(mirror ? { mirror: true } : {}),
+        left: x - 56,
+        top: y - 56,
+        size: 112,
+      },
       instruction,
       draft: {
         model: turbo,
@@ -198,7 +204,9 @@ export async function planGripEdits(
         : right;
       const back = front === left ? right : left;
       const cuff = (hand: typeof left) =>
-        hand.sleeve + " sleeve on the " + (hand === left ? "left" : "right");
+        hand.sleeve +
+        " sleeve on the " +
+        ((hand === left) !== mirrorGrips ? "left" : "right");
       const freeText =
         "Photographic close-up of two adults holding hands. A " +
         left.skin +
@@ -225,7 +233,7 @@ export async function planGripEdits(
         skin,
         sleeve,
       }));
-      add(center, owners, freeText, instruction);
+      add(center, owners, freeText, instruction, mirrorGrips);
     }
   if (shoulders) {
     for (const w of wrists) {
