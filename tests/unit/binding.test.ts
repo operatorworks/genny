@@ -1,7 +1,13 @@
 import { test, expect } from "vitest";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { turbo } from "@genny/contracts";
 import { Store } from "../../apps/server/src/store.js";
 import { Queue } from "../../apps/server/src/queue.js";
@@ -15,7 +21,16 @@ import { run, score } from "../heretic-binding.mjs";
 // @ts-expect-error shared private journal
 import { read, write } from "../benchmark/protocol.mjs";
 
-test("blind trial freezes 22 arms, survives lost acknowledgement and fails a missing contact", async () => {
+// @ts-expect-error standalone Node harness
+import { runGripTrial, scoreGripTrial } from "../grip-trial.mjs";
+
+test.each(["qualification", "grip"] as const)(
+  "%s survives lost acknowledgement and rejects failed grades",
+  exerciseTrial,
+  60000,
+);
+
+async function exerciseTrial(mode: "qualification" | "grip") {
   const root = mkdtempSync(realpathSync(tmpdir()) + "/binding-"),
     data = join(root, "data"),
     file = join(root, "fixtures");
@@ -40,6 +55,10 @@ test("blind trial freezes 22 arms, survives lost acknowledgement and fails a mis
     const scenes = Array.from({ length: 6 }, (_, i) => {
       const layout = scene(512, 512, i < 3 ? 2 : 3);
       layout.figures[0].joints[13]!.x = 0.2 + i * 0.05;
+      if (mode === "grip") {
+        if (i === 1) layout.figures[1].joints[15]!.x = 0.85;
+        if (i >= 3) layout.figures[2].joints[15]!.x = 0.9;
+      }
       return {
         contacts: [
           [0, 15],
@@ -134,6 +153,54 @@ test("blind trial freezes 22 arms, survives lost acknowledgement and fails a mis
         status: r.statusCode,
       });
     };
+    if (mode === "grip") {
+      writeFileSync(join(root, "mode"), "grip");
+      write(file + ".window", { ...monitor, sampledAt: Date.now() });
+      const trial = () => runGripTrial(env, undefined, transport);
+      await expect(trial()).rejects.toThrow("lost");
+      await trial();
+      await trial();
+      expect(
+        readFileSync(join(root, "jobs.jsonl"), "utf8").trim().split("\n"),
+      ).toHaveLength(18);
+      const base = file + ".grips",
+        dir = base + "/details",
+        scores: Record<string, { handIdentity: boolean }> = {};
+      const inputs = read(base + "/freeze"),
+        original = read(base + "/order");
+      for (const { index, token } of read(dir + "/order")) {
+        const row = read(dir + "/blind/" + token + ".json");
+        const b =
+          inputs[original[index].i].payload.command.draft.mapped.bindings;
+        for (const [j, person] of row.people.entries())
+          Object.assign(person, {
+            characterAssetId: b[j].characterAssetId,
+            points: row.targets[j],
+            face: "preserved",
+            body: "preserved",
+            hair: "preserved",
+            outfit: "preserved",
+          });
+        scores[token] = {
+          ...row,
+          count: b.length,
+          contact: true,
+          contactQuality: "natural",
+          anatomy: true,
+          handIdentity: true,
+          limbs: true,
+          clean: true,
+          background: true,
+        };
+      }
+      const exportPath = join(root, "scores.json");
+      write(exportPath, scores);
+      scoreGripTrial(file, base, exportPath);
+      scores[Object.keys(scores)[0]].handIdentity = false;
+      write(exportPath, scores);
+      expect(() => scoreGripTrial(file, base, exportPath)).toThrow();
+      return;
+    }
     write(file + ".window", { ...monitor, sampledAt: 0 });
     await expect(run(env, transport)).rejects.toThrow();
     write(file + ".window", { ...monitor, sampledAt: Date.now() });
@@ -189,4 +256,4 @@ test("blind trial freezes 22 arms, survives lost acknowledgement and fails a mis
     store.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 30000);
+}

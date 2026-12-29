@@ -18,7 +18,7 @@
     "build": "tsc -p packages/contracts && tsc -p apps/server && vite build apps/web",
     "test:e2e": "playwright test",
     "start": "node apps/server/dist/main.js",
-    "pretest": "tsc -p packages/contracts && vite build apps/web"
+    "pretest": "tsc -p packages/contracts && tsc -p apps/server && vite build apps/web"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

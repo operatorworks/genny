@@ -1,0 +1,135 @@
+import { randomUUID } from "node:crypto";
+import { expect, test } from "vitest";
+import sharp from "sharp";
+import { turbo, type RecipeSnapshot } from "@genny/contracts";
+import { digest } from "../../apps/server/src/common.js";
+import { planGripEdits } from "../../apps/server/src/inference/grips.js";
+import { renderBoard } from "../../apps/server/src/inference/board.js";
+import { scene } from "../fixtures/scene.js";
+
+async function frame(
+  background: string,
+  patches: {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    color: string;
+  }[],
+) {
+  return sharp({ create: { width: 512, height: 512, channels: 3, background } })
+    .composite(
+      patches.map(({ left, top, width, height, color }) => ({
+        left,
+        top,
+        input: {
+          create: { width, height, channels: 3 as const, background: color },
+        },
+      })),
+    )
+    .png()
+    .toBuffer();
+}
+
+async function fixture() {
+  const layout = scene(512, 512, 3);
+  for (const [i, f] of layout.figures.entries()) {
+    f.joints[13]!.x = (i + 0.75) / 3;
+    f.joints[14] = { ...f.joints[13]!, x: (i + 0.25) / 3 };
+    f.joints[15]!.x = (i + 0.95) / 3;
+    f.joints[16] = { ...f.joints[15]!, x: (i + 0.05) / 3 };
+  }
+  // Two contacts with independent wrist endpoints on the center figure.
+  for (const i of [0, 1]) {
+    layout.figures[i].joints[15]!.x = (i + 1) / 3;
+    layout.figures[i + 1].joints[16]!.x = (i + 1) / 3;
+  }
+  const photos = await Promise.all(
+    ["#2e75ac", "#ff6800", "#317949"].map((color, i) =>
+      frame(i === 1 ? "#853e20" : "#eebc9d", [
+        { left: 190, top: 220, width: 120, height: 120, color },
+      ]),
+    ),
+  );
+  const { board } = await renderBoard(
+    layout,
+    (id) => photos[layout.order.indexOf(id)],
+    { width: 512, height: 512 },
+    512,
+  );
+  const characters = photos.map((bytes) => ({
+    asset: { id: randomUUID() },
+    hash: digest(bytes),
+  }));
+  const bindings = layout.figures.map((f, i) => ({
+    figureId: f.id,
+    characterAssetId: characters[i].asset.id,
+  }));
+  const snapshot = {
+    inputs: [board],
+    draft: { model: turbo, mapped: { scene: layout, bindings } },
+    settings: { width: 512, height: 512 },
+    characters,
+  } as RecipeSnapshot;
+  const parent = await frame(
+    "#bdbdbd",
+    [158, 328].map((left) => ({
+      left,
+      top: 234,
+      width: 26,
+      height: 30,
+      color: "#ebb798",
+    })),
+  );
+  const lookup = (hash: string) =>
+    photos[characters.findIndex((c) => c.hash === hash)];
+  const parentId = randomUUID();
+  return {
+    snapshot,
+    board,
+    bindings,
+    characters,
+    run: () => planGripEdits(snapshot, parentId, parent, lookup),
+  };
+}
+test("two localized edits follow actual hand centers and bound portraits through a rotation", async () => {
+  const { run, bindings, characters } = await fixture();
+  const first = await run();
+  expect(first.map((p) => p.center)).toEqual([
+    [171, 249],
+    [341, 249],
+  ]);
+  expect(first.map((p) => p.owners.map((o) => o.sleeve))).toEqual([
+    ["blue", "orange"],
+    ["orange", "green"],
+  ]);
+  expect(first[0].command).toMatchObject({
+    kind: "refine",
+    region: { left: 115, top: 193, size: 112 },
+  });
+  expect(first[0].command).toMatchObject({
+    instruction: expect.stringContaining(
+      "blue sleeve on the left has fair skin",
+    ),
+  });
+  for (const [i, b] of bindings.entries())
+    b.characterAssetId = characters[(i + 1) % 3].asset.id;
+  const swapped = await run();
+  expect(swapped.map((p) => p.owners.map((o) => o.sleeve))).toEqual([
+    ["orange", "green"],
+    ["green", "blue"],
+  ]);
+  expect(swapped[0].command).toMatchObject({
+    instruction: expect.stringContaining(
+      "green sleeve on the right has fair skin",
+    ),
+  });
+});
+test("separate wrists stay unchanged and ambiguous contacts fail closed", async () => {
+  const { run, board } = await fixture();
+  const [a, b, c] = board.targets;
+  c.points[16] = a.points[15];
+  await expect(run()).rejects.toMatchObject({ code: "grip" });
+  a.points[15] = b.points[15] = c.points[16] = null;
+  expect(await run()).toEqual([]);
+});

@@ -54,3 +54,21 @@ Trial A used 112-pixel crops and trial B used 80-pixel crops with different word
 The owner preferred A and flagged malformed fingers in B. The disposable candidate now accepts only the 112-pixel trial region. Supply region with left, top and size on a refine command, a completed mapped output as parentOutputId and no additional image references. The region is part of the preview digest and the saved snapshot, including when two different crops would have indistinguishable pixels. The new slot holds the enlarged detail alone. For another grip, start from the original parent. The blend remains a separate private diagnostic step.
 
 The follow-up rotated identities in three layouts with matching first-pass prompts and joint targets. Version A gave both hands the same skin tone on the swapped standing pair. On the identical crop, describing each hand by its cuff and position in the grip restored the distinction. This was a manual, scene-specific correction. It does not establish reliable binding. All five blends retained every RGB pixel outside the masks. Preserve the failed arm alongside the retry.
+
+## Ten-shot automatic grip diagnostic
+
+This private screen runs both portrait assignments for five layouts. It includes two crossed-arm controls, four pairs holding hands and four trios with two handholds each. The original 22-arm qualification remains separate. A comparison preference or a successful diagnostic does not qualify a release.
+
+Build with Node 24.22.3 and npm run build. Use the same private fixture, owner session, readiness checks, reserve and continuously refreshed monitoring window as the binding proof. Allow time for ten first passes and up to twelve additional single-input edits. Keep the data and all trial files outside the checkout. The default command creates a sibling .grips directory beside the fixture. Repeat the command to resume, keeping every journal and the same original fixture.
+
+```sh
+OP_SPARK_E2E=1 node tests/grip-trial.mjs
+```
+
+The planner pairs different figures’ visible wrists within 12 pixels on the 512-square board. This trial treats every such pair as a refinement candidate. It cannot judge whether a grip already looks natural. It locates the hands near the wrist targets using warm pixels. It samples the bound portraits for garment colors and cheek brightness, then estimates the foreground hand using upper midtones in the crop and the original drawing order. Lighting, similar sleeve colors, skin-colored backgrounds, hidden elbows and nonstandard framing can make these cues unreliable. Ambiguous multiway contacts, overlapping masks and crops outside the frame require review. Clothing overrides are outside this screen.
+
+Each crop uses the original output. The planner freezes all regions and instructions before the first refinement. The script verifies the input bytes and each attempt before blending, then creates a new random order under details/blind. Keep all other files private from the grader. Give the owner only these final images, score sheets and the roster. Record handIdentity separately from contactQuality. Check both wrists against their sleeves and verify body continuity even when the hands are correct. Mark visible joints independently on the final images. Export one JSON object keyed by blind token. Grade offline with the original fixture and a private export.
+
+```sh
+node tests/grip-trial.mjs score "$GENNY_ROLE_FIXTURES.grips" "$PRIVATE_EXPORT"
+```

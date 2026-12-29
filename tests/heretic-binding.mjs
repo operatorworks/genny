@@ -148,18 +148,18 @@ export function gradeArm(arm, board, side, row) {
   };
 }
 
-function directory(dir) {
+export function directory(dir) {
   if (!existsSync(dir)) mkdirSync(dir, { mode: 0o700 });
   const stat = lstatSync(dir);
   assert(
     stat.isDirectory() && stat.uid === process.getuid() && !(stat.mode & 0o077),
   );
 }
-function pin(path, value) {
+export function pin(path, value) {
   if (existsSync(path)) assert.deepEqual(read(path), value);
   else write(path, value);
 }
-function shuffle(values) {
+export function shuffle(values) {
   const a = [...values];
   for (let i = a.length - 1; i > 0; i--) {
     const j = randomInt(i + 1);
@@ -168,7 +168,7 @@ function shuffle(values) {
   return a;
 }
 
-export async function run(env, transport = fetch) {
+export async function openTrial(env, transport = fetch) {
   const { origin, data, file } = guard(env);
   assert.notEqual(
     new URL(origin).hostname.replace(/\.$/, ""),
@@ -176,9 +176,6 @@ export async function run(env, transport = fetch) {
   );
   const spec = read(file),
     cases = arms(spec);
-  const dir = file + ".binding";
-  directory(dir);
-  pin(dir + "/manifest", { origin, data, fixture: sha(readFileSync(file)) });
   const samples = [];
   function check() {
     const memory = isolation(file, origin, data, (w) => {
@@ -230,6 +227,19 @@ export async function run(env, transport = fetch) {
       profile.settings,
   );
   assert.deepEqual(profile.settings, spec.settings);
+  return { origin, data, file, spec, cases, samples, api, image, profile };
+}
+
+export async function run(env, transport = fetch) {
+  const session = await openTrial(env, transport);
+  assert.equal(session.cases.length, 22);
+  await runAssignments(session, session.cases, session.file + ".binding");
+}
+
+export async function runAssignments(session, cases, dir) {
+  const { origin, data, file, spec, samples, api, image, profile } = session;
+  directory(dir);
+  pin(dir + "/manifest", { origin, data, fixture: sha(readFileSync(file)) });
   pin(dir + "/profile", profile);
   const records = [];
   // Freeze every arm before admitting any generation, including on resume.
@@ -294,7 +304,7 @@ export async function run(env, transport = fetch) {
     order.map((x) => x.i).sort((a, b) => a - b),
     cases.map((_, i) => i),
   );
-  assert.equal(new Set(order.map((x) => id.parse(x.token))).size, 22);
+  assert.equal(new Set(order.map((x) => id.parse(x.token))).size, cases.length);
   directory(dir + "/blind");
   for (const { i, token } of order) {
     const { payload, board, prompt } = records[i],

@@ -110,6 +110,8 @@ def chunk(kind, payload):
 
 
 color = hashlib.sha256(job["prompt"].encode()).digest()[:3]
+if mode == "grip" and "Reconstruct both hands" not in job["prompt"]:
+    color = bytes((188, 118, 94))
 n = 128 if mode == "wrongsize" else 512
 Path("result.png").write_bytes(b"\x89PNG\r\n\x1a\n"
     + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 2, 0, 0, 0))

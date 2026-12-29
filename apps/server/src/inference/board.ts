@@ -9,7 +9,7 @@ const midpoint = (a: Point, b: Point): Point => [
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 // Use an approximate upper-garment color as a second spatial cue on edits.
-function clothingColor(r: number, g: number, b: number) {
+export function clothingColor(r: number, g: number, b: number) {
   const high = Math.max(r, g, b),
     low = Math.min(r, g, b),
     delta = high - low;
