@@ -94,7 +94,6 @@ test("compose a group with text, then bind and move a single photo", async ({
   await expect(binding).toBeDisabled();
   await expect(button("Remove people")).toBeDisabled();
   await page.getByRole("button", { name: "Result options" }).click();
-  page.once("dialog", (d) => d.accept());
   await button("Edit as draft").click();
   await expect(binding).toHaveValue("1");
   page.once("dialog", (d) => d.dismiss());

@@ -89,6 +89,8 @@ function Studio() {
     library,
     profiles,
     reloadMetadata,
+    rememberPrompt,
+    rememberAsset,
     refresh,
     jobs,
     jobsDown,
@@ -97,14 +99,22 @@ function Studio() {
     metadataDown,
     libraryDown,
   } = useStudioData(page === "Describe" || modal?.kind === "activity");
-  const reviews = useReviews(() => {
+  const reviews = useReviews((prompt) => {
+    rememberPrompt(prompt);
     reloadJobs();
     void refresh().catch(() => {});
   });
-  const description = useDescription(page === "Describe", reloadJobs, refresh);
+  const description = useDescription(
+    page === "Describe",
+    reloadJobs,
+    (asset) => {
+      rememberAsset(asset);
+      void refresh().catch(() => {});
+    },
+  );
   const [selection, pick] = useState<Selection>();
   const [edit, update] = useState(empty);
-  const [previous, restore] = useState<Editing>();
+  const [previous, restore] = useState<{ edit: Editing; clean: Editing }>();
   const field = useRef<HTMLTextAreaElement>(null);
   const workspace = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -139,7 +149,8 @@ function Studio() {
       (edit !== clean.current && !confirm("Replace the current draft?"))
     )
       return;
-    restore(back ? (previous ?? edit) : undefined);
+    restore(back ? (previous ?? { edit, clean: clean.current }) : undefined);
+    clean.current = next;
     update(next);
     open(undefined);
     location.hash = "/create";
@@ -188,11 +199,20 @@ function Studio() {
           blocked: generation.blocked,
         }
       : undefined;
+  function replacesMain(next: Editing["draft"]) {
+    return !!(
+      edit.overflow ||
+      edit.draft.freeText.trim() ||
+      next.savedPromptIds.length !== edit.draft.savedPromptIds.length
+    );
+  }
   function add(entry: Asset | SavedPrompt) {
     if (generation.blocked) return "Resolve the pending generation first.";
     if (edit.kind === "reroll") return "Start a new draft to add references.";
     const { draft, conflicts, error } = selectEntry(edit.draft, entry, library);
     if (error) return error;
+    if (entry.role === "general" && replacesMain(draft))
+      conflicts.push("main prompt");
     if (
       conflicts.length &&
       !confirm("Replace " + conflicts.join(", ") + " with " + entry.name + "?")
@@ -208,8 +228,9 @@ function Studio() {
   function apply(text: string, prompt?: SavedPrompt) {
     if (generation.blocked || text.length > 2048) return;
     const general = !prompt || prompt.role === "general";
+    const starting = frozen ? editSnapshot(frozen) : edit;
     const { draft, conflicts, error } = selectEntry(
-      edit.draft,
+      starting.draft,
       prompt ?? {
         name: "Description",
         text,
@@ -226,10 +247,7 @@ function Studio() {
     if (
       edit.kind !== "grid" ||
       conflicts.length ||
-      (general &&
-        (edit.overflow ||
-          edit.draft.freeText.trim() ||
-          draft.savedPromptIds.length !== edit.draft.savedPromptIds.length))
+      (general && replacesMain(draft))
     ) {
       if (
         !confirm(
@@ -246,7 +264,7 @@ function Studio() {
       kind: "grid",
       instruction: "",
       draft: { ...draft, directives: undefined },
-      overflow: general ? undefined : edit.overflow,
+      overflow: general ? undefined : starting.overflow,
     });
     location.hash = "/create";
   }
@@ -291,6 +309,11 @@ function Studio() {
             assets={library.assets}
             batches={items}
             navigate={navigate}
+            showLibrary={() => {
+              open(undefined);
+              location.hash = "/library";
+              requestAnimationFrame(() => heading.current?.focus());
+            }}
             reload={reloadJobs}
             describe={(job) => {
               open(undefined);
@@ -331,7 +354,8 @@ function Studio() {
             back={
               previous
                 ? () => {
-                    update(previous);
+                    clean.current = previous.clean;
+                    update(previous.edit);
                     restore(undefined);
                   }
                 : undefined

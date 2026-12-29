@@ -415,3 +415,103 @@ test("cancel unrelated work while editing a finished third slot without changing
     await request.post("/fixture/resume", { headers });
   }
 });
+test("General replacement confirms even for overlength drafts", async ({
+  page,
+  request,
+}, info) => {
+  const name = "General replacement " + info.project.name;
+  expect(
+    (
+      await request.post("/api/v1/prompts", {
+        headers: { origin },
+        data: { name, text: "Replace me", role: "general" },
+      })
+    ).ok(),
+  ).toBe(true);
+  await page.goto("/");
+  await page
+    .locator("summary")
+    .filter({ hasText: /^References/ })
+    .click();
+  for (const text of ["unsaved", "x".repeat(2049)]) {
+    await prompt(page).fill(text);
+    page.once("dialog", (d) => d.dismiss());
+    await button(page, "Add saved prompt " + name).click();
+    await expect(prompt(page)).toHaveValue(text);
+  }
+});
+test("acknowledged scoped prompts displace the same role during library outage", async ({
+  page,
+  request,
+}, info) => {
+  const name = "Replacement " + info.project.name;
+  expect(
+    (
+      await request.post("/api/v1/prompts", {
+        headers: { origin },
+        data: { name, text: "Oil", role: "style" },
+      })
+    ).ok(),
+  ).toBe(true);
+  await page.goto("/#/describe");
+  await upload(page, name + ".png");
+  await page.getByLabel("Describe as").selectOption("style");
+  await button(page, "Describe").click();
+  await expect(page.getByLabel("Generated prompt")).toHaveValue(/watercolor/i);
+  await page.route("**/api/v1/prompts", (route) => route.abort());
+  await button(page, "Use in Create").click();
+  await page
+    .locator("summary")
+    .filter({ hasText: /^References/ })
+    .click();
+  await expect(page.locator("aside .chip")).toContainText(name + ".png");
+  page.once("dialog", (d) => d.accept());
+  await button(page, "Add saved prompt " + name).click();
+  await expect(page.locator("aside .chip")).toHaveCount(1);
+  await expect(page.locator("aside .chip")).toContainText(name);
+});
+test("Activity closes when following a saved review from Library", async ({
+  page,
+}, info) => {
+  await page.goto("/#/describe");
+  const name = "Saved link " + info.project.name + ".png";
+  await upload(page, name);
+  await button(page, "Describe").click();
+  await button(page, "Save to prompts").click();
+  await expect(page.getByText(/Already saved as/)).toBeVisible();
+  await mode(page, "Library");
+  await page.getByRole("button", { name: /Activity/ }).click();
+  await page.getByRole("link", { name: "Saved to prompts" }).first().click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("h1")).toBeFocused();
+});
+test("Describe follows a cancelled job beyond the recent page", async ({
+  page,
+  request,
+}, info) => {
+  await page.route("**/jobs?view=recent", (r) =>
+    r.fulfill({ json: { items: [] } }),
+  );
+  await page.goto("/#/describe");
+  await upload(page, "cancel " + info.project.name + ".png");
+  expect(
+    (await request.post("/fixture/pause", { headers: { origin } })).ok(),
+  ).toBeTruthy();
+  try {
+    await button(page, "Describe").click();
+    await button(page, "Cancel").click();
+    await expect(button(page, "Retry")).toBeVisible();
+  } finally {
+    await request.post("/fixture/resume", { headers: { origin } });
+  }
+});
+test("acknowledged upload stays usable while the library is unavailable", async ({
+  page,
+}, info) => {
+  await page.route("**/api/v1/prompts", (r) => r.abort());
+  await page.goto("/#/describe");
+  await expect(page.getByText(/Library unavailable/)).toBeVisible();
+  await upload(page, info.project.name + " offline.png");
+  await button(page, "Describe").click();
+  await expect(page.getByLabel("Generated prompt")).toHaveValue("A gold boat");
+});

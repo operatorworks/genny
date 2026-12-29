@@ -60,7 +60,7 @@ export function HeroStage({
   inspect: () => void;
   generation: Generation;
   edit: Editing;
-  reload: () => void;
+  reload: (response?: unknown) => void;
 }) {
   const batch = result?.batch;
   const slot = result?.batch.slots[result.index];

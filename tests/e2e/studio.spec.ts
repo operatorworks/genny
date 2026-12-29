@@ -49,6 +49,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   await page.getByRole("button", { name: "Manage references" }).click();
   for (const r of ["character", "pose", "scene", "prompt", "prompt2"]) {
     await role.selectOption(r.startsWith("prompt") ? "prompt" : r);
+    if (r === "prompt2") page.once("dialog", (d) => d.accept());
     await click("+ " + label + r);
   }
   await click("Close");

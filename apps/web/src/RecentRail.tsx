@@ -65,25 +65,21 @@ export function RecentRail({
   const [filter, setFilter] = useState("All");
   const match = (s: string) =>
     s.toLowerCase().includes(query.trim().toLowerCase());
-  const groups = Map.groupBy(
-    items.filter(
-      (b) =>
-        filter !== "Descriptions" &&
-        match(
-          [
-            b.snapshot.text,
-            b.snapshot.instruction,
-            ...b.snapshot.prompts.map((p) => p.name),
-          ].join(" "),
-        ),
-    ),
-    (b) =>
-      new Date(b.createdAt).toLocaleDateString(undefined, {
+  const groups = new Map<string, Batch[]>();
+  if (filter !== "Descriptions")
+    for (const batch of items) {
+      const { text, instruction, prompts } = batch.snapshot;
+      if (!match([text, instruction, ...prompts.map((p) => p.name)].join(" ")))
+        continue;
+      const day = new Date(batch.createdAt).toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
         year: "numeric",
-      }),
-  );
+      });
+      const group = groups.get(day);
+      if (group) group.push(batch);
+      else groups.set(day, [batch]);
+    }
   const saved = prompts?.filter(
     (p) => filter !== "Images" && !p.archived && match(p.name + " " + p.text),
   );

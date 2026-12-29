@@ -16,7 +16,7 @@ type Choice = { assetId: string; role: PromptRole; task?: Description };
 export function useDescription(
   active: boolean,
   reload: () => void,
-  refresh: () => Promise<void>,
+  uploaded: (asset: Asset) => void,
 ) {
   const [vision, ready] = useState<"checking" | "failed" | boolean>("checking");
   const [choice, set] = useState<Choice>({ assetId: "", role: "general" });
@@ -66,7 +66,7 @@ export function useDescription(
       form.set("role", "prompt-reference");
       form.set("name", file.name.slice(0, 120));
       const asset = await api<Asset>("assets", form);
-      void refresh().catch(() => {});
+      uploaded(asset);
       return { assetId: asset.id, role: choice.role };
     });
   }
@@ -139,7 +139,29 @@ export function DescribePanel({
   const row = [...jobs.review, ...jobs.recent, ...jobs.active].find(
     (j) => j.id === choice.task?.id,
   );
-  const job = row?.kind === "describe" ? row : choice.task;
+  // Active work can finish outside the first page of recent jobs.
+  const [detail, setDetail] = useState<Description>();
+  const taskId = choice.task?.id;
+  useEffect(() => {
+    if (!taskId || row) return;
+    let closed = false;
+    void api<Description>("jobs/describe/" + taskId)
+      .then((next) => {
+        if (!closed) setDetail(next);
+      })
+      .catch(() => {
+        /* The next job reconciliation retries the lookup. */
+      });
+    return () => {
+      closed = true;
+    };
+  }, [taskId, row, jobs]);
+  const job =
+    row?.kind === "describe"
+      ? row
+      : detail?.id === taskId
+        ? detail
+        : choice.task;
   const saved = prompts.find(
     (p) => p.id === reviews.tasks[job?.id ?? ""]?.savedPromptId,
   );

@@ -41,7 +41,7 @@ export function Action({
   intent?: string;
   success?: (result: JobSummary) => void;
   label: string;
-  reload: () => void;
+  reload: (response?: unknown) => void;
 }) {
   const mounted = useRef(false);
   useEffect(() => {
@@ -63,15 +63,16 @@ export function Action({
           pendingKeys.set(path, { intent, key });
           setBusy(true);
           report("");
+          let result;
           try {
-            const result = await api<JobSummary>(path, {}, key);
+            result = await api<JobSummary>(path, {}, key);
             if (mounted.current) success?.(result);
             if (pendingKeys.get(path)?.key === key) pendingKeys.delete(path);
           } catch (e) {
             report((e as Error).message);
           } finally {
             setBusy(false);
-            reload();
+            reload(result);
           }
         }}
       >
@@ -96,7 +97,7 @@ function draft(task: Task): ReviewEdit {
     text: task.editedText ?? task.generatedText ?? "",
   };
 }
-export function useReviews(saved: () => void) {
+export function useReviews(saved: (prompt: SavedPrompt) => void) {
   const [, render] = useState(0);
   const tasks = useRef<Record<string, Task>>({});
   const remember = useCallback((task: Task) => {
@@ -139,7 +140,7 @@ export function useReviews(saved: () => void) {
           editedName: prompt.name,
         };
         change(id);
-        saved();
+        saved(prompt);
         return prompt;
       } else
         remember(
@@ -163,7 +164,10 @@ export function useReviews(saved: () => void) {
         const remote = await api<Task>(path).catch(() => undefined);
         if (remote) {
           remember(remote);
-          if (edits.current[id]?.revision === local.revision)
+          if (
+            (remote.revision > local.revision || remote.savedPromptId) &&
+            edits.current[id]?.revision === local.revision
+          )
             change(id, { ...edits.current[id], conflict: true });
         }
       }
@@ -361,14 +365,16 @@ export function Jobs({
   batches,
   assets,
   navigate,
+  showLibrary,
   reload,
   describe,
 }: {
   jobs: JobLists & { cursor?: number };
   batches: Batch[];
   assets: Asset[];
+  showLibrary: () => void;
   navigate: (id: string, index?: number) => void;
-  reload: () => void;
+  reload: (response?: unknown) => void;
   describe: (job: Extract<JobSummary, { kind: "describe" }>) => void;
 }) {
   const [older, showOlder] = useState<Awaited<ReturnType<typeof recentJobs>>>();
@@ -458,7 +464,9 @@ export function Jobs({
                 />
               )}
               {row.review === "saved" && (
-                <a href="#/library">Saved to prompts</a>
+                <a href="#/library" onClick={showLibrary}>
+                  Saved to prompts
+                </a>
               )}
             </>
           )}

@@ -207,8 +207,28 @@ export function useStudioData(jobsOpen: boolean) {
     items,
     jobs,
     jobsDown,
+    rememberAsset(asset: Asset) {
+      generation.current++;
+      setLibrary((old) => ({
+        ...old,
+        assets: [asset, ...old.assets.filter((a) => a.id !== asset.id)],
+      }));
+    },
+    rememberPrompt(prompt: SavedPrompt) {
+      generation.current++;
+      setLibrary((old) => ({
+        ...old,
+        prompts: [prompt, ...old.prompts.filter((p) => p.id !== prompt.id)],
+      }));
+    },
     reloadMetadata: () => reloadMetadata.current(),
-    reloadJobs: () => reloadJobs.current(),
+    reloadJobs(response?: unknown) {
+      if (response) {
+        const batch = Batch.safeParse(response);
+        if (batch.success) setItems((old) => merge(old, [batch.data]));
+      }
+      reloadJobs.current();
+    },
     setItems,
     library,
     profiles,
