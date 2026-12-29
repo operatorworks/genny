@@ -171,3 +171,25 @@ export const Board = z.strictObject({
     .max(3),
 });
 export type Board = z.infer<typeof Board>;
+
+export const PoseRequest = z.strictObject({
+  assetId: z.uuid(),
+  expectedCount: count.optional(),
+});
+export const Candidates = z.array(z.array(joint.nullable()).length(33)).max(4);
+export const Extraction = z.strictObject({
+  width: side,
+  height: side,
+  origin: z.strictObject({
+    kind: z.literal("photo"),
+    assetId: z.uuid(),
+    hash,
+    detectorRevision: z.string(),
+  }),
+  candidates: z
+    .array(figure.pick({ id: true, joints: true }))
+    .min(1)
+    .max(4),
+  warnings: z.array(z.string()),
+});
+export type Extraction = z.infer<typeof Extraction>;

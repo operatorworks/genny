@@ -1,6 +1,7 @@
 import { roleName, type Asset, type SavedPrompt } from "@genny/contracts";
-import { applyCharacterProfile, unbindPhoto } from "./draft.js";
-import { CastEditor } from "./CastEditor.js";
+import { applyCharacterProfile } from "./draft.js";
+import { PoseEditor } from "./PoseEditor.js";
+import { PoseReview } from "./PoseReview.js";
 import {
   roles,
   base,
@@ -53,18 +54,7 @@ export function Composer({
     report("");
     update({ ...edit, draft: { ...draft, ...patch } });
   };
-  const typedBytes =
-    draft.cast &&
-    new TextEncoder().encode(
-      [
-        draft.freeText,
-        ...draft.cast.people,
-        draft.cast.signature,
-        ...draft.savedPromptIds.map(
-          (id) => library.prompts.find((p) => p.id === id)?.text,
-        ),
-      ].join(""),
-    ).byteLength;
+  const [posing, pose] = useState(false);
   const directions = draft.directives ?? ["", "", "", ""];
   let ordinal = parent ? 1 : 0;
   return (
@@ -74,7 +64,7 @@ export function Composer({
           {
             {
               grid: "Compose",
-              reroll: "Reroll",
+              reroll: draft.mapped ? "Repeat" : "Reroll",
               vary: "Variations",
               refine: "Edit",
             }[kind]
@@ -110,7 +100,7 @@ export function Composer({
           id="main-prompt"
           ref={kind === "refine" ? undefined : field}
           placeholder={
-            draft.cast
+            draft.mapped
               ? "Describe the setting and shared action (optional)…"
               : "Describe the image you have in mind…"
           }
@@ -153,6 +143,7 @@ export function Composer({
         <label>
           Model
           <select
+            disabled={!!draft.mapped}
             value={draft.model}
             onChange={(e) =>
               change({ model: e.target.value as RecipeDraft["model"] })
@@ -189,284 +180,237 @@ export function Composer({
             Use {modelName(base)}
           </button>
         )}
-        <details>
-          <summary>
-            References{" "}
-            <small>{count + draft.savedPromptIds.length} selected</small>
-          </summary>
-          <header>
-            <strong>References · {9 - count} left</strong>
-            <button onClick={open}>Browse library</button>
-          </header>
-          {!locked && library.presets.some((p) => !p.archived) && (
-            <label>
-              Character profile
-              <select
-                value=""
-                onChange={(e) => {
-                  const profile = library.presets.find(
-                    (p) => p.id === e.target.value,
-                  );
-                  if (!profile) return;
-                  let result = applyCharacterProfile(draft, profile, library);
-                  if (
-                    !result.error &&
-                    result.conflicts.length &&
-                    !window.confirm(
-                      "Replace " +
-                        result.conflicts.join(", ") +
-                        " with profile values? Cancel to keep current choices.",
-                    )
-                  )
-                    result = applyCharacterProfile(
-                      draft,
-                      profile,
-                      library,
-                      true,
-                    );
-                  if (result.error) report(result.error);
-                  else change(result.draft);
+        {kind === "grid" && (
+          <div className="row">
+            <button onClick={() => pose(true)}>
+              {draft.mapped ? "Edit pose" : "Pose"}
+            </button>
+            {draft.mapped && (
+              <button
+                onClick={() => {
+                  if (confirm("Remove the pose and all assignments?"))
+                    change({ mapped: undefined });
                 }}
               >
-                <option value="">Apply profile…</option>
-                {library.presets
-                  .filter((p) => !p.archived)
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
-          {draft.character.length > 0 &&
-            (draft.pose.length > 0 || draft.freeText.trim()) && (
-              <small>
-                Check for competing appearance details in the main prompt or
-                pose photo. Describe only the needed features with a scoped
-                prompt.
-              </small>
+                Remove pose
+              </button>
             )}
-          {(["savedPromptIds", ...roles] as const).map((r) =>
-            (draft[r] ?? []).map((id, i) => {
-              const ids = [...(draft[r] ?? [])],
-                asset = library.assets.find((a) => a.id === id),
-                prompt = library.prompts.find((p) => p.id === id);
-              return (
-                <div key={r + i} className="chip">
-                  {asset && <img alt="" src={asset.imageUrl} />}
-                  <span title={prompt?.text}>
-                    {r === "savedPromptIds"
-                      ? roleName(prompt?.role ?? "general") + " text"
-                      : ++ordinal + " · " + r}{" "}
-                    / {asset?.name ?? prompt?.name}
-                  </span>
-                  {r !== "savedPromptIds" && i > 0 && (
+          </div>
+        )}
+        {draft.mapped && (
+          <small>
+            {draft.mapped.scene.figures.length} people · Review required
+          </small>
+        )}
+        {!draft.mapped && (
+          <details>
+            <summary>
+              References{" "}
+              <small>{count + draft.savedPromptIds.length} selected</small>
+            </summary>
+            <header>
+              <strong>References · {9 - count} left</strong>
+              <button onClick={open}>Browse library</button>
+            </header>
+            {!locked && library.presets.some((p) => !p.archived) && (
+              <label>
+                Character profile
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const profile = library.presets.find(
+                      (p) => p.id === e.target.value,
+                    );
+                    if (!profile) return;
+                    let result = applyCharacterProfile(draft, profile, library);
+                    if (
+                      !result.error &&
+                      result.conflicts.length &&
+                      !window.confirm(
+                        "Replace " +
+                          result.conflicts.join(", ") +
+                          " with profile values? Cancel to keep current choices.",
+                      )
+                    )
+                      result = applyCharacterProfile(
+                        draft,
+                        profile,
+                        library,
+                        true,
+                      );
+                    if (result.error) report(result.error);
+                    else change(result.draft);
+                  }}
+                >
+                  <option value="">Apply profile…</option>
+                  {library.presets
+                    .filter((p) => !p.archived)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
+            {(["savedPromptIds", ...roles] as const).map((r) =>
+              (draft[r] ?? []).map((id, i) => {
+                const ids = [...(draft[r] ?? [])],
+                  asset = library.assets.find((a) => a.id === id),
+                  prompt = library.prompts.find((p) => p.id === id);
+                return (
+                  <div key={r + i} className="chip">
+                    {asset && <img alt="" src={asset.imageUrl} />}
+                    <span title={prompt?.text}>
+                      {r === "savedPromptIds"
+                        ? roleName(prompt?.role ?? "general") + " text"
+                        : ++ordinal + " · " + r}{" "}
+                      / {asset?.name ?? prompt?.name}
+                    </span>
+                    {r !== "savedPromptIds" && i > 0 && (
+                      <button
+                        aria-label="Move earlier"
+                        onClick={() => {
+                          [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+                          change({ [r]: ids });
+                        }}
+                      >
+                        ↑
+                      </button>
+                    )}
                     <button
-                      aria-label="Move earlier"
+                      aria-label="Remove"
                       onClick={() => {
-                        [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+                        ids.splice(i, 1);
                         change({ [r]: ids });
                       }}
                     >
-                      ↑
+                      ×
                     </button>
-                  )}
-                  <button
-                    aria-label="Remove"
-                    onClick={() => {
-                      ids.splice(i, 1);
-                      if (r === "character" && ids.length === 0 && draft.cast) {
-                        if (
-                          draft.cast.signature?.trim() &&
-                          !window.confirm(
-                            "Remove the character photo and discard its distinctive features?",
-                          )
-                        )
-                          return;
-                        change({
-                          character: ids,
-                          cast: unbindPhoto(draft.cast),
-                        });
-                      } else {
-                        change({ [r]: ids });
-                      }
-                    }}
-                  >
-                    ×
-                  </button>
-                </div>
-              );
-            }),
-          )}
-          {!locked &&
-            (
-              [
-                "pose",
-                "character",
-                "scene",
-                "outfit",
-                "object",
-                "savedPromptIds",
-              ] as const
-            ).map((key) => {
-              const entries = (
-                key === "savedPromptIds"
-                  ? library.prompts
-                  : library.assets.filter((a) => a.role === key)
-              ).filter(
-                (a) =>
-                  !a.archived &&
-                  (("text" in a && a.role === "general") ||
-                    !(draft[key] ?? []).includes(a.id)),
-              );
-              if (!entries.length) return null;
-              const label = {
-                pose: "Pose",
-                character: "Character",
-                scene: "Scene",
-                outfit: "Outfit",
-                object: "Object",
-                savedPromptIds: "Saved prompt",
-              }[key];
-              return (
-                <div className="picker" key={key}>
-                  <strong>{label}</strong>
-                  <div className="choices">
-                    {entries.map((a) => (
-                      <button
-                        type="button"
-                        key={a.id}
-                        aria-label={"Add " + label.toLowerCase() + " " + a.name}
-                        title={"text" in a ? a.text : a.name}
-                        onClick={() => report(add(a))}
-                      >
-                        {"imageUrl" in a && (
-                          <img loading="lazy" alt="" src={a.imageUrl} />
-                        )}
-                        <span>
-                          {"text" in a ? roleName(a.role) + " · " : ""}
-                          {a.name}
-                        </span>
-                        <b aria-hidden="true">+</b>
-                      </button>
-                    ))}
                   </div>
-                </div>
-              );
-            })}
-          {!count &&
-            !parent &&
-            !library.assets.some(
-              (a) => !a.archived && roles.some((role) => role === a.role),
-            ) && (
-              <small>
-                Add character, pose or scene photos and saved prompts.
-              </small>
+                );
+              }),
             )}
-        </details>
-        <details>
-          <summary>
-            People <small>{draft.cast?.people.length ?? "Add"}</small>
-          </summary>
-          <CastEditor
-            draft={draft}
-            assets={library.assets}
-            locked={locked}
-            onChange={(cast) => change({ cast })}
-          />
-          {draft.cast && profile && !locked && (
-            <small>
-              {typedBytes} bytes of text. People, scene, saved prompts,
-              instructions and directions share a {profile.maxPromptBytes} byte
-              limit per image. Preview to check the full size.
-            </small>
-          )}
-        </details>
-      </fieldset>
-      <details>
-        <summary>More</summary>
-        <fieldset disabled={busy || locked}>
-          {" "}
-          {draft.character.length > 0 && draft.pose.length > 0 && (
-            <>
-              <label>
-                Pose input
-                <select
-                  value={draft.poseMode ?? (locked ? "photo" : "guide")}
-                  onChange={(e) =>
-                    change({
-                      poseMode: e.target.value as RecipeDraft["poseMode"],
-                    })
-                  }
-                >
-                  <option value="guide">
-                    Pose guide · prioritize character
-                  </option>
-                  <option value="photo">Full pose photo</option>
-                </select>
-              </label>
-              <small>
-                {(draft.poseMode ?? (locked ? "photo" : "guide")) === "guide"
-                  ? "Use the character for identity and a simplified guide for body position."
-                  : "The pose photo can also influence appearance."}
-              </small>
-            </>
-          )}
-        </fieldset>
-        {kind !== "refine" && (
-          <details>
-            <summary>Variation directions</summary>
-            <small>
-              Leave all four blank for automatic directions, or fill in all
-              four.
-            </small>
-            {directions.map((d, i) => (
-              <textarea
-                key={i}
-                disabled={busy}
-                aria-label={"Direction " + (i + 1)}
-                value={d}
-                onChange={(e) => {
-                  const directives = [...directions];
-                  directives[i] = e.target.value;
-                  change({
-                    directives: directives.some((d) => d.trim())
-                      ? directives
-                      : undefined,
-                  });
-                }}
-              />
-            ))}
-            <button
-              disabled={busy}
-              onClick={() => change({ directives: undefined })}
-            >
-              Use automatic directions
-            </button>
+            {!locked &&
+              (
+                [
+                  "character",
+                  "scene",
+                  "outfit",
+                  "object",
+                  "savedPromptIds",
+                ] as const
+              ).map((key) => {
+                const entries = (
+                  key === "savedPromptIds"
+                    ? library.prompts
+                    : library.assets.filter((a) => a.role === key)
+                ).filter(
+                  (a) =>
+                    !a.archived &&
+                    (("text" in a && a.role === "general") ||
+                      !(draft[key] ?? []).includes(a.id)),
+                );
+                if (!entries.length) return null;
+                const label = {
+                  character: "Character",
+                  scene: "Scene",
+                  outfit: "Outfit",
+                  object: "Object",
+                  savedPromptIds: "Saved prompt",
+                }[key];
+                return (
+                  <div className="picker" key={key}>
+                    <strong>{label}</strong>
+                    <div className="choices">
+                      {entries.map((a) => (
+                        <button
+                          type="button"
+                          key={a.id}
+                          aria-label={
+                            "Add " + label.toLowerCase() + " " + a.name
+                          }
+                          title={"text" in a ? a.text : a.name}
+                          onClick={() => report(add(a))}
+                        >
+                          {"imageUrl" in a && (
+                            <img loading="lazy" alt="" src={a.imageUrl} />
+                          )}
+                          <span>
+                            {"text" in a ? roleName(a.role) + " · " : ""}
+                            {a.name}
+                          </span>
+                          <b aria-hidden="true">+</b>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            {!count &&
+              !parent &&
+              !library.assets.some(
+                (a) => !a.archived && roles.some((role) => role === a.role),
+              ) && (
+                <small>Add character or scene photos and saved prompts.</small>
+              )}
           </details>
         )}
-        <button disabled={!!issue || busy} onClick={() => void act(true)}>
-          Preview prompts
-        </button>
-        {prepared && (
-          <div className="prompt-preview">
-            <strong>Full prompts for this draft</strong>
-            {draft.cast && (
+      </fieldset>
+      {draft.mapped && generation.prepared && (
+        <PoseReview key={generation.prepared.key} generation={generation} />
+      )}
+      {!draft.mapped && (
+        <details>
+          <summary>More</summary>
+          {kind !== "refine" && (
+            <details>
+              <summary>Variation directions</summary>
               <small>
-                {Math.min(...prepared.preview.remainingBytes)} bytes remaining
-                in the longest prompt
+                Leave all four blank for automatic directions, or fill in all
+                four.
               </small>
-            )}
-            {prepared.preview.effectivePrompts.map((text, i) => (
-              <details key={i} open={i === 0}>
-                <summary>Image {i + 1}</summary>
-                <p>{text}</p>
-              </details>
-            ))}
-          </div>
-        )}
-      </details>{" "}
+              {directions.map((d, i) => (
+                <textarea
+                  key={i}
+                  disabled={busy}
+                  aria-label={"Direction " + (i + 1)}
+                  value={d}
+                  onChange={(e) => {
+                    const directives = [...directions];
+                    directives[i] = e.target.value;
+                    change({
+                      directives: directives.some((d) => d.trim())
+                        ? directives
+                        : undefined,
+                    });
+                  }}
+                />
+              ))}
+              <button
+                disabled={busy}
+                onClick={() => change({ directives: undefined })}
+              >
+                Use automatic directions
+              </button>
+            </details>
+          )}
+          <button disabled={!!issue || busy} onClick={() => void act(true)}>
+            Preview prompts
+          </button>
+          {prepared && (
+            <div className="prompt-preview">
+              <strong>Full prompts for this draft</strong>
+              {prepared.preview.effectivePrompts.map((text, i) => (
+                <details key={i} open={i === 0}>
+                  <summary>Image {i + 1}</summary>
+                  <p>{text}</p>
+                </details>
+              ))}
+            </div>
+          )}
+        </details>
+      )}
       {issue && <small role="status">{issue}</small>}
       {generation.error && !generation.uncertain && (
         <p role="alert">{generation.error}</p>
@@ -481,6 +425,36 @@ export function Composer({
           <a href="#/library">Check recent results</a>{" "}
           <button onClick={generation.discard}>Discard pending request</button>
         </p>
+      )}
+      {posing && (
+        <PoseEditor
+          value={draft.mapped}
+          assets={library.assets}
+          close={() => pose(false)}
+          reload={generation.reload}
+          save={(mapped) => {
+            if (
+              !draft.mapped &&
+              (count || draft.savedPromptIds.length || draft.directives) &&
+              !confirm(
+                "Replace ordinary references and directions with this pose?",
+              )
+            )
+              return;
+            update({
+              ...edit,
+              draft: {
+                model: turbo,
+                character: [],
+                scene: [],
+                savedPromptIds: [],
+                freeText: draft.freeText,
+                mapped,
+              },
+            });
+            pose(false);
+          }}
+        />
       )}
     </aside>
   );

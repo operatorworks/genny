@@ -168,7 +168,6 @@ export async function planGripEdits(
         model: turbo,
         character: [],
         scene: [],
-        pose: [],
         savedPromptIds: [],
         freeText,
       },

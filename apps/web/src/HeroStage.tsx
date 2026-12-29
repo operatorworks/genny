@@ -145,22 +145,35 @@ export function HeroStage({
       <div className="dock">
         <button
           className="primary"
-          disabled={g.busy || (!g.uncertain && !!g.issue)}
+          disabled={
+            g.busy ||
+            (!g.uncertain &&
+              (!!g.issue ||
+                (!!edit.draft.mapped && !!g.prepared && !g.approved)))
+          }
           onClick={() => void g.act()}
         >
           {g.busy
             ? "Working…"
             : g.uncertain
               ? "Retry acknowledgement"
-              : edit.kind === "refine"
-                ? "Generate edit (1)"
-                : "Generate 4"}
+              : edit.draft.mapped
+                ? !g.prepared
+                  ? "Review pose"
+                  : edit.kind === "reroll"
+                    ? "Repeat (1)"
+                    : "Generate pose (1)"
+                : edit.kind === "refine"
+                  ? "Generate edit (1)"
+                  : "Generate 4"}
         </button>
         {result && (
           <>
             <button
               disabled={
                 g.blocked ||
+                !!batch?.snapshot.region ||
+                !!batch?.snapshot.draft.mapped ||
                 !slot?.outputId ||
                 (edit.kind === "refine" && edit.parent === slot.outputId)
               }

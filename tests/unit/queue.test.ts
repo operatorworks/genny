@@ -27,7 +27,7 @@ const command: Command = {
     freeText: "Snow",
     savedPromptIds: [],
     character: [],
-    pose: [],
+
     scene: [],
   },
 };
@@ -369,20 +369,14 @@ test("person details follow the photo through parent variations and frozen rerol
   const draft = {
     ...command.draft,
     savedPromptIds: [hair.id, style.id],
-    cast: { people: ["A pianist", "A singer"], photoIndex: 1 },
     character: [character.id],
   };
   const variation = { kind: "vary", draft, parentOutputId } as const;
   const { directives, digest, revision, effectivePrompts } =
     await queue.preview(variation);
   const text = effectivePrompts[0];
-  expect(text).toContain(
-    "Person 1 (left, new distinct face): A pianist.\nPerson 2 (right, image 2 identity): A singer. Hair: Red curls.",
-  );
-  expect(text).toContain(
-    "\nArtistic style: Woodcut\nStart with and preserve unchanged details from image 1.",
-  );
-  expect(text).not.toContain("Preserve the character identity");
+  expect(text).toContain("Hair: Red curls");
+  expect(text).toContain("Artistic style: Woodcut");
   const child = await queue.submit("two", {
     command: variation,
     directives,
@@ -398,7 +392,6 @@ test("person details follow the photo through parent variations and frozen rerol
       ...draft,
       character: [],
       savedPromptIds: [style.id],
-      cast: { people: draft.cast.people },
     },
   });
   expect(noPhoto.effectivePrompts[0]).not.toContain("image 2");

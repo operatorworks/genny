@@ -1,69 +1,96 @@
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import sharp from "sharp";
+import { Candidates, Extraction, PoseRequest } from "@genny/contracts";
 import { Problem } from "../common.js";
-
-export async function poseGuide(image: Buffer) {
-  const python = process.env.GENNY_POSE_PYTHON;
-  if (!python) {
-    // Portable outline for installations without the landmark detector.
-    const reduced = await sharp(image)
-      .greyscale()
-      .resize(96, 96, { fit: "inside" })
-      .blur(1)
-      .png()
-      .toBuffer();
-    return sharp(reduced)
-      .convolve({
-        width: 3,
-        height: 3,
-        kernel: [-1, -1, -1, -1, 8, -1, -1, -1, -1],
-        scale: 1,
-      })
-      .negate()
-      .resize(512, 512, { fit: "inside" })
-      .png()
-      .toBuffer();
-  }
-  return new Promise<Buffer>((resolve, reject) => {
-    const child = execFile(
-      python,
-      [
-        "-IB",
-        fileURLToPath(new URL("../../../../deploy/pose.py", import.meta.url)),
-      ],
-      {
-        env: {
-          PATH: "/usr/bin:/bin",
-          OPENBLAS_NUM_THREADS: "1",
-          OMP_NUM_THREADS: "1",
-        },
-        encoding: "buffer",
-        timeout: 30000,
-        killSignal: "SIGKILL",
-        maxBuffer: 1024 * 1024,
-      },
-      (err, out) => {
-        if (err?.code === 2)
-          return reject(
-            new Problem(
-              422,
-              "pose",
-              "No clear pose found. Choose another photo or select Full pose photo.",
-            ),
-          );
-        if (err || !out.length)
-          return reject(
-            new Problem(
-              503,
-              "pose",
-              "Pose extraction failed. Try again or select Full pose photo.",
-            ),
-          );
-        resolve(out);
-      },
+import type { Store } from "../store.js";
+let busy = false;
+const unavailable = () =>
+  new Problem(
+    503,
+    "detector",
+    "Pose detector unavailable. Retry or start blank.",
+  );
+export async function extractPose(store: Store, body: unknown) {
+  const { assetId, expectedCount } = PoseRequest.parse(body);
+  const { asset, hash } = store.input(assetId);
+  if (asset.role !== "pose" || asset.archived)
+    throw new Problem(422, "pose", "Choose an active pose photo.");
+  const python = process.env.GENNY_POSE_PYTHON,
+    model = process.env.GENNY_POSE_MODEL;
+  if (!python || !model) throw unavailable();
+  if (busy)
+    throw new Problem(
+      503,
+      "pose_busy",
+      "Another photo is being analyzed. Retry shortly.",
     );
-    child.stdin!.on("error", () => {});
-    child.stdin!.end(image);
-  });
+  busy = true;
+  try {
+    const bytes = store.image(assetId);
+    const raw = await new Promise<string>((resolve, reject) => {
+      const child = execFile(
+        python,
+        [
+          "-IB",
+          fileURLToPath(new URL("../../../../deploy/pose.py", import.meta.url)),
+          model,
+        ],
+        {
+          env: {
+            PATH: "/usr/bin:/bin",
+            OPENBLAS_NUM_THREADS: "1",
+            OMP_NUM_THREADS: "1",
+          },
+          timeout: 30000,
+          killSignal: "SIGKILL",
+          maxBuffer: 128 * 1024,
+        },
+        (err, out) => (err ? reject(unavailable()) : resolve(out)),
+      );
+      child.stdin?.on("error", () => {}).end(bytes);
+    });
+    const people = Candidates.parse(JSON.parse(raw));
+    if (!people.some((j) => j.some(Boolean)))
+      throw new Problem(
+        422,
+        "pose",
+        "No usable person found. Try another photo or start blank.",
+      );
+    const warnings: string[] = [];
+    if (people.length > 3)
+      warnings.push(
+        "Four or more people detected. Remove extra candidates before assigning portraits.",
+      );
+    if (expectedCount && people.length !== expectedCount)
+      warnings.push(
+        "Detected " +
+          people.length +
+          " people. Adjust figures or change the target.",
+      );
+    if (
+      people.some((j) =>
+        [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].some(
+          (i) => (j[i]?.confidence ?? 0) < 0.75,
+        ),
+      )
+    )
+      warnings.push("Check missing or low-confidence joints.");
+    return Extraction.parse({
+      width: asset.width,
+      height: asset.height,
+      origin: {
+        kind: "photo",
+        assetId,
+        hash,
+        detectorRevision: "mediapipe-0.10.18-full-f16-v1-5134a3aa",
+      },
+      candidates: people.map((joints) => ({ id: randomUUID(), joints })),
+      warnings,
+    });
+  } catch (e) {
+    throw e instanceof Problem ? e : unavailable();
+  } finally {
+    busy = false;
+  }
 }

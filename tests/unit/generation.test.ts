@@ -4,13 +4,13 @@ import { generation, type Editing } from "../../apps/web/src/useGeneration.js";
 const draft = {
   freeText: "Harbor",
   character: [],
-  pose: [],
+
   scene: [],
   savedPromptIds: [],
   model: base,
 } as const;
 const edit: Editing = {
-  draft: { ...draft, character: [], pose: [], scene: [], savedPromptIds: [] },
+  draft: { ...draft, character: [], scene: [], savedPromptIds: [] },
   kind: "grid",
   instruction: "",
 };
@@ -29,7 +29,7 @@ test("qualifies exact counts including a finished parent", () => {
   };
   expect(prepare(branch).profile?.count).toBe(1);
   expect(
-    prepare({ ...branch, draft: { ...edit.draft, pose: ["pose"] } }).profile
+    prepare({ ...branch, draft: { ...edit.draft, scene: ["scene"] } }).profile
       ?.count,
   ).toBe(2);
   expect(prepare({ ...branch, parent: "upload" }).command).toBeUndefined();
@@ -37,8 +37,7 @@ test("qualifies exact counts including a finished parent", () => {
 });
 test("invalid people and missing source block submission, reroll sends no mutable draft", () => {
   expect(
-    prepare({ ...edit, draft: { ...edit.draft, cast: { people: ["", ""] } } })
-      .command,
+    prepare({ ...edit, draft: { ...edit.draft, directives: [""] } }).command,
   ).toBeUndefined();
   expect(
     prepare({ ...edit, kind: "reroll", source: "missing" }).command,

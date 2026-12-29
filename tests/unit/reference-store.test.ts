@@ -56,7 +56,7 @@ test("refuses a populated legacy library, preserving pending retries and snapsho
     draft: {
       model: base,
       character: [asset],
-      pose: [],
+
       scene: [],
       savedPromptIds: [prompt],
       freeText: "",

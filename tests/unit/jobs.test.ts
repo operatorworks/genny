@@ -50,7 +50,7 @@ test("one dispatch sequence orders mixed work, a blocked edit holds its place", 
     draft: {
       model: base,
       character: [asset.id],
-      pose: [],
+
       scene: [],
       savedPromptIds: [],
       freeText: "A cat",

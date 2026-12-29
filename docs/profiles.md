@@ -87,7 +87,7 @@ Use Python 3.11 or later for this command. Lock down the directory before starti
 | Role | Candidate representation | Decision pending evidence |
 | --- | --- | --- |
 | Character | Photo | Hold for identity and donor-conflict trials |
-| Pose | Guide and photo | Hold both for posture, identity and guide leakage |
+| Pose | One prepared composite | Turbo Heretic count 1 edit only. Check the [binding trial](heretic-binding.md) |
 | Scene | Photo | Hold for setting and background leakage |
 | General | Whole-image text | Hold for comparison with manual intent |
 | Outfit | Text and isolated photo | Hold both for cut, pattern and identity |
@@ -100,7 +100,7 @@ Use Python 3.11 or later for this command. Lock down the directory before starti
 | Object | Text and isolated photo | Hold both for shape, material and identity |
 | Palette | Text | Hold for color and relative coverage |
 
-Run the [private benchmark](reference-benchmark.md) in a disposable deployment. Include a conflicting pose donor with and without competing general prose, a profile versus equivalent manual selections, and a combined character, pose, outfit and expression. Check a Turbo draft followed by a base edit only when separately qualified. Use two independent cases per representation with four fixed directions and matched controls. Require both target cues on at least six of eight tiles and an improvement of two over control, seven identity matches where present, zero donor substitutions, at most one unwanted secondary cue and at most one lost identity match versus control. Repeat ambiguous or ceiling cases. Prefer text unless an isolated photo demonstrates an exact-detail benefit. Remove failed paths before release and retain historical replay.
+Run the [private benchmark](reference-benchmark.md) in a disposable deployment. Include a conflicting scene donor with and without competing general prose, a profile versus equivalent manual selections, and a combined character, pose, outfit and expression. Check a Turbo draft followed by a base edit only when separately qualified. Use two independent cases per representation with four fixed directions and matched controls. Require both target cues on at least six of eight tiles and an improvement of two over control, seven identity matches where present, zero donor substitutions, at most one unwanted secondary cue and at most one lost identity match versus control. Repeat ambiguous or ceiling cases. Prefer text unless an isolated photo demonstrates an exact-detail benefit. Remove failed paths before release and retain historical replay.
 
 The current vision admission floor is the same 36 GiB above the 35 GiB reserve as generation. Before rollout measure multiple cold and warm runs, including a large allowed image. Raise the vision allowance to at least the rounded-up peak drop plus 4 GiB if greater. Repeat qualification after changes. Stop on any reserve breach, lost isolation or guard activation.
 

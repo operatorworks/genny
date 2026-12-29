@@ -124,8 +124,7 @@ export function validate(cases) {
       assert(cmd.draft && !cmd.draft.directives);
       assert.deepEqual(cmd, spec.command);
       assert(cmd.kind === "grid" || c.comparison);
-      if (cmd.draft.character.length && cmd.draft.pose.length)
-        assert(cmd.draft.poseMode);
+      assert(!cmd.draft.mapped);
       id.parse(spec.profileId);
       hash.parse(spec.revision);
       const ids = [
@@ -133,12 +132,6 @@ export function validate(cases) {
         ...roles.flatMap((r) => cmd.draft[r] ?? []),
       ].filter(Boolean);
       assert.deepEqual(ids, spec.inputs);
-      if (
-        cmd.draft.character.length &&
-        cmd.draft.pose.length &&
-        cmd.draft.poseMode !== "photo"
-      )
-        hash.parse(spec.guideHash);
       assert(
         Array.isArray(spec.bindings) &&
           spec.bindings.every((x) => typeof x === "string" && x.trim()),
@@ -201,7 +194,7 @@ export function validatePairs(cases) {
       assert.notEqual(a.review.assetId, b.review.assetId);
     if (a.role === "outfit" || a.role === "object")
       assert(group.some((c) => c.exactDetail === true));
-    if (!["character", "pose", "scene", "general"].includes(a.role))
+    if (!["character", "scene", "general"].includes(a.role))
       assert(group.some((c) => c.conflictingDonor === true && c.identity));
   }
 }
@@ -221,7 +214,6 @@ function withoutRole(c) {
     assert(!c.control.command.draft[c.role]?.length);
     if (c.control.command.draft[c.role]) draft[c.role] = [];
     else delete draft[c.role];
-    if (!draft.character.length || !draft.pose.length) delete draft.poseMode;
   } else assert.fail("Missing extraction");
   return command;
 }

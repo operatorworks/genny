@@ -1,6 +1,5 @@
 import {
   roles,
-  type Cast,
   imageIds,
   type RecipeSnapshot,
   type Asset,
@@ -33,10 +32,6 @@ export function editSnapshot({ draft, prompts }: RecipeSnapshot) {
   };
 }
 
-export function unbindPhoto(cast: Cast): Cast {
-  return { ...cast, photoIndex: undefined, signature: undefined };
-}
-
 type Selection = { draft: RecipeDraft; conflicts: string[]; error?: string };
 function applyEntry(
   draft: RecipeDraft,
@@ -48,23 +43,16 @@ function applyEntry(
   const next = { ...draft };
   if (entry.archived || role === "output" || role === "prompt-reference")
     return { draft, conflicts, error: "Reference unavailable." };
+  if (draft.mapped || role === "pose")
+    return {
+      draft,
+      conflicts,
+      error: "Choose portraits and a pose from the Pose editor.",
+    };
   const same = (id: string) =>
     library.prompts.some((p) => p.id === id && p.role === role);
   const ids = draft.savedPromptIds;
-  if (draft.cast && !("text" in entry)) {
-    if (role !== "character")
-      return {
-        draft,
-        conflicts,
-        error:
-          "Describe the scene and each person's outfit and pose in text when using people.",
-      };
-    if (draft.character.length && !draft.character.includes(id))
-      conflicts.push("character photo and its identifying details");
-    next.character = [id];
-    if (!draft.character.includes(id))
-      next.cast = { ...draft.cast, signature: undefined };
-  } else if (role === "general" && "text" in entry) {
+  if (role === "general" && "text" in entry) {
     next.freeText = entry.text;
     next.savedPromptIds = ids.filter((id) => !same(id));
   } else {
@@ -79,7 +67,7 @@ function applyEntry(
       next.savedPromptIds = ids.filter((id) => !same(id));
       if ("text" in entry)
         next.savedPromptIds.splice(index === -1 ? ids.length : index, 0, id);
-    } else if (role === "character" || role === "scene" || role === "pose") {
+    } else if (role === "character" || role === "scene") {
       if (!draft[role].includes(id)) next[role] = [...draft[role], id];
     }
   }
@@ -161,11 +149,7 @@ export function applyCharacterProfile(
       library,
     );
     if (character || result.conflicts.length) {
-      conflicts.push(
-        character && draft.cast?.signature
-          ? "character photo and distinctive features"
-          : role,
-      );
+      conflicts.push(role);
       if (keep) continue;
     }
     if (result.error) return { draft, conflicts, error: result.error };

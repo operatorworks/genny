@@ -52,7 +52,7 @@ const command = {
     model: "qwen-image-21",
     freeText: "test",
     character: [],
-    pose: [],
+
     scene: [],
     savedPromptIds: [],
   },

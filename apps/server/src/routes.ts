@@ -1,3 +1,5 @@
+import { handPlans, handImage } from "./handTools.js";
+import { extractPose } from "./inference/pose.js";
 import Fastify, { type FastifyRequest } from "fastify";
 import multipart from "@fastify/multipart";
 import files from "@fastify/static";
@@ -227,6 +229,19 @@ export function routes(
   });
   app.post(api + "character-profiles", async (req) =>
     store.createProfile(CreateCharacterProfile.parse(req.body)),
+  );
+  app.post(api + "pose/extract", (req) => extractPose(store, req.body));
+  app.post(api + "batches/:id/hands", (req) =>
+    handPlans(
+      store,
+      params.parse(req.params).id,
+      z.strictObject({ mirror: z.boolean() }).parse(req.body).mirror,
+    ),
+  );
+  app.get(api + "batches/:id/composite", async (req, reply) =>
+    reply
+      .type("image/png")
+      .send(await handImage(store, params.parse(req.params).id, req.query)),
   );
   app.post(api + "preview", (req) => queue.preview(Command.parse(req.body)));
   app.get(api + "batches/:id", async (req) =>

@@ -26,7 +26,7 @@ function empty(): Editing {
       freeText: "",
       savedPromptIds: [],
       character: [],
-      pose: [],
+
       scene: [],
       outfit: [],
       object: [],
@@ -342,7 +342,11 @@ function Studio() {
           className="create"
           ref={workspace}
           onKeyDown={(e) => {
-            if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+            if (
+              !(e.target as Element).closest("dialog") &&
+              (e.ctrlKey || e.metaKey) &&
+              e.key === "Enter"
+            ) {
               e.preventDefault();
               void generation.act();
             }
@@ -399,6 +403,8 @@ function Studio() {
       )}
       {modal?.kind === "result" && result && batchDraft && (
         <ResultInspector
+          reload={reloadJobs}
+          items={items}
           {...result}
           pick={inspect}
           batchDraft={batchDraft}

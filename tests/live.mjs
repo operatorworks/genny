@@ -41,11 +41,15 @@ const api = async (path, data, key) =>
   (await request(prefix + path, data, key)).json();
 const profiles = await api("profiles");
 const inputs = JSON.parse(process.env.GENNY_FIXTURES);
-const roles = ["character", "pose", "scene"];
-for (const role of roles) assert(inputs[role]?.length === 3);
+const roles = ["character", "scene", "outfit", "object"];
+for (const role of roles)
+  assert(
+    inputs[role]?.length ===
+      { character: 4, scene: 3, outfit: 1, object: 1 }[role],
+  );
 const empty = {
   character: [],
-  pose: [],
+
   scene: [],
   freeText: "A quiet afternoon in late summer",
   savedPromptIds: [],

@@ -53,7 +53,7 @@ Use a JSON array. The following abbreviated example shows one character pair. Su
         "kind": "grid",
         "draft": {
           "model": "qwen-image-21",
-          "character": [], "pose": [], "scene": [],
+          "character": [], "scene": [],
           "savedPromptIds": [], "freeText": "A portrait"
         }
       },
@@ -67,7 +67,7 @@ Use a JSON array. The following abbreviated example shows one character pair. Su
         "kind": "grid",
         "draft": {
           "model": "qwen-image-21",
-          "character": ["<character UUID>"], "pose": [], "scene": [],
+          "character": ["<character UUID>"], "scene": [],
           "savedPromptIds": [], "freeText": "A portrait"
         }
       },
@@ -80,13 +80,13 @@ Use a JSON array. The following abbreviated example shows one character pair. Su
 ]
 ```
 
-Use one control grid and one treatment grid of four tiles each per independent case, holding draft, directions and other references constant except for the tested role. Omit draft directives. List every expected image UUID in order, starting with any parent, then character, pose, scene, outfit and object. Include exact role and numbered-image clauses in bindings. Pin each arm to its expected profile and revision. The result files record profile changes, settings, prepared byte totals, prompt lengths and first and last observed completion times including interruptions.
+Use one control grid and one treatment grid of four tiles each per independent case, holding draft, directions and other references constant except for the tested role. Omit draft directives. List every expected image UUID in order, starting with any parent, then character, scene, outfit and object. Include exact role and numbered-image clauses in bindings. Pin each arm to its expected profile and revision. The result files record profile changes, settings, prepared byte totals, prompt lengths and first and last observed completion times including interruptions.
 
-Start with the same distinct character and pose donor against character alone in both guide and photo modes. Repeat both with competing general prose. Use separate representation names for each condition. Specify poseMode explicitly for mixed pose and supply guideHash for the prepared guide PNG. Check posture separately from identity. Include character against text, scene against no scene and general against manual intent. Next cover outfit, body, expression, composition and style, then lighting, hair, object and palette. For each new role include a conflicting donor paired with a character and mark conflictingDonor true. For outfit and object use both scoped text and isolated images on matched subjects and mark exactDetail true on the detail case in each group.
+Use ordinary character, scene, outfit and object inputs for the image benchmark. Pose extraction and mapped Heretic shots have a separate [private qualification procedure](heretic-binding.md). The live capacity fixture uses four characters, three scenes, one outfit and one object.
 
 For extraction set review to an object with assetId of the prompt-reference and text containing the owner's intended reviewed wording. Use the same starting savedPromptIds in both arms. The runner requests the tested role, pauses with a private .review file and requires human comparison of generated and proposed text. Inspect for invented or unrelated details. To approve, rename that file to .approved and resume. If wording must change, reject the case and prepare a fresh fixture with the corrected wording. A scoped save adds the returned prompt ID to treatment. General replaces freeText. The source stays out of the image list. The .describe record retains the generated wording and whether it needed correction.
 
-Use comparison values `intent`, `profile`, `combined` or `turbo-parent` for supplemental owner comparisons with independent arm commands. Include a manual draft and its equivalent profile expansion, then character with pose, outfit and expression. For optional Turbo use a text-only grid and the resulting output ID in a separate base vary or refine comparison fixture. Record original parent hash and preserved details. Compare the compiled profile draft against the manual selections before submitting. Qualification of a representation requires its two scored pairs. Supplemental cases receive independent owner verdicts.
+Use comparison values `intent`, `profile`, `combined` or `turbo-parent` for supplemental owner comparisons with independent arm commands. Include a manual draft and its equivalent profile expansion, then character with scene, outfit and expression. For optional Turbo use a text-only grid and the resulting output ID in a separate base vary or refine comparison fixture. Record original parent hash and preserved details. Compare the compiled profile draft against the manual selections before submitting. Qualification of a representation requires its two scored pairs. Supplemental cases receive independent owner verdicts.
 
 ## Execution and recovery
 

@@ -42,7 +42,7 @@ test("legacy drafts parse without changing history and new selections are strict
   const draft = {
     model: base,
     character: [],
-    pose: [],
+
     scene: [],
     savedPromptIds: [id],
     freeText: "",

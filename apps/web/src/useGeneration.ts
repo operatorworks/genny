@@ -8,11 +8,11 @@ import {
   type Command,
   type QualifiedProfile,
   type Preview,
-  type RecipeDraft,
+  RecipeDraft,
   type Submit,
 } from "@genny/contracts";
 import { useLayoutEffect, useRef, useState } from "react";
-import { castIssues } from "./CastEditor.js";
+
 import type { Library } from "./ReferenceLibrary.js";
 import { api, ApiError } from "./api.js";
 export type Editing = {
@@ -35,12 +35,18 @@ export function generation(
   items: Batch[],
 ) {
   const { kind, draft, parent, instruction } = edit;
-  const count = roles.flatMap((r) => imageIds(draft, r)).length;
+  const count = draft.mapped
+    ? 1
+    : roles.flatMap((r) => imageIds(draft, r)).length;
   const total = count + Number(!!parent);
   const profile = profiles.find(
-    (p) => p.model === draft.model && p.count === total,
+    (p) =>
+      p.model === draft.model &&
+      p.count === total &&
+      (!draft.mapped || p.action === "edit"),
   );
   const switchToBase =
+    !draft.mapped &&
     draft.model === turbo &&
     kind !== "reroll" &&
     !profile?.available &&
@@ -60,17 +66,21 @@ export function generation(
       return "Shorten the main prompt to 2048 characters or replace it.";
     if (draft.directives && !Directives.safeParse(draft.directives).success)
       return "Give all four directions distinct text, up to 2048 characters each.";
-    const [problem] = kind === "reroll" ? [] : castIssues(draft);
-    if (problem) return problem;
+    if (draft.mapped) {
+      const { scene, bindings } = draft.mapped;
+      if (kind !== "grid" && kind !== "reroll")
+        return "Start a new pose or repeat the saved result.";
+      if (scene.expectedCount && scene.expectedCount !== scene.figures.length)
+        return "Match the figure count or revise the target.";
+      if (bindings.length !== scene.figures.length)
+        return "Assign one portrait to each figure.";
+      if (!RecipeDraft.safeParse(draft).success)
+        return "Check torso joints, distinct portraits and directions.";
+    }
     if (count > 9) return "Remove references to keep nine or fewer.";
     if (switchToBase)
       return "Turbo unavailable for these inputs. Switch to base Qwen to keep your references.";
-    if (
-      !total &&
-      !draft.freeText.trim() &&
-      !draft.savedPromptIds.length &&
-      !draft.cast
-    )
+    if (!total && !draft.freeText.trim() && !draft.savedPromptIds.length)
       return "Write a prompt or add a reference.";
     if (kind === "refine" && !instruction.trim())
       return "Describe the change to make.";
@@ -114,7 +124,20 @@ export function useGeneration(
   const state = generation(edit, profiles, items);
   const { profile, command } = state;
   const { draft } = edit;
+  const origin = draft.mapped?.scene.origin;
+  const refs =
+    draft.mapped && edit.kind !== "reroll"
+      ? [
+          ...draft.mapped.bindings.map((b) => b.characterAssetId),
+          ...(origin?.kind === "photo" ? [origin.assetId] : []),
+        ].map((id) => library.assets.find((a) => a.id === id && !a.archived))
+      : [];
+  if (refs.some((a) => !a))
+    state.issue = "Restore or replace unavailable pose and portrait photos.";
+  if (state.issue) state.command = undefined;
   const selection = JSON.stringify([
+    refs,
+    profile,
     draft.savedPromptIds.map((id) => library.prompts.find((p) => p.id === id)),
     roles
       .flatMap((role) => imageIds(draft, role))
@@ -124,6 +147,7 @@ export function useGeneration(
   ]);
 
   const [preview, previewed] = useState<Request>();
+  const [approved, approve] = useState<string>();
   const [pending, freeze] = useState<Request>();
   const [error, report] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -132,10 +156,12 @@ export function useGeneration(
   const sending = useRef(false);
   useLayoutEffect(() => {
     epoch.current++;
+    approve(undefined);
     previewed(undefined);
   }, [edit, selection]);
   async function act(previewOnly = false) {
-    if (sending.current || (pending ? previewOnly : !command)) return;
+    if (sending.current || (pending ? previewOnly : !command || !!state.issue))
+      return;
     sending.current = true;
     working(true);
     report("");
@@ -160,8 +186,15 @@ export function useGeneration(
           },
         };
         previewed(request);
+        if (draft.mapped) return;
       }
-      if (!request || previewOnly) return;
+      if (
+        !request ||
+        previewOnly ||
+        (!pending && draft.mapped && approved !== request.body.digest)
+      )
+        return;
+      approve(undefined);
       freeze(request);
       const batch = await api<Batch>("batches", request.body, request.key);
       freeze(undefined);
@@ -204,6 +237,9 @@ export function useGeneration(
     error,
     conflict,
     reload,
+    approved: !!preview && approved === preview.body.digest,
+    approve: (value: boolean) =>
+      approve(value ? preview?.body.digest : undefined),
     prepared: preview,
   };
 }

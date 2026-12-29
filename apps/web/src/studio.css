@@ -134,8 +134,7 @@ p {
   margin: 10px 0;
   white-space: pre-wrap;
 }
-[role="alert"],
-.cast-over {
+[role="alert"] {
   color: #ffbc98;
 }
 #root > p {
@@ -174,8 +173,6 @@ details[open] {
 header,
 .row,
 .chip,
-.cast-header,
-.cast-row-head,
 .prompt-actions,
 .meta,
 .tools,
@@ -187,9 +184,7 @@ header,
 }
 header,
 .tools,
-.prompt-actions,
-.cast-header,
-.cast-row-head {
+.prompt-actions {
   justify-content: space-between;
 }
 header {
@@ -282,14 +277,11 @@ aside {
   border-radius: 8px;
   object-fit: cover;
 }
-.chip button,
-.cast-row-controls button {
+.chip button {
   padding: 5px;
   min-width: 34px;
 }
 .picker,
-.cast-row,
-.cast-photo,
 .job,
 article,
 .batch-prompt {
@@ -312,19 +304,6 @@ article,
 }
 .choices b {
   margin-left: auto;
-}
-.cast-row-head,
-.cast-header {
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-.cast-badge {
-  margin-left: 6px;
-  color: var(--muted);
-}
-.cast-row-controls {
-  display: flex;
-  gap: 4px;
 }
 .prompt-actions {
   margin-bottom: 12px;
@@ -572,7 +551,6 @@ dialog > header {
   select,
   textarea,
   summary,
-  .cast-row-controls button,
   .chip button {
     min-height: 44px;
     min-width: 44px;
@@ -844,4 +822,130 @@ aside label[for="main-prompt"] {
 }
 .create {
   overflow-anchor: none;
+}
+.pose-editor {
+  width: min(1160px, 96vw);
+  max-width: 96vw;
+  max-height: 95dvh;
+}
+.pose-editor fieldset,
+.pose-layout > * {
+  min-width: 0;
+}
+.pose-controls,
+.pose-layout {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+  margin-top: 12px;
+}
+.pose-controls {
+  grid-template-columns: auto 90px minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+}
+.pose-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 32%);
+}
+.pose-scroll {
+  overflow: auto;
+  max-height: 65dvh;
+  background: #101822;
+  border-radius: 12px;
+}
+.pose-scroll svg {
+  display: block;
+  max-width: none;
+  user-select: none;
+}
+.pose-scroll g > * {
+  touch-action: none;
+  cursor: grab;
+}
+.pose-tray {
+  display: grid;
+  gap: 10px;
+  max-height: 70dvh;
+  overflow: auto;
+}
+.pose-tray img {
+  width: 32px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 5px;
+}
+.pose-person,
+.pose-tray button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.pose-editor [aria-pressed="true"] {
+  border-color: #64e5ff;
+  background: #224256;
+  color: white;
+}
+.pose-editor input,
+.pose-editor select,
+.pose-controls > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.pose-editor input[type="checkbox"],
+.prompt-preview input[type="checkbox"] {
+  width: auto;
+}
+.pose-editor .row {
+  flex-wrap: wrap;
+}
+.pose-editor fieldset:disabled svg {
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  .pose-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pose-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pose-tray {
+    max-height: none;
+    overflow: visible;
+  }
+  .pose-scroll {
+    max-height: 49dvh;
+  }
+}
+.comparison {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  max-height: 60dvh;
+  background: #111;
+}
+.comparison :is(div, svg, img) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.comparison i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid white;
+  pointer-events: none;
+}
+.inspector section {
+  min-width: 0;
+}
+
+.pose-layout.collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pose-layout.collapsed .pose-tray {
+  display: none;
 }

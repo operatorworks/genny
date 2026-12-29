@@ -72,6 +72,15 @@ test("stage, keyboard, third result and explicit Turbo edit switch", async ({
   page,
   request,
 }, info) => {
+  await page.route("**/api/v1/profiles", async (route) => {
+    const rows = await (await route.fetch()).json();
+    await route.fulfill({
+      json: rows.filter(
+        (r: { model: string; count: number }) =>
+          r.model !== turbo || r.count === 0,
+      ),
+    });
+  });
   await page.route("**/api/v1/batches/*", (route) => route.abort());
   await page.route("**/api/v1/batches", (route) =>
     route.request().method() === "GET"
@@ -142,13 +151,10 @@ test("stage, keyboard, third result and explicit Turbo edit switch", async ({
   expect(edit.parentOutputId).toBe(original.slots[2].outputId);
   await button(page, "Back").click();
   await expect(prompt(page)).toHaveValue("Paper lanterns");
-  await page
-    .locator("summary")
-    .filter({ hasText: /^People/ })
-    .click();
-  await button(page, "+ Add people").click();
-  await page.getByLabel("Left person", { exact: true }).fill("A guitarist");
-  await shot(page, info, "people");
+  await button(page, "Pose").click();
+  await expect(page.getByLabel("Pose canvas")).toBeVisible();
+  await shot(page, info, "pose");
+  await page.keyboard.press("Escape");
   await mode(page, "Library");
   await expect(page.locator(".library .history").first()).toBeVisible();
   await button(page, "Descriptions").click();

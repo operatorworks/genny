@@ -49,14 +49,18 @@ One pair of independent 512 × 512 text-to-image prompts ran under a single excl
 
 These are single samples. Earlier paired runs hit swap pressure, and the host nearly exhausted swap even with swap disabled for the benchmark workers. Three independent generations would exceed the 35 GiB reserve at the observed working sets. Production keeps one worker, half the two demonstrated concurrent workers. The pinned per-image launcher takes an exclusive lock. To use two Turbo workers in production, qualify a paired launcher that holds that same lease for both children and their cleanup. Do not replace the shared lock with separate lock files.
 
-### Character and pose references
+### Offline pose extraction
 
-When a draft has both roles, Genny uses a simplified pose guide by default. Install the CPU detector outside the release in a Python 3.12 virtual environment with `mediapipe==0.10.18`, `numpy<2` and `opencv-contrib-python<4.12`. Set `GENNY_POSE_PYTHON` to that environment's absolute Python path and include `deploy/pose.py` in the release. The detector uses the bundled full landmark model. It draws a silhouette and visible joints and rejects unclear poses. Without this environment variable the portable fallback uses a low-resolution grayscale outline.
+Use Python 3.12 on Linux aarch64 with mediapipe==0.10.18, numpy<2 and opencv-contrib-python<4.12. Set GENNY_POSE_PYTHON to the interpreter and GENNY_POSE_MODEL to the absolute path of [Full float16 v1](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task). Verify SHA-256 5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1. Before startup, run the following on an oriented test PNG. The worker checks both pins offline.
 
-Select **Full pose photo** to intentionally send the original pose alongside the character. A pose alone uses the full photo. **Inspect inputs** opens each prepared image before the Spark worker's own resizing. Rerolls and retries retain the original prepared inputs, including batches made before the guide feature. Use a new draft or **Vary 4** to apply a guide to an older composition.
+```sh
+"$GENNY_POSE_PYTHON" -IB deploy/pose.py "$GENNY_POSE_MODEL" < "$PRIVATE_TEST_PNG"
+```
 
-## Coordinated schema 3 upgrade
+Check for an array of up to four sets of 33 normalized joints. The fourth person signals overflow. Requests run one at a time with a 30 second limit. A failure leaves the manual editor available. Extraction runs only on explicit requests. The Spark CPU screen reproduced all annotated trial coordinates with the deployed worker script. See [the measurement protocol](heretic-binding.md).
 
-Keep the prior release available. Complete the [reference qualification](profiles.md#reference-role-release-evidence) first. Block writes, drain both Jobs kinds, verify the worker lease is free and stop the unit before backup. Follow the isolated restore procedure above. Install the matched UI, API, migrations and description script together. Schema 3 rebuilds assets and attempts, retains historical snapshots and backfills dispatch order. A newer schema is refused. Verify integrity, foreign keys, existing images and private readiness before a disposable smoke recipe and reopening. Never point an older service at the upgraded database.
+## Schema 4 release
+
+Drain both queues and stop the service before copying the complete data root including SQLite sidecars, the matching release and all environment and model configuration. Verify a disposable restore with the old executable, integrity and foreign key checks, and library reads. Versions 1–3 require a fresh root. Keep the old data offline. The new library starts empty. Switch the release atomically while stopped and check profiles, routes, worker and new database before opening access. To roll back, drain and stop again, isolate new data, restore the matching config, release and old data root, then verify library reads and queue status. Never cross-open the two databases.
 
 The service requires one non-delegated systemd control group, `KillMode=control-group` and `Restart=on-failure`. The disposable drill also cancels generation during the second tile and cancels a running description. Both leave a detached descendant holding the test lease. Require confirmed exit, a free lock, no overlap, preserved review and progress on unrelated work. Record stop and reconnect times separately. A cancellation commits intent before signalling. The replacement process settles it after cleanup. Other ambiguous attempts become interrupted. If a worker survives, stop dispatch and verify containment before restarting. Clean orphaned job directories only offline after every worker has stopped. Keep shared blobs intact.

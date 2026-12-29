@@ -23,11 +23,11 @@ class StudioProfiles extends Profiles {
     count: number,
     force = false,
   ): Promise<Profile> {
-    if (model !== turbo || count !== 0)
-      return super.select(model, count, force);
-    const p = await super.select(base, 0, force);
+    if (model !== turbo || count > 1) return super.select(model, count, force);
+    const p = await super.select(base, count, force);
     return {
       ...p,
+      ...(count ? { source: { width: 512, height: 512 } } : {}),
       model: turbo,
       id: "6864f6eb-382c-4e3a-914b-bb160aaa641c",
       revision: "e".repeat(64),
@@ -40,6 +40,13 @@ class StudioProfiles extends Profiles {
     const rows = await super.list();
     return [
       ...rows,
+      {
+        ...rows.find((r) => r.count === 1)!,
+        model: turbo,
+        id,
+        revision,
+        settings,
+      },
       {
         ...rows.find((r) => r.count === 0)!,
         model: turbo,

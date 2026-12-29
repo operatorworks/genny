@@ -16,7 +16,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   await page.getByRole("button", { name: "Manage references" }).click();
   const drawer = page.getByRole("dialog");
   const role = drawer.locator('select[name="role"]');
-  for (const r of ["character", "pose", "scene", "prompt", "prompt2"]) {
+  for (const r of ["character", "scene", "object", "prompt", "prompt2"]) {
     const kind = r.startsWith("prompt") ? "prompt" : r;
     await role.selectOption(kind);
     await drawer.getByPlaceholder("Name", { exact: true }).fill(label + r);
@@ -47,7 +47,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   await page.reload();
   await page.getByRole("link", { name: "Library" }).click();
   await page.getByRole("button", { name: "Manage references" }).click();
-  for (const r of ["character", "pose", "scene", "prompt", "prompt2"]) {
+  for (const r of ["character", "scene", "object", "prompt", "prompt2"]) {
     await role.selectOption(r.startsWith("prompt") ? "prompt" : r);
     if (r === "prompt2") page.once("dialog", (d) => d.accept());
     await click("+ " + label + r);
@@ -91,11 +91,11 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
     await route.continue();
   });
   await page.getByText("More", { exact: true }).click();
-  await expect(page.getByLabel("Pose input")).toHaveValue("guide");
+
   const first = await generate();
-  const poseInput = first.snapshot.inputs[1];
-  if (poseInput.kind !== "asset") throw Error();
-  expect(poseInput.preparedHash).not.toBe(poseInput.hash);
+  const sceneInput = first.snapshot.inputs[1];
+  if (sceneInput.kind !== "asset") throw Error();
+
   const prepared = await request.get(
     "/api/v1/batches/" + first.id + "/inputs/1/image",
   );
@@ -103,7 +103,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
     createHash("sha256")
       .update(await prepared.body())
       .digest("hex"),
-  ).toBe(poseInput.preparedHash);
+  ).toBe(sceneInput.preparedHash);
   expect(first.snapshot.inputs).toHaveLength(3);
   expect(
     new Set(first.slots.map((s) => s.attempts[0].effectivePrompt)).size,
@@ -181,7 +181,7 @@ test("preview each reference subset and text alone", async ({
       freeText: bits ? "" : "Winter",
       savedPromptIds: [],
     };
-    for (const [i, role] of ["character", "pose", "scene"].entries()) {
+    for (const [i, role] of ["character", "scene", "object"].entries()) {
       const file = await sharp({
         create: { width: 2, height: 2, channels: 3, background: "blue" },
       })
@@ -435,71 +435,6 @@ test("turn a prompt reference into an edited reusable prompt", async ({
   expect(Batch.parse(await (await posted).json()).snapshot.text).toContain(
     "A gold boat at sunset",
   );
-});
-
-test("choose a library pose directly in Studio and switch from text-only Turbo", async ({
-  page,
-  request,
-}, info) => {
-  const name = "studio-pose-" + info.project.name;
-  const response = await request.post("/api/v1/assets", {
-    headers: { origin, "x-genny-owner": "fixture" },
-    multipart: {
-      role: "pose",
-      name,
-      file: {
-        name: "pose.png",
-        mimeType: "image/png",
-        buffer: await sharp({
-          create: {
-            width: 1592,
-            height: 782,
-            channels: 3,
-            background: "green",
-          },
-        })
-          .png()
-          .toBuffer(),
-      },
-    },
-  });
-  expect(response.ok()).toBeTruthy();
-  const pose = await response.json();
-  await page.goto("/#/studio");
-  await page.getByLabel("Model").selectOption("qwen-image-21-turbo-heretic");
-  const add = page.getByRole("button", {
-    name: "Add pose " + name,
-    exact: true,
-  });
-  await page
-    .locator("summary")
-    .filter({ hasText: /^References/ })
-    .click();
-  await add.click();
-  await expect(page.locator("aside .chip")).toContainText("pose / " + name);
-  await page.getByRole("button", { name: "Use Qwen Image 2.1" }).click();
-  await expect(page.locator(".prompt-preview")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Generate 4" })).toBeEnabled();
-  const submitted = page.waitForResponse(
-    (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
-  );
-  await page.getByRole("button", { name: "Generate 4" }).click();
-  const batch = Batch.parse(await (await submitted).json());
-  expect(batch.snapshot.text).toContain("Match the posture from image 1");
-  expect(
-    batch.snapshot.inputs.map((i) => i.kind === "asset" && i.asset.id),
-  ).toEqual([pose.id]);
-  expect(batch.snapshot.draft.model).toBe("qwen-image-21");
-  await page.getByRole("button", { name: "Remove", exact: true }).click();
-  await expect(add).toBeVisible();
-  await page.getByRole("button", { name: "Browse library" }).click();
-  const library = page.getByRole("dialog", { name: "Browse library" });
-  await library.locator('select[name="role"]').selectOption("pose");
-  await library.getByPlaceholder("Search by name").fill(name);
-  await library.getByRole("button", { name: "+ " + name, exact: true }).click();
-  await expect(page).toHaveURL(/#\/studio$/);
-  await library.getByRole("button", { name: "Close" }).click();
-  await expect(page.locator("aside .chip")).toContainText("pose / " + name);
 });
 
 test("create a style in the drawer and retain it through prompt and model changes", async ({

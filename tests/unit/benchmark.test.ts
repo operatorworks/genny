@@ -166,11 +166,11 @@ it("requires a private fixture, disposable HTTPS origin, auth and explicit opt-i
   chmodSync(file, 0o644);
   expect(() => guard(env)).toThrow();
 });
-it("rejects changed controls, image order, missing guide hashes and repeated directions", () => {
+it("rejects changed controls, image order, and repeated directions", () => {
   const draft = {
     model: "qwen-image-21",
     character: [randomUUID()],
-    pose: [],
+
     scene: [],
     savedPromptIds: [],
     freeText: "intent",
@@ -186,20 +186,18 @@ it("rejects changed controls, image order, missing guide hashes and repeated dir
   const c = {
     key: "a",
     identity: true,
-    target: "pose",
-    role: "pose",
-    representation: "guide",
+    target: "scene",
+    role: "scene",
+    representation: "photo",
     attributes: ["a", "b"],
     forbidden: ["x", "y"],
     directions: ["a", "b", "c", "d"],
     control,
     treatment,
   };
-  const pose = randomUUID();
-  Object.assign(treatment.command.draft, { pose: [pose], poseMode: "guide" });
-  treatment.inputs.push(pose);
-  expect(() => validate([c])).toThrow();
-  Object.assign(treatment, { guideHash: "f".repeat(64) });
+  const image = randomUUID();
+  Object.assign(treatment.command.draft, { scene: [image] });
+  treatment.inputs.push(image);
   validate([c]);
   expect(() =>
     validate([{ ...c, directions: ["a", "a", "b", "c"] }]),
@@ -248,7 +246,7 @@ it("runs synthetic paired grids through the journal, pixel checks and blind scor
         draft: {
           model: base,
           character: count ? [character] : [],
-          pose: [],
+
           scene: [],
           freeText: "portrait",
           savedPromptIds: [],

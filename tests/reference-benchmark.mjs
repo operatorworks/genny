@@ -274,10 +274,6 @@ export async function run(env, transport) {
           await bytes(imageUrl(command.parentOutputId).slice(prefix.length)),
         ),
       );
-    if (spec.guideHash) {
-      const index = s.inputs.findIndex((i) => i.asset.role === "pose");
-      assert.equal(s.inputs[index].preparedHash, spec.guideHash);
-    }
     let inputBytes = 0;
     for (const [i, input] of s.inputs.entries()) {
       const data = await bytes(

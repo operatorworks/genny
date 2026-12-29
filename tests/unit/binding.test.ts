@@ -69,7 +69,7 @@ async function exerciseTrial(mode: "qualification" | "grip") {
           draft: {
             model: turbo,
             character: [],
-            pose: [],
+
             scene: [],
             freeText: "Join hands",
             savedPromptIds: [],

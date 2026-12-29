@@ -1,7 +1,6 @@
 import {
   turbo,
   roles,
-  castTraitRoles,
   roleName,
   promptRoles,
   imageIds,
@@ -13,7 +12,6 @@ import {
   type RecipeSnapshot,
   type SavedPrompt,
 } from "@genny/contracts";
-import { renderCast } from "./cast.js";
 import { Problem } from "./common.js";
 import type { Store } from "./store.js";
 
@@ -33,7 +31,6 @@ type Recipe = {
 
 const instructions = {
   character: "Preserve the character identity from",
-  pose: "Match the posture from",
   scene: "Use the setting from",
   outfit: "Borrow only the garment from",
   object: "Borrow only the object from",
@@ -117,14 +114,11 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       throw new Problem(422, "duplicate", "Select distinct portraits.");
     return { draft, characters, inputs: [], prompts: [], text: "" };
   }
-  const mixedPose = draft.character.length > 0 && draft.pose.length > 0;
   const mixed =
     draft.character.length > 0 &&
     roles.some(
       (role) => role !== "character" && imageIds(draft, role).length > 0,
     );
-  if (mixedPose) draft.poseMode ??= "guide";
-  else delete draft.poseMode;
   if (
     roles.reduce((total, role) => total + imageIds(draft, role).length, 0) > 9
   ) {
@@ -206,25 +200,11 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       );
     selected.add(role);
   }
-  const traits: SavedPrompt[] = [];
-  const lines = !draft.cast && draft.freeText.trim() ? [draft.freeText] : [];
+  const lines = draft.freeText.trim() ? [draft.freeText] : [];
   for (const role of promptRoles) {
     const prompt = prompts.find((p) => p.role === role);
     if (!prompt) continue;
-    const personal = draft.cast && castTraitRoles.includes(role);
-    if (personal) traits.push(prompt);
-    else lines.push(roleName(role) + ": " + prompt.text);
-  }
-  if (draft.cast) {
-    const index = inputs.findIndex(({ asset }) => asset.role === "character");
-    lines.unshift(
-      renderCast(
-        draft.freeText,
-        draft.cast,
-        index < 0 ? undefined : index + 1,
-        traits,
-      ),
-    );
+    lines.push(roleName(role) + ": " + prompt.text);
   }
   if (!lines.length) {
     if (!inputs.length)
@@ -232,13 +212,12 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
     lines.push("Compose one coherent image using the numbered references.");
   }
   inputs.forEach(({ asset }, i) => {
-    if (asset.role === "prompt-reference")
+    if (asset.role === "pose" || asset.role === "prompt-reference")
       throw new Problem(
         422,
         "role",
         "Convert the reference to a prompt first.",
       );
-    if (draft.cast && asset.role === "character") return;
     const source = `${instructions[asset.role]} image ${i + 1}`;
     if (mixed && asset.role === "character") {
       lines.push(
@@ -249,14 +228,6 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       );
     } else if (asset.role === "outfit" || asset.role === "object") {
       lines.push(source + ". Ignore people and surroundings.");
-    } else if (mixedPose && asset.role === "pose") {
-      lines.push(
-        source +
-          " only. " +
-          (draft.poseMode === "guide"
-            ? "Translate the diagram into a natural body. Omit outlines and joint markers."
-            : "Ignore this person's appearance, clothes and surroundings."),
-      );
     } else lines.push(source + ".");
   });
   if (mixed)

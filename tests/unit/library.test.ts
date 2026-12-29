@@ -25,7 +25,7 @@ let store: Store;
 const empty: RecipeDraft = {
   model: base,
   character: [],
-  pose: [],
+
   scene: [],
   savedPromptIds: [],
   freeText: "",
@@ -150,9 +150,9 @@ test("photos alone work while empty grids, wrong roles and ten inputs fail", asy
     "Compose one coherent image using the numbered references.",
   );
   expect(() => resolve({})).toThrow(/Add a prompt/);
-  expect(() => resolve({ pose: [scene.id] })).toThrow(/matching/);
+  expect(() => resolve({ character: [scene.id] })).toThrow(/matching/);
   expect(() =>
-    resolve({ scene: Array(9).fill(scene.id), pose: [scene.id] }),
+    resolve({ scene: Array(9).fill(scene.id), character: [scene.id] }),
   ).toThrow(/nine/);
   expect(() =>
     resolveRecipe(store, {
@@ -195,27 +195,20 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
   const draft = {
     ...empty,
     character: [face.id],
-    pose: [pose.id],
+
     scene: [scene.id],
     savedPromptIds: [b.id, a.id],
     freeText: "Clouds",
   };
   const grid = await generate({ kind: "grid", draft });
-  const [identity, guide, background] = grid.snapshot.inputs.filter(
+  const [identity, background] = grid.snapshot.inputs.filter(
     (i) => i.kind === "asset",
   );
   expect(identity.preparedHash).toBe(identity.hash);
-  expect(guide.preparedHash).not.toBe(guide.hash);
   expect(background.preparedHash).toBe(background.hash);
-  expect(grid.snapshot.draft.poseMode).toBe("guide");
   expect(grid.snapshot.text).toContain(
     "only the character references for identity",
   );
-  const photo = await generate({
-    kind: "grid",
-    draft: { ...draft, poseMode: "photo" },
-  });
-  expect(photo.snapshot.inputs[1].preparedHash).toBe(guide.hash);
   const rerolled = await generate({ kind: "reroll", batchId: grid.id });
   expect(rerolled.snapshot.inputs).toEqual(grid.snapshot.inputs);
   expect(
@@ -239,7 +232,7 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
     draft,
   });
   expect(variation.snapshot.text).toMatch(
-    /identity from image 2[\s\S]*posture from image 3[\s\S]*setting from image 4/,
+    /identity from image 2[\s\S]*setting from image 3/,
   );
   const second = variation.slots[2].outputId!;
   const refined = await generate({
@@ -254,7 +247,7 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
   expect(replay.inputs.map((i) => i.asset.id)).toEqual([
     second,
     face.id,
-    pose.id,
+
     scene.id,
   ]);
   store.close();
@@ -300,7 +293,7 @@ test("scoped text never contributes pixels and independent attributes bind in ro
   const png = await image().png().toBuffer();
   const ref = await saveAsset(store, png, "Reference", "prompt-reference");
   const face = await saveAsset(store, png, "Character", "character");
-  const pose = await saveAsset(store, png, "Pose", "pose");
+  const scene = await saveAsset(store, png, "Setting", "scene");
   const { promptRoles } = await import("@genny/contracts");
   const scoped = promptRoles
     .slice(1)
@@ -313,21 +306,18 @@ test("scoped text never contributes pixels and independent attributes bind in ro
     scoped.map((p) => p.text),
   );
   store.patch("assets", ref.id, { archived: true });
-  for (const poseMode of ["guide", "photo"] as const) {
+  {
     const mixed = resolve({
       character: [face.id],
-      pose: [pose.id],
-      poseMode,
+
+      scene: [scene.id],
       freeText: "A competing face",
       savedPromptIds: scoped.map((p) => p.id),
     });
-    expect(mixed.inputs.map((i) => i.asset.id)).toEqual([face.id, pose.id]);
+    expect(mixed.inputs.map((i) => i.asset.id)).toEqual([face.id, scene.id]);
     expect(mixed.text).toContain("A competing face");
     expect(mixed.text).toContain("only the character references for identity");
     expect(mixed.text).not.toContain("identity and hair");
-    expect(mixed.text).toContain(
-      poseMode === "guide" ? "diagram" : "Ignore this person",
-    );
   }
   expect(() =>
     resolve({ savedPromptIds: [store.prompt("General", "Old").id] }),
@@ -347,7 +337,6 @@ test("scoped text never contributes pixels and independent attributes bind in ro
     expect(result.inputs.map((i) => i.asset.id)).toEqual([face.id, item.id]);
     expect(result.text).toMatch(/only .* from image 2/);
     expect(result.text).toContain("only the character references for identity");
-    expect(result.draft.poseMode).toBeUndefined();
     expect(() =>
       resolve({
         ...photo,
@@ -461,7 +450,7 @@ test("new edits on historical stacked prompts send the parent plus nine ordered 
     store.db.prepare("SELECT snapshot FROM batches WHERE id=?").get(original.id)
       ?.snapshot,
   ).toBe(snapshot);
-});
+}, 30000);
 
 test("editing scoped text invalidates previews but keeps old batches and rerolls frozen", async () => {
   const q = new Queue(

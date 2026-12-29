@@ -17,7 +17,15 @@ export function Dialog({
     return () => el.close();
   }, []);
   return (
-    <dialog aria-label={title} ref={ref} onCancel={close} className={className}>
+    <dialog
+      aria-label={title}
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      className={className}
+    >
       <header>
         <h2>{title}</h2>
         <button onClick={close}>Close</button>

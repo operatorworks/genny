@@ -16,7 +16,7 @@ import { compileMapped, compile, prepare } from "./inference/compile.js";
 import { ProfileUnavailable } from "./inference/profiles.js";
 import type { ChildControl } from "./inference/child.js";
 import { describeImage } from "./inference/vision.js";
-import { poseGuide } from "./inference/pose.js";
+
 import { runJob } from "./inference/spark.js";
 
 const stale = () =>
@@ -75,6 +75,7 @@ export class Queue extends Jobs {
       this.rendering = true;
       try {
         const { scene, bindings } = draft.mapped;
+        const began = performance.now();
         const frame = recipe.frozen
           ? {
               board: recipe.frozen,
@@ -92,6 +93,12 @@ export class Queue extends Jobs {
               settings.width,
             );
         const { board, bytes } = frame;
+        if (!recipe.frozen)
+          console.info("pose.frame", {
+            renderMs: Math.round(performance.now() - began),
+            bytes: bytes.length,
+            people: bindings.length,
+          });
         if ("colors" in frame && frame.colors) colors = frame.colors;
         if (board.width !== source.width || board.height !== source.height)
           throw stale();
@@ -140,10 +147,6 @@ export class Queue extends Jobs {
     let total = 0;
     for (const input of inputs) {
       const source = this.store.read(input.preparedHash ?? input.hash);
-      const guide =
-        !input.preparedHash &&
-        input.asset.role === "pose" &&
-        draft.poseMode === "guide";
       const bytes = await prepare(
         region
           ? await sharp(source)
@@ -158,9 +161,7 @@ export class Queue extends Jobs {
               .removeAlpha()
               .png({ compressionLevel: 9, adaptiveFiltering: true })
               .toBuffer()
-          : guide
-            ? await poseGuide(source)
-            : source,
+          : source,
         profile,
       );
       total += bytes.length;
@@ -371,6 +372,7 @@ export class Queue extends Jobs {
     );
   }
   protected async dispatch(job: JobRow, control: ChildControl) {
+    const started = Date.now();
     let result;
     try {
       result = await this.execute(job, control);
@@ -408,6 +410,11 @@ export class Queue extends Jobs {
     } else if (Buffer.isBuffer(result)) {
       if (job.kind !== "generate") throw Error("Unexpected image result");
       const insert = await publish(this.store, result);
+      if (this.store.batch(job.batch).snapshot.draft.mapped)
+        console.info("pose.output", {
+          queueMs: started - job.created_at,
+          firstOutputMs: Date.now() - job.created_at,
+        });
       if (!this.current(job)) {
         this.transition(job, "cancelled");
         return;

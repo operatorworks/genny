@@ -1,0 +1,66 @@
+import { expect, test } from "vitest";
+import {
+  scratch,
+  template,
+  assign,
+  move,
+  transition,
+  type History,
+} from "../../apps/web/src/poseDraft.js";
+import { generation } from "../../apps/web/src/useGeneration.js";
+import { turbo, base, type QualifiedProfile } from "@genny/contracts";
+test.each([2, 3])("binding and approval profile for %i people", (n) => {
+  let m = scratch();
+  for (const label of (["B", "C"] as const).slice(0, n - 1)) {
+    const f = template(label);
+    m.scene.figures.push(f);
+    m.scene.order.push(f.id);
+  }
+  for (const id of m.scene.order) m = assign(m, id, crypto.randomUUID());
+  const [first, other] = m.bindings;
+  first.overrides = { hair: "silver" };
+  const swapped = assign(m, other.figureId, first.characterAssetId);
+  expect(
+    swapped.bindings.find((b) => b.figureId === other.figureId)?.overrides
+      ?.hair,
+  ).toBe("silver");
+  const draft = {
+    model: turbo as typeof turbo,
+    character: [],
+    scene: [],
+    freeText: "",
+    savedPromptIds: [],
+    mapped: m,
+  };
+  for (const [model, count, available] of [
+    [turbo, 1, true],
+    [turbo, 0, true],
+    [turbo, 1, false],
+    [base, 1, true],
+  ] as const) {
+    const g = generation(
+      { kind: "grid", draft, instruction: "" },
+      [
+        {
+          model,
+          count,
+          available,
+          action: count ? "edit" : "generate",
+        } as QualifiedProfile,
+      ],
+      [],
+    );
+    expect(g.total).toBe(1);
+    expect(g.switchToBase).toBe(false);
+    expect(!!g.command).toBe(model === turbo && count === 1 && available);
+  }
+});
+test("whole figure stops at the edge and history stays bounded", () => {
+  let h: History = { now: scratch(), past: [] };
+  const f = h.now.scene.figures[0];
+  const moved = move(f, -1, 1, 0);
+  expect(Math.max(...moved.joints.map((p) => p?.x ?? 0))).toBe(1);
+  expect(moved.id).toBe(f.id);
+  for (let i = 0; i < 50; i++) h = transition(h, scratch());
+  expect(h.past).toHaveLength(40);
+});

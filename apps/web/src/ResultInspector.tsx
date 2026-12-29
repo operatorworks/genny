@@ -1,10 +1,14 @@
-import { castSubject, roleName, imageUrl } from "@genny/contracts";
-import { interactionLabels } from "./CastEditor.js";
+import { HandTools } from "./HandTools.js";
+import { Compare } from "./Compare.js";
+import { roleName, imageUrl } from "@genny/contracts";
+
 import type { editSnapshot } from "./draft.js";
 import { Strip, metadata, type ResultProps } from "./HeroStage.js";
 import { Dialog } from "./Dialog.js";
 export function ResultInspector(
   props: ResultProps & {
+    reload: (b: import("@genny/contracts").Batch) => void;
+    items: import("@genny/contracts").Batch[];
     batchDraft: ReturnType<typeof editSnapshot>;
     editBatch: (clear: boolean) => void;
     navigate: (id: string) => void;
@@ -25,18 +29,26 @@ export function ResultInspector(
   const slot = current.slots[index],
     url = slot.outputId && imageUrl(slot.outputId);
   const { batchDraft } = props;
-  const batchCast = batchDraft?.draft.cast;
+  const mapped = current.snapshot.draft.mapped;
   const batchText = batchDraft?.overflow ?? batchDraft?.draft.freeText;
 
   return (
     <Dialog title="Result details" close={close} className="inspector">
       <section>
         {url ? (
-          <img className="full" src={url} alt="Full result" />
+          <Compare batch={current} url={url} items={props.items} />
         ) : (
           <p>{slot.attempts.at(-1)?.state}</p>
         )}
         <Strip {...props} />
+        {mapped && url && (
+          <HandTools
+            key={current.id}
+            batch={current}
+            items={props.items}
+            reload={props.reload}
+          />
+        )}
         <p>{metadata(current)}</p>
         {url && (
           <div className="row">
@@ -49,43 +61,47 @@ export function ResultInspector(
       </section>
       <section>
         <fieldset disabled={blocked}>
-          <div className="row">
-            <button disabled={!url} onClick={() => branch("refine")}>
-              Edit
-            </button>
-            <button disabled={!url} onClick={() => branch("vary")}>
-              Vary 4
-            </button>
-            <button onClick={() => branch("reroll")}>↻ Reroll 4</button>
-          </div>
-          {batchDraft && (
+          {!current.snapshot.region && (
+            <div className="row">
+              {!mapped && (
+                <>
+                  <button disabled={!url} onClick={() => branch("refine")}>
+                    Edit
+                  </button>
+                  <button disabled={!url} onClick={() => branch("vary")}>
+                    Vary 4
+                  </button>
+                </>
+              )}
+              <button onClick={() => branch("reroll")}>
+                {mapped ? "Repeat" : "↻ Reroll 4"}
+              </button>
+            </div>
+          )}
+          {batchDraft && !current.snapshot.region && (
             <div className="batch-prompt">
               <strong>Prompt used for this batch</strong>
               <p>{batchText?.trim() ? batchText : "No main prompt"}</p>
-              {batchCast && (
-                <>
-                  <strong>
-                    People from left to right
-                    {batchCast.interaction &&
-                      " · " + interactionLabels[batchCast.interaction]}
-                  </strong>
-                  <p>
-                    {batchCast.people
-                      .map((person, i) => {
-                        const photo =
-                          batchDraft.draft.character.length &&
-                          castSubject(batchCast) === i;
-                        const label = photo ? " · Photo" : "";
-                        const features =
-                          photo && batchCast.signature
-                            ? " · " + batchCast.signature
-                            : "";
-                        return `${i + 1}${label} — ${person}${features}`;
-                      })
-                      .join("\n")}
-                  </p>
-                </>
-              )}
+              {mapped &&
+                mapped.scene.figures.map((f) => {
+                  const b = mapped.bindings.find((x) => x.figureId === f.id)!;
+                  const a = current.snapshot.characters?.find(
+                    (c) => c.asset.id === b.characterAssetId,
+                  )?.asset;
+                  return (
+                    <div className="chip" key={f.id}>
+                      {a && <img alt="" src={a.imageUrl} />}
+                      <span>
+                        {f.label} · {a?.name}
+                        {Object.entries(b.overrides ?? {}).map(([k, v]) => (
+                          <small key={k}>
+                            {k} · {v}
+                          </small>
+                        ))}
+                      </span>
+                    </div>
+                  );
+                })}
               <button onClick={() => editBatch(false)}>Edit as draft</button>{" "}
               {!!batchText?.trim() && (
                 <button onClick={() => editBatch(true)}>
@@ -130,12 +146,7 @@ export function ResultInspector(
                     src={`/api/v1/batches/${current.id}/inputs/${i}/image`}
                   />
                 </a>
-                {i + 1} ·{" "}
-                {asset.role === "pose" &&
-                current.snapshot.draft.poseMode === "guide"
-                  ? "pose guide"
-                  : asset.role}{" "}
-                / {asset.name}
+                {i + 1} · {asset.role} / {asset.name}
               </div>
             );
           })}

@@ -1,37 +1,42 @@
-"""Make a neutral pose guide from a normalized PNG using local CPU models."""
+"""Extract oriented, normalized joints with the offline CPU model."""
+import hashlib
+import json
+from pathlib import Path
 import sys
+
 import cv2
 import mediapipe as mp
+from mediapipe.tasks.python import vision
 import numpy as np
 
-cv2.setNumThreads(1)
-image = cv2.imdecode(np.frombuffer(sys.stdin.buffer.read(), np.uint8), cv2.IMREAD_COLOR)
-h, w = image.shape[:2]
-scale = 768 / max(h, w)
-w, h = max(1, round(w * scale)), max(1, round(h * scale))
-rgb = cv2.cvtColor(cv2.resize(image, (w, h)), cv2.COLOR_BGR2RGB)
-with mp.solutions.pose.Pose(static_image_mode=True, model_complexity=1,
-                            min_detection_confidence=0.25, enable_segmentation=True) as detector:
-    result = detector.process(rgb)
-if result.pose_landmarks is None:
-    sys.exit(2)
-points = result.pose_landmarks.landmark
-mask = (result.segmentation_mask > 0.5).astype(np.uint8)
-if not 0.01 < mask.mean() < 0.99:
-    sys.exit(2)
-# Render synthetic values only. Strip skin, hair texture, clothing and surroundings.
-guide = np.where(mask, 172, 250).astype(np.uint8)
-def xy(i):
-    return round(points[i].x * w), round(points[i].y * h)
+MODEL_SHA256 = "5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1"
 
-joints = set()
-for a, b in sorted(mp.solutions.pose.POSE_CONNECTIONS):
-    if min(a, b) < 11 or min(points[a].visibility, points[b].visibility) < 0.5:
-        continue
-    cv2.line(guide, xy(a), xy(b), 70, 6, cv2.LINE_AA)
-    joints.update([a, b])
-if len(joints) < 3:
-    sys.exit(2)
-for i in sorted(joints):
-    cv2.circle(guide, xy(i), 6, 38, -1, cv2.LINE_AA)
-sys.stdout.buffer.write(cv2.imencode(".png", guide)[1].tobytes())
+
+def point(p):
+    confidence = min(p.visibility, p.presence)
+    if not (0 <= p.x <= 1 and 0 <= p.y <= 1 and .5 <= confidence <= 1):
+        return None
+    return dict(x=p.x, y=p.y, confidence=confidence, visible=True, edited=False)
+
+
+def main(model):
+    data = model.read_bytes()
+    if mp.__version__ != "0.10.18" or hashlib.sha256(data).hexdigest() != MODEL_SHA256:
+        raise RuntimeError("Unexpected MediaPipe installation or model")
+    cv2.setNumThreads(1)
+    source = cv2.imdecode(np.frombuffer(sys.stdin.buffer.read(), np.uint8), cv2.IMREAD_COLOR)
+    image = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(source, cv2.COLOR_BGR2RGB))
+    options = vision.PoseLandmarkerOptions(
+        base_options=mp.tasks.BaseOptions(
+            model_asset_buffer=data, delegate=mp.tasks.BaseOptions.Delegate.CPU
+        ),
+        running_mode=vision.RunningMode.IMAGE,
+        num_poses=4,
+    )
+    with vision.PoseLandmarker.create_from_options(options) as detector:
+        print(json.dumps([[point(p) for p in pose] for pose in detector.detect(image).pose_landmarks],
+                         allow_nan=False))
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))

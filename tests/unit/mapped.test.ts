@@ -38,6 +38,8 @@ test.each([2, 3])(
     try {
       const layout = scene(512, 512, count),
         photos = await portraits();
+      for (const [i, f] of layout.figures.entries())
+        f.joints[15]!.x = [0.5, 0.77, 0.29][i];
       const bindings: import("@genny/contracts").Mapped["bindings"] = [];
       for (const [i, f] of layout.figures.entries())
         bindings.push({
@@ -52,7 +54,7 @@ test.each([2, 3])(
         draft: {
           model: turbo,
           character: [],
-          pose: [],
+
           scene: [],
           savedPromptIds: [],
           freeText: "Hold hands",
@@ -234,6 +236,30 @@ test.each([2, 3])(
       await q.tick();
       const completed = store.batch(result.id);
       expect(completed.status).toBe("complete");
+      const planResponse = await post("batches/" + b.id + "/hands", {
+        mirror: true,
+      });
+      expect(planResponse.statusCode).toBe(200);
+      const merged = await app.inject({
+        url: "/api/v1/batches/" + b.id + "/composite?parts=" + completed.id,
+        headers,
+      });
+      expect(merged.statusCode).toBe(200);
+      expect((await sharp(merged.rawPayload).metadata()).width).toBe(512);
+      expect(
+        (
+          await app.inject({
+            url:
+              "/api/v1/batches/" +
+              b.id +
+              "/composite?parts=" +
+              completed.id +
+              "," +
+              completed.id,
+            headers,
+          })
+        ).statusCode,
+      ).toBe(422);
       await expect(
         q.preview(
           Command.parse({

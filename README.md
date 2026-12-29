@@ -26,15 +26,15 @@ In **Describe**, upload or choose a prompt reference and select **Describe**. Co
 
 A character profile copies a character and optional body, hair and outfit selections into your draft. Resolve conflicts before applying it. Restore archived members or create a replacement profile. For an outfit or object, choose either text or one photo cropped to the item. People in an uncropped reference can change the character. The nine library slots are shared across all photo roles. A parent uses a separate slot.
 
-### Compose two or three adults
+### Direct one to three adults
 
-In **Create → People**, choose **+ Add people**. Use **Prompt** for the setting and shared action, such as “Two musicians rehearsing on a wooden stage.” Describe each person separately, including what they wear and do. For example, put “A woman in a red blouse playing a violin” on the left and “A bald man in a white shirt playing a saxophone” on the right. Use **+ Add middle person** for a trio.
+1. Upload distinct **Character** portraits. Use straight-on, head-to-thigh photos against plain backgrounds. The renderer samples clothing and proportions at fixed locations, so tight headshots, unusual framing or busy backgrounds can produce poor results.
+2. In **Create → Pose**, start blank or extract people from a **Pose** photo. Choose a count or Auto. The photo stays on the host and supplies geometry only. Inspect missing joints and overlapping figures. Drag a bone to move the whole person or a joint to adjust it. Use the Move list and arrows for precise corrections.
+3. Select a letter and choose a portrait. Swap moves its face, hair, body and outfit directions together. Leave each field empty to preserve that trait. Assignments stay attached when figures cross. Use the main prompt for action and setting.
+4. Choose **Use pose**, then **Review pose**. Inspect the actual prepared composite and prompt and approve both before generating one Turbo Heretic edit. Changes require another review. **Repeat** uses the frozen inputs and seed. **Edit as draft** allows changes. **Compare** links pan and zoom across an adjustable split.
+5. For joined hands, open **Result options → Refine joined hands**. Review each grip and apply it separately. Each uses one extra edit. Use the mirrored option for standing groups. Download the combined PNG from the original result. The original remains intact.
 
-For a couple, choose **Hugging**, **Kissing on the lips** or **Holding hands** under **Interaction**. Use each row for appearance and clothing and put the setting in **Prompt**. The interaction supplies the shared pose. Choose **Separate actions** to return to individual poses or add a third person.
-
-You can generate from text alone or add one **Character** photo. Choose who gets that face and optionally list distinctive features. Moving a row moves its photo assignment. Saved hair, body, expression, outfit and object text apply to the person with the photo, or the left person without one. Style, composition, lighting and palette affect the scene. Describe other references in words while using people.
-
-Choose **More → Preview prompts** to inspect the exact instructions. **Remove people** drops the rows and their formatting, keeping your main prompt and library selections. Remove the character chip separately to stop using that photo. Freeform drafts keep their usual behavior.
+Hand anatomy, physical contact and identity can drift. Hands resting on shoulders remain a known limitation. Check results individually. See [private trial results](docs/heretic-binding.md).
 
 ### Track and stop work
 
