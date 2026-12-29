@@ -220,13 +220,21 @@ export async function renderBoard(
     svg += part.svg;
     colors.set(id, part.color);
   }
+  if (scene.foreground) {
+    const { left, right, top, bottom } = scene.foreground;
+    const x = offsetX + left * scale * scene.width,
+      y = offsetY + top * scale * scene.height;
+    const w = (right - left) * scale * scene.width,
+      h = (bottom - top) * scale * scene.height;
+    svg += `<g transform="translate(${x} ${y})"><rect width="${w}" height="${h}" fill="#96643d"/><rect width="${w}" height="${h * 0.09}" fill="#ce9b69"/><rect x="${w * 0.87}" y="${h * 0.09}" width="${w * 0.13}" height="${h * 0.91}" fill="#684326"/></g>`;
+  }
   const bytes = await sharp(Buffer.from(svg + "</svg>"))
     .removeAlpha()
     .png()
     .toBuffer();
   const board: Board = {
     kind: "board",
-    renderer: "composition-v5",
+    renderer: scene.foreground ? "composition-v6" : "composition-v5",
     geometryHash: digest(scene),
     preparedHash: digest(bytes),
     width,

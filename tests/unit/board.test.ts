@@ -66,6 +66,15 @@ test("a seated pose can anchor a support without changing the joint targets", as
   const after = await draw();
   expect(after.board.targets).toEqual(before.board.targets);
   expect(after.board.preparedHash).not.toEqual(before.board.preparedHash);
+  s.foreground = { left: 0.1, right: 0.4, top: 0.69, bottom: 0.9 };
+  const occluded = await draw();
+  expect(occluded.board.renderer).toBe("composition-v6");
+  expect(occluded.board.targets).toEqual(after.board.targets);
+  const pixel = await sharp(occluded.bytes)
+    .extract({ left: 128, top: 389, width: 1, height: 1 })
+    .raw()
+    .toBuffer();
+  expect(pixel.toString("hex")).toBe("96643d");
   s.seat.floor = 0.4;
   expect(PoseScene.safeParse(s).success).toBe(false);
 });

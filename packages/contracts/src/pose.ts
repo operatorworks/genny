@@ -72,6 +72,10 @@ export const PoseScene = z
       .strictObject({ left: unit, right: unit, top: unit, floor: unit })
       .refine((s) => s.left < s.right && s.top < s.floor)
       .optional(),
+    foreground: z
+      .strictObject({ left: unit, right: unit, top: unit, bottom: unit })
+      .refine((r) => r.left < r.right && r.top < r.bottom)
+      .optional(),
     figures: z.array(figure).min(1).max(3),
     order: z.array(z.uuid()).min(1).max(3),
   })
@@ -143,6 +147,7 @@ export const Board = z.strictObject({
     "composition-v3",
     "composition-v4",
     "composition-v5",
+    "composition-v6",
   ]),
   geometryHash: hash,
   guide: rect,
