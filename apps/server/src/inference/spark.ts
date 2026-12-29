@@ -18,6 +18,7 @@ function invoke(
   profile: Profile,
   started: () => void,
   timeoutMs: number,
+  running?: () => boolean,
 ) {
   return new Promise<Outcome>((resolve) => {
     const child = spawn(profile.executable, ["run"], {
@@ -29,7 +30,11 @@ function invoke(
     let received = false,
       stdout = "",
       size = 0;
+    let aborted = false;
     function abort() {
+      if (aborted) return;
+      aborted = true;
+      clearInterval(monitor);
       clearTimeout(timer);
       if (child.pid) {
         try {
@@ -43,6 +48,11 @@ function invoke(
       resolve("uncertain");
     }
     const timer = setTimeout(abort, timeoutMs);
+    const monitor = running
+      ? setInterval(() => {
+          if (!running()) abort();
+        }, 250)
+      : undefined;
     child.once("error", abort);
     child.stdout.on("error", abort);
     child.stderr.on("error", abort);
@@ -66,6 +76,8 @@ function invoke(
     });
     child.once("close", (code, signal) => {
       clearTimeout(timer);
+      clearInterval(monitor);
+      if (aborted) return;
       if (signal || code === null) return abort();
       // An extant process group after the launcher exits is an ambiguous outcome.
       if (child.pid) {
@@ -122,6 +134,7 @@ export async function runJob(
   started: () => void,
   timeoutMs: number,
   admitted: () => boolean = () => true,
+  running?: () => boolean,
 ): Promise<Buffer | Exclude<Outcome, "result">> {
   if (
     inputs.length !== profile.count ||
@@ -146,7 +159,7 @@ export async function runJob(
     profile.assertCurrent();
     if (!admitted()) return "deferred";
     settled = false;
-    const status = await invoke(cwd, profile, started, timeoutMs);
+    const status = await invoke(cwd, profile, started, timeoutMs, running);
     settled = status !== "uncertain";
     if (status !== "result") return status;
     return await result(join(cwd, "result.png"), profile);

@@ -194,3 +194,22 @@ it("does not dispatch a removed profile after selection", async () => {
   expect(await runJob(root, p, "winter", [], () => {}, 3000)).toBe("failed");
   expect(existsSync(join(root, "jobs.jsonl"))).toBe(false);
 });
+
+it("stops a worker if the monitored reserve is lost and requires recovery", async () => {
+  const profile = await profiles.select(base, 0);
+  writeFileSync(join(root, "mode"), "timeout");
+  const check = vi.fn(() => false);
+  expect(
+    await runJob(
+      root,
+      profile,
+      "winter",
+      [],
+      () => {},
+      5000,
+      () => true,
+      check,
+    ),
+  ).toBe("uncertain");
+  expect(check).toHaveBeenCalledOnce();
+});

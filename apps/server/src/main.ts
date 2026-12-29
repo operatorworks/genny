@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { routes, webRoot } from "./routes.js";
 import { Store } from "./store.js";
+import { memoryGuard } from "./inference/memory.js";
 import { Queue } from "./queue.js";
 import { Profiles } from "./inference/profiles.js";
 import { events } from "./events.js";
@@ -48,6 +49,9 @@ const queue = new Queue(
   stream.publish,
   () => process.exit(1),
   timeout,
+  process.env.GENNY_RESERVE_GIB === undefined
+    ? undefined
+    : memoryGuard(Number(process.env.GENNY_RESERVE_GIB)),
 );
 queue.recover();
 await profiles.list();

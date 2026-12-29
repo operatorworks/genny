@@ -12,6 +12,7 @@ import { resolveRecipe } from "./recipes.js";
 import { insertAsset, publish } from "./assets.js";
 import { Profiles } from "./inference/profiles.js";
 import { compile, prepare } from "./inference/compile.js";
+import type { memoryGuard } from "./inference/memory.js";
 import { runJob } from "./inference/spark.js";
 
 const stale = () =>
@@ -34,6 +35,7 @@ export class Queue {
     private notify: (event: StudioEvent) => void,
     private fatal: () => void,
     private timeout = 900000,
+    private memory?: ReturnType<typeof memoryGuard>,
   ) {}
   get db() {
     return this.store.db;
@@ -321,6 +323,10 @@ export class Queue {
       const job = jobs.find((j) => !this.paused(j.model));
       if (!job) return;
       const { snapshot } = this.store.batch(job.batch);
+      const admitted = () =>
+        !this.paused(job.model) &&
+        (!this.memory || this.memory.admit(snapshot.inputs.length));
+      if (!admitted()) return;
       let profile, inputs;
       try {
         inputs = snapshot.inputs.map((i) => this.store.read(i.preparedHash));
@@ -337,7 +343,7 @@ export class Queue {
           );
         return;
       }
-      if (this.paused(job.model)) return;
+      if (!admitted()) return;
       this.transition(job, "dispatching");
       const result = await runJob(
         this.store.root,
@@ -346,7 +352,8 @@ export class Queue {
         inputs,
         () => this.transition(job, "running"),
         this.timeout,
-        () => !this.paused(job.model),
+        admitted,
+        this.memory?.running,
       );
       if (result === "deferred") {
         this.transition(job, "queued");

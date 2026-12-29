@@ -260,3 +260,21 @@ test("overlapping retries are bound to the original failure", async () => {
   await expect(delayed).rejects.toMatchObject({ status: 409 });
   expect(store.batch(batch.id).slots[0].attempts).toHaveLength(2);
 });
+
+test("a tight host reserve defers a queued tile without spending an attempt", async () => {
+  const batch = await queue.submit("one", await input());
+  const admit = vi.fn(() => false);
+  const guarded = new Queue(store, queue.profiles, () => {}, fatal, 3000, {
+    admit,
+    running: () => true,
+  });
+  await guarded.tick();
+  expect(admit).toHaveBeenCalledWith(0);
+  expect(store.batch(batch.id)).toEqual(batch);
+  expect(existsSync(file("jobs.jsonl"))).toBe(false);
+  admit.mockReturnValue(true);
+  await guarded.tick();
+  const slot = store.batch(batch.id).slots[0];
+  expect(slot.attempts).toHaveLength(1);
+  expect(slot.attempts[0].state).toBe("succeeded");
+});
