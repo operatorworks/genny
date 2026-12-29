@@ -129,7 +129,9 @@ test.each([2, 3])(
       selection.mockRestore();
       const p = Preview.parse((await post("preview", command)).json());
       expect(p.effectivePrompts).toHaveLength(1);
-      expect(p.effectivePrompts[0]).toMatch(/A .*hair = silver\nB /);
+      expect(p.effectivePrompts[0]).toMatch(
+        /ONLY A .*left wearing red.*hair = silver\.\nKeep B .*green/,
+      );
       expect(store.db.prepare("SELECT count(*) n FROM blobs").get()?.n).toBe(3);
       const body = {
         command,
@@ -162,7 +164,8 @@ test.each([2, 3])(
         p.mapped?.preparedHash,
       );
       expect(swappedPreview.effectivePrompts[0]).toContain(
-        layout.figures.at(-1)!.label + " (right): hair = silver",
+        layout.figures.at(-1)!.label +
+          " (the person on the right wearing red): hair = silver",
       );
       const b = Batch.parse((await post("batches", body)).json());
       expect((await post("batches", body)).json().id).toBe(b.id);

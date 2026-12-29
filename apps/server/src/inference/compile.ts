@@ -121,23 +121,47 @@ export function compileMapped(
     freeText,
   }: import("@genny/contracts").Mapped & { freeText: string },
   profile: Profile,
+  colors: ReadonlyMap<string, string>,
 ) {
   const lines = [
     "Retouch this rough photo composite into a seamless realistic photograph. Repair the artificial limbs, hands, clothing edges and shadows. Keep every person's exact face, hairstyle, body shape, clothing, position and pose. Keep the same framing and scale. Apply only the following changes.",
   ];
-  for (const [i, f] of scene.figures.entries()) {
+  const directed = bindings.some(
+    (b) => Object.keys(b.overrides ?? {}).length > 0,
+  );
+  if (directed) lines.push(freeText);
+  for (const f of scene.figures) {
     const x = (f.joints[11]!.x + f.joints[12]!.x) / 2;
-    const changes = Object.entries(bindings[i].overrides ?? {}).map(
-      ([trait, value]) => trait + " = " + value,
+    const position = x < 0.33 ? "left" : x > 0.67 ? "right" : "center";
+    if (!directed) {
+      lines.push(f.label + " (" + position + ")");
+      continue;
+    }
+    const color = colors.get(f.id);
+    if (!color)
+      throw new Problem(422, "portrait", "Review the missing portrait.");
+    const location =
+      position === "center" ? "in the center" : "on the " + position;
+    const person =
+      f.label + " (the person " + location + " wearing " + color + ")";
+    const changes = Object.entries(
+      bindings.find((b) => b.figureId === f.id)!.overrides ?? {},
     );
-    lines.push(
-      f.label +
-        " (" +
-        (x < 0.33 ? "left" : x > 0.67 ? "right" : "center") +
-        ")" +
-        (changes.length ? ": " + changes.join(", ") : ""),
-    );
+    if (changes.length === 0)
+      lines.push(
+        "Keep " +
+          person +
+          " exactly as shown, including their original face, hair, build and clothing.",
+      );
+    else
+      lines.push(
+        "Change ONLY " +
+          person +
+          ": " +
+          changes.map(([trait, value]) => trait + " = " + value).join(", ") +
+          ".",
+      );
   }
-  lines.push(freeText);
+  if (!directed) lines.push(freeText);
   return compile(lines.join("\n"), profile, [], [], true);
 }

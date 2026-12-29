@@ -8,6 +8,32 @@ const midpoint = (a: Point, b: Point): Point => [
 ];
 const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
+// Use an approximate upper-garment color as a second spatial cue on edits.
+function clothingColor(r: number, g: number, b: number) {
+  const high = Math.max(r, g, b),
+    low = Math.min(r, g, b),
+    delta = high - low;
+  if (high < 45) return "black";
+  if (delta < 26) return low > 192 ? "white" : "gray";
+  const hue =
+    (60 *
+      ((high === r
+        ? (g - b) / delta
+        : high === g
+          ? 2 + (b - r) / delta
+          : 4 + (r - g) / delta) +
+        6)) %
+    360;
+  if (hue < 15 || hue >= 345) return "red";
+  if (hue < 44) return high < 165 ? "brown" : "orange";
+  if (hue < 68) return "yellow";
+  if (hue < 165) return "green";
+  if (hue < 190) return "teal";
+  if (hue < 260) return "blue";
+  if (hue < 305) return "purple";
+  return "pink";
+}
+
 // Experimental input format: frontal head-to-thigh studio portraits, centered,
 // shoulders at 36% and waist at 80% of the reference height.
 async function figure(
@@ -122,7 +148,15 @@ async function figure(
     headScale > 0
       ? `<g transform="translate(${nose}) scale(${headScale}) translate(-256 -92)"><clipPath id="face${index}"><ellipse cx="256" cy="101" rx="77" ry="100"/></clipPath><use xlink:href="#p${index}" clip-path="url(#face${index})"/></g>`
       : "";
-  return `<defs>${photo}</defs>${legs}${torso}${arms}${head}`;
+  const swatch = (275 * 512 + 256) * 3;
+  return {
+    svg: `<defs>${photo}</defs>${legs}${torso}${arms}${head}`,
+    color: clothingColor(
+      pixels[swatch],
+      pixels[swatch + 1],
+      pixels[swatch + 2],
+    ),
+  };
 }
 export async function renderBoard(
   scene: PoseScene,
@@ -175,13 +209,16 @@ export async function renderBoard(
     const thickness = Math.min(w * 0.12, h * 0.12);
     svg += `<g transform="translate(${x} ${y})" fill="#775435"><rect x="${w * 0.08}" y="0" width="${thickness}" height="${h}"/><rect x="${w * 0.92 - thickness}" y="0" width="${thickness}" height="${h}"/><rect width="${w}" height="${thickness}" fill="#aa7849"/><rect width="${w}" height="${thickness * 0.3}" fill="#cfab7c"/></g>`;
   }
+  const colors = new Map<string, string>();
   for (const [i, id] of scene.order.entries()) {
     const target = targets.find((t) => t.figureId === id)!;
     const neighbors = targets
       .filter((t) => t !== target)
       .flatMap((t) => t.points.slice(15, 17))
       .filter((p) => p !== null);
-    svg += await figure(photo(id), target.points, i, neighbors);
+    const part = await figure(photo(id), target.points, i, neighbors);
+    svg += part.svg;
+    colors.set(id, part.color);
   }
   const bytes = await sharp(Buffer.from(svg + "</svg>"))
     .removeAlpha()
@@ -202,5 +239,5 @@ export async function renderBoard(
     cells,
     targets,
   };
-  return { board, bytes };
+  return { board, bytes, colors };
 }

@@ -50,19 +50,7 @@ export class Queue extends Jobs {
       (recipe.requiredRevision && profile.revision !== recipe.requiredRevision)
     )
       throw stale();
-    const { directives, effectivePrompts, remainingBytes } =
-      draft.mapped && !recipe.frozen
-        ? compileMapped({ ...draft.mapped, freeText: draft.freeText }, profile)
-        : compile(
-            text,
-            profile,
-            submit?.directives ??
-              (command.kind === "reroll"
-                ? command.directives
-                : draft.directives),
-            recipe.exclude,
-            command.kind === "refine" || !!recipe.frozen,
-          );
+    let colors: ReadonlyMap<string, string> = new Map();
     const prepared: RecipeSnapshot["inputs"] = [];
     const inserts: (() => void)[] = [];
     let pending: Buffer | undefined;
@@ -86,7 +74,7 @@ export class Queue extends Jobs {
       this.rendering = true;
       try {
         const { scene, bindings } = draft.mapped;
-        const { board, bytes } = recipe.frozen
+        const frame = recipe.frozen
           ? {
               board: recipe.frozen,
               bytes: this.store.read(recipe.frozen.preparedHash),
@@ -102,6 +90,8 @@ export class Queue extends Jobs {
               source,
               settings.width,
             );
+        const { board, bytes } = frame;
+        if ("colors" in frame && frame.colors) colors = frame.colors;
         if (board.width !== source.width || board.height !== source.height)
           throw stale();
         if (bytes.length > Math.min(profile.maxBytes, 32 << 20))
@@ -118,6 +108,23 @@ export class Queue extends Jobs {
         this.rendering = false;
       }
     }
+    const { directives, effectivePrompts, remainingBytes } =
+      draft.mapped && !recipe.frozen
+        ? compileMapped(
+            { ...draft.mapped, freeText: draft.freeText },
+            profile,
+            colors,
+          )
+        : compile(
+            text,
+            profile,
+            submit?.directives ??
+              (command.kind === "reroll"
+                ? command.directives
+                : draft.directives),
+            recipe.exclude,
+            command.kind === "refine" || !!recipe.frozen,
+          );
     let total = 0;
     for (const input of inputs) {
       const source = this.store.read(input.preparedHash ?? input.hash);
