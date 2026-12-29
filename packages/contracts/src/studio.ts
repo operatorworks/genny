@@ -1,3 +1,5 @@
+import { Mapped, Board } from "./pose.js";
+export * from "./pose.js";
 import { z } from "zod";
 export const roles = [
   "character",
@@ -106,6 +108,7 @@ export function castSubject(cast: Cast) {
 
 export const RecipeDraft = z
   .strictObject({
+    mapped: Mapped.optional(),
     cast: Cast.optional(),
     model: Model,
     character: z.array(id).max(9),
@@ -125,6 +128,16 @@ export const RecipeDraft = z
         blockedCastRoles.every((role) => !rest[role]?.length) &&
         (character.length === 1 ||
           (cast.photoIndex === undefined && !cast.signature))),
+  )
+  .refine(
+    (d) =>
+      !d.mapped ||
+      (d.model === turbo &&
+        !d.cast &&
+        !d.poseMode &&
+        !d.directives &&
+        !d.savedPromptIds.length &&
+        roles.every((r) => !d[r]?.length)),
   );
 export type RecipeDraft = z.infer<typeof RecipeDraft>;
 export function imageIds(draft: RecipeDraft, role: (typeof roles)[number]) {
@@ -137,7 +150,7 @@ const newDraft = RecipeDraft.refine(
   (draft) => !draft.cast || draft.cast.people.every(describesPerson),
   "Describe each person in words.",
 );
-const branch = { parentOutputId: id, draft: newDraft };
+const branch = { parentOutputId: id, draft: newDraft.refine((d) => !d.mapped) };
 export const Command = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("grid"), draft: newDraft }),
   z.strictObject({
@@ -172,19 +185,50 @@ export const QualifiedProfile = z.strictObject({
   reason: z.string().optional(),
 });
 export type QualifiedProfile = z.infer<typeof QualifiedProfile>;
-export const RecipeSnapshot = z.strictObject({
-  draft: RecipeDraft,
-  prompts: z.array(SavedPrompt),
-  text: z.string(),
-  instruction: z.string().optional(),
-  inputs: z
-    .array(z.strictObject({ asset: Asset, hash, preparedHash: hash }))
-    .max(10),
-  settings: Settings,
-  profileId: id,
-  revision: hash,
-  directives: Directives.or(z.tuple([])),
-});
+const reference = z.strictObject({ asset: Asset, hash });
+export const RecipeSnapshot = z
+  .strictObject({
+    draft: RecipeDraft,
+    prompts: z.array(SavedPrompt),
+    text: z.string(),
+    instruction: z.string().optional(),
+    inputs: z
+      .array(
+        z.union([
+          reference.extend({ kind: z.literal("asset"), preparedHash: hash }),
+          Board,
+        ]),
+      )
+      .max(10),
+    characters: z.array(reference).min(1).max(3).optional(),
+    settings: Settings,
+    profileId: id,
+    revision: hash,
+    directives: Directives.or(z.tuple([])),
+  })
+  .refine((s) => {
+    const m = s.draft.mapped,
+      b = s.inputs[0];
+    if (!m) return !s.characters && s.inputs.every((i) => i.kind === "asset");
+    return (
+      s.inputs.length === 1 &&
+      b.kind === "board" &&
+      !s.prompts.length &&
+      !s.directives.length &&
+      s.instruction === undefined &&
+      !!s.text.trim() &&
+      s.characters?.length === m.bindings.length &&
+      b.cells.length === m.bindings.length &&
+      b.targets.length === m.bindings.length &&
+      new Set(s.characters.map((c) => c.hash)).size === m.bindings.length &&
+      s.characters.every(
+        ({ asset }, i) =>
+          asset.role === "character" &&
+          asset.id === m.bindings[i].characterAssetId &&
+          b.targets[i].figureId === m.bindings[i].figureId,
+      )
+    );
+  });
 export type RecipeSnapshot = z.infer<typeof RecipeSnapshot>;
 export const JobState = z.enum([
   "queued",
@@ -227,7 +271,14 @@ export const Batch = z
   })
   .refine(
     (b) =>
-      b.slots.length === (b.kind === "refine" ? 1 : 4) &&
+      b.slots.length ===
+        (b.kind === "refine" || b.snapshot.draft.mapped ? 1 : 4) &&
+      (!b.snapshot.draft.mapped ||
+        ((b.kind === "grid" || b.kind === "reroll") &&
+          !b.parentOutputId &&
+          b.slots.every((s) =>
+            s.attempts.every((a) => a.effectivePrompt === b.snapshot.text),
+          ))) &&
       b.slots.every((s, i) => s.index === i),
   );
 export type Batch = z.infer<typeof Batch>;
@@ -238,6 +289,7 @@ export const StudioEvent = z.union([
 export type StudioEvent = z.infer<typeof StudioEvent>;
 export const Preview = z.strictObject({
   directives: RecipeSnapshot.shape.directives,
+  mapped: Board.extend({ png: z.base64() }).optional(),
   effectivePrompts: z.array(z.string()),
   remainingBytes: z.array(z.int().nonnegative()),
   revision: hash,

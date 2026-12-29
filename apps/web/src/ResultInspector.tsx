@@ -111,28 +111,34 @@ export function ResultInspector(
               {p.text}
             </p>
           ))}
-          {current.snapshot.inputs.map(({ asset }, i) => (
-            <div className="chip" key={i}>
-              <a
-                href={`/api/v1/batches/${current.id}/inputs/${i}/image`}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={"View prepared " + asset.role}
-              >
-                <img
-                  loading="lazy"
-                  alt=""
-                  src={`/api/v1/batches/${current.id}/inputs/${i}/image`}
-                />
-              </a>
-              {i + 1} ·{" "}
-              {asset.role === "pose" &&
-              current.snapshot.draft.poseMode === "guide"
-                ? "pose guide"
-                : asset.role}{" "}
-              / {asset.name}
-            </div>
-          ))}
+          {current.snapshot.inputs.map((input, i) => {
+            const asset =
+              input.kind === "asset"
+                ? input.asset
+                : { role: "board", name: "Pose and portraits" };
+            return (
+              <div className="chip" key={i}>
+                <a
+                  href={`/api/v1/batches/${current.id}/inputs/${i}/image`}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={"View prepared " + asset.role}
+                >
+                  <img
+                    loading="lazy"
+                    alt=""
+                    src={`/api/v1/batches/${current.id}/inputs/${i}/image`}
+                  />
+                </a>
+                {i + 1} ·{" "}
+                {asset.role === "pose" &&
+                current.snapshot.draft.poseMode === "guide"
+                  ? "pose guide"
+                  : asset.role}{" "}
+                / {asset.name}
+              </div>
+            );
+          })}
           {current.slots.map((s) => (
             <p key={s.index}>{s.attempts.at(-1)?.effectivePrompt}</p>
           ))}

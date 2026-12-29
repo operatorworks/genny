@@ -113,3 +113,31 @@ export async function prepare(
     );
   return bytes;
 }
+
+export function compileMapped(
+  {
+    scene,
+    bindings,
+    freeText,
+  }: import("@genny/contracts").Mapped & { freeText: string },
+  profile: Profile,
+) {
+  const lines = [
+    "Create one full-frame photograph. Keep the left square's camera, poses, limb ownership and contacts. Match each skeleton to its same-letter bordered portrait. Preserve face, hair, body and outfit except where specified. Omit the board, strip, lines, lettering and portrait backgrounds.",
+  ];
+  for (const [i, f] of scene.figures.entries()) {
+    const x = (f.joints[11]!.x + f.joints[12]!.x) / 2;
+    const changes = Object.entries(bindings[i].overrides ?? {}).map(
+      ([trait, value]) => trait + " = " + value,
+    );
+    lines.push(
+      f.label +
+        " (" +
+        (x < 0.33 ? "left" : x > 0.67 ? "right" : "center") +
+        ")" +
+        (changes.length ? ": " + changes.join(", ") : ""),
+    );
+  }
+  lines.push(freeText);
+  return compile(lines.join("\n"), profile, [], [], true);
+}

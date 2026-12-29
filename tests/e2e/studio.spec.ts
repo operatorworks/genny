@@ -94,6 +94,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   await expect(page.getByLabel("Pose input")).toHaveValue("guide");
   const first = await generate();
   const poseInput = first.snapshot.inputs[1];
+  if (poseInput.kind !== "asset") throw Error();
   expect(poseInput.preparedHash).not.toBe(poseInput.hash);
   const prepared = await request.get(
     "/api/v1/batches/" + first.id + "/inputs/1/image",
@@ -485,7 +486,9 @@ test("choose a library pose directly in Studio and switch from text-only Turbo",
   await page.getByRole("button", { name: "Generate 4" }).click();
   const batch = Batch.parse(await (await submitted).json());
   expect(batch.snapshot.text).toContain("Match the posture from image 1");
-  expect(batch.snapshot.inputs.map((i) => i.asset.id)).toEqual([pose.id]);
+  expect(
+    batch.snapshot.inputs.map((i) => i.kind === "asset" && i.asset.id),
+  ).toEqual([pose.id]);
   expect(batch.snapshot.draft.model).toBe("qwen-image-21");
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(add).toBeVisible();

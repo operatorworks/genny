@@ -257,7 +257,7 @@ export async function run(env, transport) {
     }
     for (const phrase of spec.bindings) assert(s.text.includes(phrase));
     assert.deepEqual(
-      s.inputs.map((i) => i.asset.id),
+      s.inputs.map((i) => i.kind === "asset" && i.asset.id),
       spec.inputs,
     );
     assert.deepEqual(

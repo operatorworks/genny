@@ -268,8 +268,9 @@ export function score(pairs) {
   return { ...totals, pass, ceiling: a.target > 6 };
 }
 
-export function isolation(file, origin, data) {
+export function isolation(file, origin, data, verify = () => {}) {
   const gate = read(file + ".window");
+  verify(gate);
   assert(
     gate.origin === origin &&
       gate.data === data &&

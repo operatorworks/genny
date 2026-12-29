@@ -8,6 +8,8 @@ import {
   type Batch,
   type Command,
   type RecipeDraft,
+  type Board,
+  type RecipeSnapshot,
   type SavedPrompt,
 } from "@genny/contracts";
 import { renderCast } from "./cast.js";
@@ -19,6 +21,8 @@ type Recipe = {
   prompts: SavedPrompt[];
   text: string;
   instruction?: string;
+  frozen?: Board;
+  characters?: RecipeSnapshot["characters"];
   inputs: { asset: Asset; hash: string; preparedHash?: string }[];
   sourceBatchId?: string;
   parentOutputId?: string;
@@ -49,6 +53,8 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
     const source = store.batch(command.batchId);
     const { prompts, text, instruction, inputs, directives, revision, draft } =
       source.snapshot;
+    if (draft.mapped && command.directives)
+      throw new Problem(422, "directives", "Repeat without directives.");
     return {
       sourceBatchId: source.id,
       parentOutputId: source.parentOutputId,
@@ -58,7 +64,9 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       prompts,
       text,
       instruction,
-      inputs,
+      inputs: inputs.filter((i) => i.kind === "asset"),
+      frozen: inputs.find((i) => i.kind === "board"),
+      characters: source.snapshot.characters,
     };
   }
 
@@ -67,6 +75,41 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
     outfit: imageIds(command.draft, "outfit"),
     object: imageIds(command.draft, "object"),
   };
+  if (draft.mapped) {
+    const { scene, bindings } = draft.mapped;
+    const figures = [...scene.figures].sort((a, b) =>
+      a.label.localeCompare(b.label),
+    );
+    const ordered = figures.map((f) =>
+      bindings.find((b) => b.figureId === f.id)!,
+    );
+    draft.mapped = { scene: { ...scene, figures }, bindings: ordered };
+    const origin = scene.origin;
+    if (origin.kind === "photo") {
+      const { asset, hash } = store.input(origin.assetId);
+      requireActive(asset);
+      if (
+        asset.role !== "pose" ||
+        hash !== origin.hash ||
+        asset.width !== scene.width ||
+        asset.height !== scene.height
+      )
+        throw new Problem(409, "source", "Review the original pose again.");
+    }
+    const characters = ordered.map((b) => {
+      const input = store.input(b.characterAssetId);
+      requireActive(input.asset);
+      if (
+        input.asset.role !== "character" ||
+        (origin.kind === "photo" && origin.hash === input.hash)
+      )
+        throw new Problem(422, "role", "Select character photos.");
+      return input;
+    });
+    if (new Set(characters.map((c) => c.hash)).size !== characters.length)
+      throw new Problem(422, "duplicate", "Select distinct portraits.");
+    return { draft, characters, inputs: [], prompts: [], text: "" };
+  }
   const mixedPose = draft.character.length > 0 && draft.pose.length > 0;
   const mixed =
     draft.character.length > 0 &&

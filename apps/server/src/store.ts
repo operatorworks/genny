@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, chmodSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -38,6 +38,22 @@ export class Store {
   readonly blobs: string;
 
   constructor(readonly root: string) {
+    const path = join(root, "genny.sqlite");
+    if (existsSync(path)) {
+      const existing = new DatabaseSync(path, { readOnly: true });
+      try {
+        if (
+          ![0, 4].includes(
+            Number(existing.prepare("PRAGMA user_version").get()?.user_version),
+          )
+        )
+          throw Error(
+            "Unsupported Genny database version. Use a fresh data root.",
+          );
+      } finally {
+        existing.close();
+      }
+    }
     mkdirSync(root, { recursive: true, mode: 0o700 });
     chmodSync(root, 0o700);
     this.blobs = join(root, "blobs");
@@ -50,7 +66,7 @@ export class Store {
       this.tx(() => {
         const version = this.db.prepare("PRAGMA user_version").get()!
           .user_version;
-        if (![0, 1, 2, 3].includes(Number(version)))
+        if (![0, 4].includes(Number(version)))
           throw new Error("Unsupported Genny database version");
         const migrate = (file: string) =>
           this.db.exec(
@@ -59,9 +75,9 @@ export class Store {
               "utf8",
             ),
           );
-        if (version === 0) migrate("001-initial.sql");
-        if (Number(version) < 2) migrate("002-prompt-reference.sql");
-        if (Number(version) < 3) {
+        if (version === 0) {
+          migrate("001-initial.sql");
+          migrate("002-prompt-reference.sql");
           const original = this.db
             .prepare("SELECT id FROM attempts ORDER BY created_at,rowid")
             .all();
@@ -81,6 +97,7 @@ export class Store {
               .get()?.mismatch
           )
             throw Error("Inconsistent dispatch order");
+          migrate("004-board.sql");
         }
         if (this.db.prepare("PRAGMA foreign_key_check").get())
           throw Error("Inconsistent library references");

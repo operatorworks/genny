@@ -343,6 +343,7 @@ it("runs synthetic paired grids through the journal, pixel checks and blind scor
         };
       });
       const inputs = draft.character.map((id) => ({
+        kind: "asset" as const,
         asset: {
           id,
           name: "a",

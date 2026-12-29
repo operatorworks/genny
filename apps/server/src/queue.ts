@@ -10,7 +10,8 @@ import { Problem, keyConflict, digest } from "./common.js";
 import { Jobs, table, type JobRow } from "./jobs.js";
 import { resolveRecipe } from "./recipes.js";
 import { insertAsset, publish } from "./assets.js";
-import { compile, prepare } from "./inference/compile.js";
+import { renderBoard } from "./inference/board.js";
+import { compileMapped, compile, prepare } from "./inference/compile.js";
 import { ProfileUnavailable } from "./inference/profiles.js";
 import type { ChildControl } from "./inference/child.js";
 import { describeImage } from "./inference/vision.js";
@@ -21,6 +22,7 @@ const stale = () =>
   new Problem(409, "stale", "Recipe changed. Review a new preview.");
 const delays = [2000, 4000, 8000, 16000, 32000];
 export class Queue extends Jobs {
+  private rendering = false;
   private replay(key: string, body: string) {
     const row = this.db.prepare("SELECT * FROM requests WHERE key=?").get(key);
     if (!row) return;
@@ -40,7 +42,7 @@ export class Queue extends Jobs {
     } = recipe;
     const profile = await this.profiles.select(
       draft.model,
-      inputs.length,
+      draft.mapped ? 1 : inputs.length,
       true,
     );
     if (
@@ -48,16 +50,74 @@ export class Queue extends Jobs {
       (recipe.requiredRevision && profile.revision !== recipe.requiredRevision)
     )
       throw stale();
-    const { directives, effectivePrompts, remainingBytes } = compile(
-      text,
-      profile,
-      submit?.directives ??
-        (command.kind === "reroll" ? command.directives : draft.directives),
-      recipe.exclude,
-      command.kind === "refine",
-    );
+    const { directives, effectivePrompts, remainingBytes } =
+      draft.mapped && !recipe.frozen
+        ? compileMapped({ ...draft.mapped, freeText: draft.freeText }, profile)
+        : compile(
+            text,
+            profile,
+            submit?.directives ??
+              (command.kind === "reroll"
+                ? command.directives
+                : draft.directives),
+            recipe.exclude,
+            command.kind === "refine" || !!recipe.frozen,
+          );
     const prepared: RecipeSnapshot["inputs"] = [];
     const inserts: (() => void)[] = [];
+    let pending: Buffer | undefined;
+    let mapped: Preview["mapped"];
+    if (draft.mapped) {
+      const { source, settings } = profile;
+      if (
+        !source ||
+        profile.count !== 1 ||
+        profile.model !== draft.model ||
+        profile.action !== "edit" ||
+        settings.width !== settings.height
+      )
+        throw stale();
+      if (this.rendering)
+        throw new Problem(
+          503,
+          "board_busy",
+          "Wait for the current board to finish.",
+        );
+      this.rendering = true;
+      try {
+        const { scene, bindings } = draft.mapped;
+        const { board, bytes } = recipe.frozen
+          ? {
+              board: recipe.frozen,
+              bytes: this.store.read(recipe.frozen.preparedHash),
+            }
+          : await renderBoard(
+              scene,
+              (id) =>
+                this.store.read(
+                  recipe.characters![
+                    bindings.findIndex((b) => b.figureId === id)
+                  ].hash,
+                ),
+              source,
+              settings.width,
+            );
+        if (board.width !== source.width || board.height !== source.height)
+          throw stale();
+        if (bytes.length > Math.min(profile.maxBytes, 32 << 20))
+          throw new Problem(
+            422,
+            "input_bytes",
+            "The board exceeds the qualified PNG limit.",
+          );
+        prepared.push(board);
+        if (!submit) mapped = { ...board, png: bytes.toString("base64") };
+
+        if (submit && !recipe.frozen) pending = bytes;
+      } finally {
+        this.rendering = false;
+      }
+    }
     let total = 0;
     for (const input of inputs) {
       const source = this.store.read(input.preparedHash ?? input.hash);
@@ -76,7 +136,7 @@ export class Queue extends Jobs {
           "input_limit",
           "Reduce total PNG size below 32 MiB",
         );
-      prepared.push({ ...input, preparedHash: digest(bytes) });
+      prepared.push({ ...input, kind: "asset", preparedHash: digest(bytes) });
       if (submit) inserts.push(await publish(this.store, bytes));
     }
     try {
@@ -86,7 +146,8 @@ export class Queue extends Jobs {
     }
     const snapshot: RecipeSnapshot = {
       draft,
-      text,
+      text: draft.mapped ? effectivePrompts[0] : text,
+      characters: recipe.characters,
       prompts,
       instruction,
       inputs: prepared,
@@ -96,6 +157,7 @@ export class Queue extends Jobs {
       directives,
     };
     const preview: Preview = {
+      mapped,
       directives,
       effectivePrompts,
       remainingBytes,
@@ -108,6 +170,16 @@ export class Queue extends Jobs {
         kind: command.kind,
       }),
     };
+    if (pending && submit) {
+      if (preview.digest !== submit.digest || submit.directives.length)
+        throw stale();
+      inserts.push(await publish(this.store, pending));
+      try {
+        profile.assertCurrent();
+      } catch {
+        throw stale();
+      }
+    }
     return {
       snapshot,
       preview,
@@ -162,12 +234,18 @@ export class Queue extends Jobs {
           JSON.stringify(r.snapshot),
           new Date().toISOString(),
         );
-      r.snapshot.inputs.forEach(({ asset, preparedHash }, i) =>
+      r.snapshot.inputs.forEach((item, i) =>
         this.db
           .prepare(
             "INSERT INTO batch_inputs(batch,ordinal,role,asset,prepared_hash) VALUES(?,?,?,?,?)",
           )
-          .run(batch, i, asset.role, asset.id, preparedHash),
+          .run(
+            batch,
+            i,
+            item.kind === "asset" ? item.asset.role : "board",
+            item.kind === "asset" ? item.asset.id : null,
+            item.preparedHash,
+          ),
       );
       r.preview.effectivePrompts.forEach((prompt, i) => {
         this.db

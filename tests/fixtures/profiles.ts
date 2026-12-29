@@ -1,7 +1,8 @@
+import { Profiles } from "../../apps/server/src/inference/profiles.js";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID, createHash } from "node:crypto";
 import { join } from "node:path";
-import { base } from "@genny/contracts";
+import { base, turbo } from "@genny/contracts";
 const sha = (path: string) =>
   createHash("sha256").update(readFileSync(path)).digest("hex");
 export function makeConfig(root: string) {
@@ -85,4 +86,27 @@ export function makeVisionConfig(root: string) {
     }),
   );
   return config;
+}
+
+export class EditProfiles extends Profiles {
+  override async list() {
+    const { env, executable, source, assertCurrent, ...safe } =
+      await this.select(turbo, 1);
+    return [safe];
+  }
+  override async select(model: string, count: number, force = false) {
+    if (model !== turbo || count !== 1)
+      throw Error("Expected exactly one Heretic edit");
+    const p = await super.select(base, 1, force);
+    return {
+      ...p,
+      model: turbo as typeof turbo,
+      settings: { ...p.settings, steps: 8 },
+      source: { width: 512, height: 512 },
+      env: { ...p.env, OP_TURBO_MODEL_ROOT: p.env.OP_MODEL_ROOT } as Record<
+        string,
+        string
+      >,
+    };
+  }
 }

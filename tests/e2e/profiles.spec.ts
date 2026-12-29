@@ -70,10 +70,9 @@ test("a profile matches manual selections, allows outfit swaps and rejects stale
     return Batch.parse(await (await accepted).json());
   }
   const profile = await generate();
-  expect(profile.snapshot.inputs.map((i) => i.asset.id)).toEqual([
-    person.id,
-    coat.id,
-  ]);
+  expect(
+    profile.snapshot.inputs.map((i) => i.kind === "asset" && i.asset.id),
+  ).toEqual([person.id, coat.id]);
   await page.getByRole("button", { name: "New +", exact: true }).click();
   await main.fill("A winter day");
   const add = (label: string) =>

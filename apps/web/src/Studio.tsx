@@ -355,7 +355,9 @@ function Studio() {
             library={
               frozen
                 ? {
-                    assets: frozen.inputs.map((i) => i.asset),
+                    assets: frozen.inputs
+                      .filter((i) => i.kind === "asset")
+                      .map((i) => i.asset),
                     prompts: frozen.prompts,
                     presets: [],
                   }

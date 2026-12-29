@@ -75,10 +75,10 @@ test("two roles can share one normalized and rotated file across restarts", asyn
 });
 
 test("refuses newer schema versions without rewriting them", () => {
-  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
-  store.db.exec("PRAGMA user_version=4");
-  expect(() => new Store(root)).toThrow(/Unsupported/);
   expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(4);
+  store.db.exec("PRAGMA user_version=5");
+  expect(() => new Store(root)).toThrow(/Unsupported/);
+  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(5);
 });
 
 test("failed database commit leaves an orphan that a later upload safely reuses", async () => {
@@ -201,7 +201,9 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
     freeText: "Clouds",
   };
   const grid = await generate({ kind: "grid", draft });
-  const [identity, guide, background] = grid.snapshot.inputs;
+  const [identity, guide, background] = grid.snapshot.inputs.filter(
+    (i) => i.kind === "asset",
+  );
   expect(identity.preparedHash).toBe(identity.hash);
   expect(guide.preparedHash).not.toBe(guide.hash);
   expect(background.preparedHash).toBe(background.hash);
@@ -440,7 +442,9 @@ test("new edits on historical stacked prompts send the parent plus nine ordered 
         ? { kind, draft, parentOutputId }
         : { kind, draft, parentOutputId, instruction: "Add trees" },
     );
-    expect(batch.snapshot.inputs.map((i) => i.asset.id)).toEqual(ordered);
+    expect(
+      batch.snapshot.inputs.map((i) => i.kind === "asset" && i.asset.id),
+    ).toEqual(ordered);
     expect(batch.snapshot.text).toMatch(
       /garment from image 9.*\n.*object from image 10/,
     );

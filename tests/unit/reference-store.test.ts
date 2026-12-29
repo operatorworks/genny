@@ -25,7 +25,28 @@ function legacy(version: number) {
   return db;
 }
 
-test("upgrades a populated library, preserving pending retries and snapshot bytes", () => {
+test.each([1, 3])("leaves schema %i untouched", (version) => {
+  const db = legacy(Math.min(version, 2));
+  if (version === 3)
+    db.exec(
+      readFileSync("apps/server/migrations/003-reference-roles.sql", "utf8"),
+    );
+  db.close();
+  expect(() => new Store(root)).toThrow(/fresh data root/);
+  const reopened = legacy(0);
+  try {
+    expect(reopened.prepare("PRAGMA user_version").get()?.user_version).toBe(
+      version,
+    );
+    expect(
+      reopened.prepare("PRAGMA integrity_check").get()?.integrity_check,
+    ).toBe("ok");
+  } finally {
+    reopened.close();
+  }
+});
+
+test("refuses a populated legacy library, preserving pending retries and snapshot bytes", () => {
   const db = legacy(2);
   const asset = randomUUID(),
     batch = randomUUID(),
@@ -88,51 +109,30 @@ test("upgrades a populated library, preserving pending retries and snapshot byte
   attempt.run(7, ids[1], batch, 1, "failed", 2);
   attempt.run(84, ids[2], batch, 2, "queued", 2);
   db.close();
-  for (let i = 0; i < 2; i++) {
-    const store = new Store(root);
-    try {
-      const { db } = store;
-      expect(db.prepare("PRAGMA user_version").get()?.user_version).toBe(3);
-      expect(db.prepare("PRAGMA integrity_check").get()?.integrity_check).toBe(
-        "ok",
-      );
-      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-      expect(db.prepare("SELECT seq FROM assets").get()?.seq).toBe(77);
-      expect(
-        db.prepare("SELECT resource_id FROM requests").get()?.resource_id,
-      ).toBe(batch);
-      expect(
-        db
-          .prepare("SELECT rowid FROM attempts ORDER BY ordinal")
-          .all()
-          .map((r) => r.rowid),
-      ).toEqual([41, 7, 84]);
-      expect(
-        db
-          .prepare("SELECT id FROM jobs ORDER BY dispatch_seq")
-          .all()
-          .map((r) => r.id),
-      ).toEqual(ids);
-      const history = store.batch(batch);
-      expect(history.slots[0].attempts.map((a) => a.id)).toEqual(ids);
-      expect(history.snapshot.prompts).toEqual([store.saved(prompt)]);
-      expect(history.snapshot.inputs[0].preparedHash).toBe(hash);
-      expect(db.prepare("SELECT snapshot FROM batches").get()?.snapshot).toBe(
-        snapshot,
-      );
-    } finally {
-      store.close();
-    }
+  expect(() => new Store(root)).toThrow(/fresh data root/);
+  const old = legacy(0);
+  try {
+    expect(old.prepare("SELECT snapshot FROM batches").get()?.snapshot).toBe(
+      snapshot,
+    );
+    expect(
+      old
+        .prepare("SELECT id FROM attempts ORDER BY ordinal")
+        .all()
+        .map((r) => r.id),
+    ).toEqual(ids);
+  } finally {
+    old.close();
   }
 });
 
-test("migration rolls back schema changes on inconsistent references", () => {
+test("refusal leaves inconsistent legacy references untouched", () => {
   const db = legacy(2);
   db.exec(
     "PRAGMA foreign_keys=OFF; INSERT INTO assets(id,blob,role,name) VALUES('id','missing','character','broken')",
   );
   db.close();
-  expect(() => new Store(root)).toThrow(/references/);
+  expect(() => new Store(root)).toThrow(/fresh data root/);
   const reopened = legacy(0);
   try {
     expect(reopened.prepare("PRAGMA user_version").get()?.user_version).toBe(2);
@@ -145,7 +145,6 @@ test("migration rolls back schema changes on inconsistent references", () => {
 });
 
 test("preset and prompt writes validate each member and preserve archived provenance", async () => {
-  legacy(1).close();
   const store = new Store(root);
   const queue = new Queue(
     store,
