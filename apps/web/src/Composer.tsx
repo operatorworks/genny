@@ -4,7 +4,7 @@ import {
   type Asset,
   type SavedPrompt,
 } from "@genny/contracts";
-import { applyCharacterProfile } from "./draft.js";
+import { applyCharacterProfile, unbindPhoto } from "./draft.js";
 import { CastEditor, castIssues } from "./CastEditor.js";
 import {
   Directives,
@@ -86,7 +86,7 @@ export function Composer({
         ),
       ].join(""),
     ).byteLength;
-  const castProblems = castIssues(draft);
+  const castProblems = kind === "reroll" ? [] : castIssues(draft);
   const issue =
     edit.overflow !== undefined
       ? "Shorten the main prompt to 2048 characters or replace it."
@@ -391,10 +391,7 @@ export function Composer({
                         return;
                       change({
                         character: ids,
-                        cast: {
-                          people: draft.cast.people,
-                          interaction: draft.cast.interaction,
-                        },
+                        cast: unbindPhoto(draft.cast),
                       });
                     } else {
                       change({ [r]: ids });

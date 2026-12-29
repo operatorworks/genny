@@ -44,7 +44,7 @@ test("compose a group with text, then bind and move a single photo", async ({
   await interaction.selectOption("hands");
   await expect(button("+ Add middle person")).toHaveCount(0);
   await button("Preview prompts").click();
-  await expect(preview).toContainText("holding hands");
+  await expect(preview).toContainText("clasped hands");
   await expect(preview).not.toContainText("visually separated");
   await button("Add character " + name).click();
   const binding = page.getByLabel("Use " + name + " for");
