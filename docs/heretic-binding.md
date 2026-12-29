@@ -17,3 +17,20 @@ Run `OP_SPARK_E2E=1 node tests/heretic-binding.mjs`. The runner previews and fre
 Give the owner only the blind directory, a neutral roster of portraits with asset IDs and the list of possible changes. Keep the key private. Review in random order. Each JSON sheet gives full-output target coordinates. Record actual count, correct contact, correct limb ownership (limbs), absence of board artifacts (clean) and absence of donor surroundings (background). For each target record characterAssetId and each observed trait as preserved, the exact observed change string, or wrong. Use unknown for an unidentifiable person. Annotate the 33 output points in pixels with null for missing joints. Do not align or fit the output.
 
 Run `node tests/heretic-binding.mjs score` with GENNY_ROLE_FIXTURES still set. Inspect private scores per arm. Every identity, trait and contact must match, with at least 90% of visible joints per person and every contact endpoint within 5% of the full output diagonal. Any failure stops advancement. Preserve the evidence for the owner.
+
+## Experimental full-frame input
+
+The initial board reproduced labels and the portrait strip and transferred identity between figures. The subsequent experiment replaces the strip with a full-size composition. It uses a front-facing, centered studio portrait of each adult, cropped from head to mid-thigh, with hands at the sides against a plain background. Shoulder height is about 36% of the frame and waist height about 80%. Use square character photos and a square qualified edit profile. Review the preview carefully. Arbitrary library framing, rotated bodies, missing hands and busy backgrounds have not been qualified.
+
+The renderer estimates build from sleeve width, projects head, torso and wrist texture onto the specified joints and supplies approximate clothed limbs. Heretic must turn the entire composition into a coherent image in one edit. The optional seat rectangle specifies normalized left, right, top of seat and floor height on the oriented canvas. It is drawn behind the figures. In these snapshots cells describe joint bounds in the physical frame. Never mix results from different renderer revisions or modify an active fixture. Keep the expected identities hidden while grading.
+
+## Offline detector feasibility
+
+The CPU probe uses Python 3.12 on Linux aarch64, mediapipe 0.10.18 and the [Full float16 v1 Tasks bundle](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task). Check SHA-256 against tests/pose-feasibility.py before use. The legacy bundled TFLite files alone lack the preprocessing metadata for this interface. Run offline with a private absolute output path outside any checkout.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 "$GENNY_POSE_PYTHON" -IB tests/pose-feasibility.py \
+  "$MODEL" "$REPORT" "$PNG1" "$PNG2" "$PNG3" "$PNG4" "$PNG5"
+```
+
+Each oriented PNG needs a sibling .observed file replacing the extension. Supply a JSON array of people. Each person is an object mapping decimal landmark indices to independently marked pixel pairs. Include all visible major joints and contact points. Set a sibling .corrected only for manual corrections, using the full array of 33 pixel pairs or nulls per figure. Review raw and corrected results separately. The report is written exclusively, so use a new report path on each run. Count mismatches fail the raw image. The screen requires four raw images including a pair and trio meeting 90% per figure within 5% of the source diagonal and all annotated points correct after edits. This checks detector feasibility independently of generation. It does not test the future editor or qualify arbitrary photos.
