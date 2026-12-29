@@ -103,3 +103,20 @@ Use Python 3.11 or later for this command. Lock down the directory before starti
 Run the [private benchmark](reference-benchmark.md) in a disposable deployment. Include a conflicting pose donor with and without competing general prose, a profile versus equivalent manual selections, and a combined character, pose, outfit and expression. Check a Turbo draft followed by a base edit only when separately qualified. Use two independent cases per representation with four fixed directions and matched controls. Require both target cues on at least six of eight tiles and an improvement of two over control, seven identity matches where present, zero donor substitutions, at most one unwanted secondary cue and at most one lost identity match versus control. Repeat ambiguous or ceiling cases. Prefer text unless an isolated photo demonstrates an exact-detail benefit. Remove failed paths before release and retain historical replay.
 
 The current vision admission floor is the same 36 GiB above the 35 GiB reserve as generation. Before rollout measure multiple cold and warm runs, including a large allowed image. Raise the vision allowance to at least the rounded-up peak drop plus 4 GiB if greater. Repeat qualification after changes. Stop on any reserve breach, lost isolation or guard activation.
+
+### Private Spark trial on 2026-12-29 UTC
+
+The owner approved deploying `8af7d6b` before visual scoring. The pinned worker matched `94532f5`. The staged build reported all eleven base input counts and text-only Turbo ready. Two restore passes each validated 16 batches and 62 blobs. After service start, one-second polling first observed the private API at 1.0 seconds and vision readiness at 8.1 seconds. Studio's served HTML, CSS and JavaScript matched the build. These observations describe one rollout.
+
+We ran the deployed queue against a separate SQLite database and blob directory on the same Spark with the shared GPU lock. Each extraction launched a fresh process. Repeated runs could reuse filesystem caches. We did not flush them. The fixture was a synthetic geometric image. After the first large-image failure, diagnostic runs added child-process logging in a separate copy. The live service was unchanged.
+
+| Style input | Successful attempts | Successful latency | Failed attempts |
+| --- | --- | --- | --- |
+| 512 × 512 | 2 of 2 | 42.9–43.5 s | None |
+| 5000 × 5000 | 2 of 4 | 40.4–42.7 s | 3.4 s and 4.0 s |
+
+Both large-image failures remain unexplained. One diagnostic run recorded a worker exit code of 1. Later runs succeeded with the same input. Reproduce this failure before claiming reliable large-image support.
+
+Across those six attempts we sampled Linux MemAvailable every 100 ms during queue execution. The largest observed drop was 14.16 GiB rounded up to hundredths. The lowest reading was 89.1 GiB. The formula gives 19 GiB before the 36 GiB minimum. Retain the 36 GiB allowance above the 35 GiB reserve pending further trials. Sampling can miss shorter peaks.
+
+A general extraction returned text, but live work arrived during the run. The isolation check halted the trial and we excluded that sample. Resume in an exclusive window with a disposable library and private fixtures. Controlled cold and warm measurements, the remaining extraction roles, paired generations and blind owner scoring are still pending. No visual threshold or comparison between image and text representations has been established.
