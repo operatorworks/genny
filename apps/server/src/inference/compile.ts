@@ -124,7 +124,7 @@ export function compileMapped(
   colors: ReadonlyMap<string, string>,
 ) {
   const lines = [
-    "Retouch this rough photo composite into a seamless realistic photograph. Repair the artificial limbs, hands, clothing edges and shadows. Keep every person's exact face, hairstyle, body shape, clothing, position and pose. Keep the same framing and scale. Apply only the following changes.",
+    "Retouch this rough photo composite into a seamless realistic photograph. Redraw touching hands as a relaxed natural grip with fingers curling around the other palm. Give the trousers realistic folds from the hips through the thighs. Blend the sleeves and shadows. Keep every person's exact face, hairstyle, body shape, clothing, position and pose. Keep the same framing and scale. Apply only the following changes.",
   ];
   const directed = bindings.some(
     (b) => Object.keys(b.overrides ?? {}).length > 0,

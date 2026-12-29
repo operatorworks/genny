@@ -72,7 +72,7 @@ async function figure(
   }
   const build = Math.max(
     0.88,
-    Math.min(1.27, (span(230) + span(260) + span(290)) / 648),
+    Math.min(1.48, (span(230) + span(260) + span(290)) / 648),
   );
   const image = await sharp(pixels, {
     raw: { width: 512, height: 512, channels: 3 },
@@ -86,7 +86,7 @@ async function figure(
     w = distance(points[11]!, points[12]!);
   if (h < 4 || w < 4)
     throw new Problem(422, "torso", "Separate the shoulders and hips.");
-  const radius = w * 0.199 * build;
+  const radius = w * 0.199 * Math.sqrt(build);
   let legs = "",
     arms = "";
   function limb(
@@ -106,7 +106,7 @@ async function figure(
   }
   // Join both thighs through the pelvis, below the shirt hem. The
   // inseam begins below the joint centers, even on wide stances.
-  const half = w * 0.57 * build;
+  const half = w * 0.57 * (0.35 + 0.65 * build);
   const [cx, cy] = hips;
   const kneeRadius = radius * 1.17;
   for (const i of [0, 1]) {
@@ -138,9 +138,10 @@ async function figure(
       limb(11 + i, 13 + i, radius, radius * 0.85, shirt) +
       limb(13 + i, 15 + i, radius * 0.85, radius * 0.56, shirt, cuff);
     if (cuff && wrist && clasp) {
-      // A foreshortened palm with curved fingers across the opposing palm.
+      // Shade the overlapping palms without imposing drawn finger outlines.
       const skin = color(256, 85);
-      arms += `<g transform="translate(${cuff}) rotate(${(angle * 180) / Math.PI}) scale(${w / 72} ${((i ? -1 : 1) * w) / 72})" fill="${skin}"><path d="M-3 -6 Q7 -7 13 -11 Q24 -11 21 0 Q20 10 10 9 L-3 6Z"/><g stroke="#422312" stroke-opacity=".32" stroke-width=".8">${[0, 1, 2, 3].map((j) => `<rect x="${7 + j * 3.5}" y="${-2 + j}" rx="2" width="4" height="${13 - j}"/>`).join("")}<path d="M4 -6 Q10 -14 20 -9 Q24 -4 14 -5 L9 -2"/></g></g>`;
+      const palm = "palm" + index + "-" + i;
+      arms += `<g transform="translate(${cuff}) rotate(${(angle * 180) / Math.PI}) scale(${w / 72})"><radialGradient id="${palm}" cx=".42" cy=".33" r=".7"><stop stop-color="${skin}"/><stop offset="1" stop-color="${color(256, 120)}"/></radialGradient><path fill="url(#${palm})" d="M-4 -6 Q5 -6 11 -10 Q24 -11 22 0 Q21 12 10 10 L-4 6Z"/></g>`;
     } else if (cuff) {
       const inset =
         (edge(443, i ? 0 : 511, i ? 1 : -1) +
@@ -150,7 +151,7 @@ async function figure(
       const center = i ? inset : 511 - inset;
       const clip = "wrist" + index + "-" + i;
       const wristScale = w / 174;
-      arms += `<g transform="translate(${cuff}) rotate(${(angle * 180) / Math.PI - 90}) scale(${wristScale} ${wristScale * (clasp ? 0.92 : 1)})"><clipPath id="${clip}"><path d="M-14 -6 Q-19 24 -12 49 Q-5 65 10 56 Q19 41 13 -6Z"/></clipPath><g clip-path="url(#${clip})"><use xlink:href="#p${index}" x="-${center}" y="-435"/></g></g>`;
+      arms += `<g transform="translate(${cuff}) rotate(${(angle * 180) / Math.PI - 90}) scale(${wristScale} ${wristScale})"><clipPath id="${clip}"><path d="M-14 -6 Q-19 24 -12 49 Q-5 65 10 56 Q19 41 13 -6Z"/></clipPath><g clip-path="url(#${clip})"><use xlink:href="#p${index}" x="-${center}" y="-435"/></g></g>`;
     }
   }
   const nose = points[0] ?? [x, y - 0.39 * h];
@@ -160,7 +161,7 @@ async function figure(
   const headScale = Math.min(w / 135, (y - nose[1]) / 88);
   const photo = `<image id="p${index}" width="512" height="512" xlink:href="data:image/png;base64,${image.toString("base64")}"/>`;
   const torsoAngle = (Math.atan2(x - hips[0], hips[1] - y) * 180) / Math.PI;
-  const torso = `<g transform="translate(${x} ${y}) rotate(${torsoAngle}) scale(${sx} ${sy}) translate(-256 -186)"><clipPath id="body${index}"><path d="M${256 - torsoWidth} 163 Q256 115 ${256 + torsoWidth} 163 V476 Q256 492 ${256 - torsoWidth} 476Z"/></clipPath><use xlink:href="#p${index}" clip-path="url(#body${index})"/></g>`;
+  const torso = `<g transform="translate(${x} ${y}) rotate(${torsoAngle}) scale(${sx} ${sy}) translate(-256 -186)"><clipPath id="body${index}"><path d="M${256 - torsoWidth} 163 Q256 115 ${256 + torsoWidth} 163 Q${256 + torsoWidth * 1.1} 351 ${256 + torsoWidth * 0.94} 476 Q256 492 ${256 - torsoWidth * 0.94} 476 Q${256 - torsoWidth * 1.1} 351 ${256 - torsoWidth} 163Z"/></clipPath><use xlink:href="#p${index}" clip-path="url(#body${index})"/></g>`;
   const head =
     headScale > 0
       ? `<g transform="translate(${nose}) scale(${headScale}) translate(-256 -92)"><clipPath id="face${index}"><ellipse cx="256" cy="101" rx="77" ry="100"/></clipPath><use xlink:href="#p${index}" clip-path="url(#face${index})"/></g>`
@@ -251,7 +252,7 @@ export async function renderBoard(
     .toBuffer();
   const board: Board = {
     kind: "board",
-    renderer: "composition-v7",
+    renderer: "composition-v8",
     geometryHash: digest(scene),
     preparedHash: digest(bytes),
     width,

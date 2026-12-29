@@ -34,7 +34,7 @@ test.each([
   const b = await draw();
   expect(b.board.targets).toEqual(a.board.targets);
   expect(b.board.cells).toEqual(a.board.cells);
-  expect(b.board.renderer).toBe("composition-v7");
+  expect(b.board.renderer).toBe("composition-v8");
   expect(b.board.preparedHash).not.toBe(a.board.preparedHash);
   photos.reverse();
   expect((await draw()).bytes.equals(a.bytes)).toBe(true);
@@ -68,7 +68,7 @@ test("a seated pose can anchor a support without changing the joint targets", as
   expect(after.board.preparedHash).not.toEqual(before.board.preparedHash);
   s.foreground = { left: 0.1, right: 0.4, top: 0.69, bottom: 0.9 };
   const occluded = await draw();
-  expect(occluded.board.renderer).toBe("composition-v7");
+  expect(occluded.board.renderer).toBe("composition-v8");
   expect(occluded.board.targets).toEqual(after.board.targets);
   const pixel = await sharp(occluded.bytes)
     .extract({ left: 128, top: 389, width: 1, height: 1 })
@@ -77,4 +77,26 @@ test("a seated pose can anchor a support without changing the joint targets", as
   expect(pixel.toString("hex")).toBe("96643d");
   s.seat.floor = 0.4;
   expect(PoseScene.safeParse(s).success).toBe(false);
+});
+
+test("a wide stance retains fabric between the upper thighs", async () => {
+  const s = scene(512, 512);
+  const photos = await portraits();
+  const joints = s.figures[0].joints;
+  for (const i of [0, 1]) {
+    const side = i === 0 ? 1 : -1;
+    joints[23 + i] = { ...joints[11]!, x: 0.25 + side * 0.045, y: 0.5 };
+    joints[25 + i] = { ...joints[11]!, x: 0.25 + side * 0.08, y: 0.7 };
+  }
+  const { bytes } = await renderBoard(
+    s,
+    (id) => photos[s.order.indexOf(id)],
+    { width: 512, height: 512 },
+    512,
+  );
+  const rgb = await sharp(bytes).raw().toBuffer();
+  const center = (y: number) =>
+    rgb.subarray((512 * y + 128) * 3, (512 * y + 129) * 3).toString("hex");
+  expect(center(269)).toBe("ff0000");
+  expect(center(350)).toBe("dad7d0");
 });
