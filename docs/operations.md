@@ -37,3 +37,14 @@ On a NetBird-authorized Mac, set GENNY_NETBIRD=1 instead of supplying a cookie t
 Set `GENNY_RESERVE_GIB=35` in the server environment on Linux to target 35 GiB available to other processes. The guard reads MemAvailable from /proc/meminfo, which includes reclaimable cache. It leaves a tile queued until an additional 36 GiB is available for generation or 50 GiB for editing. These budgets include a margin over measured 512 px GB10 peaks of 32.5 GiB and 45.8 GiB. Recheck the budgets when changing weights, resolution or runtime. The worker's own admission threshold and shared exclusive lease still apply.
 
 During inference the server checks every 250 ms. A reading below the reserve plus 1 GiB or a missing reading stops the worker and triggers the normal systemd recovery path. Review and retry the interrupted tile after memory recovers. Sampling cannot guarantee a hard floor during sudden allocations by this or other services. Leave the variable unset on development hosts without Linux memory accounting.
+
+### GB10 concurrency measurements
+
+One pair of independent 512 × 512 text-to-image prompts ran under a single exclusive GPU lease using two isolated Comfy processes. Each process loaded its own weights. The paired test ran in a temporary systemd unit with swap disabled for its workers. The table shows wall time for two images, with sequential estimates calculated from one timed cold generation per profile.
+
+| Profile | Sequential estimate | Concurrent pair | Minimum host MemAvailable during pair |
+| --- | ---: | ---: | ---: |
+| Qwen Image 2.1, 25 steps | 88.2 s | 99.0 s | 45.47 GiB |
+| Turbo Heretic, 8 steps | 68.2 s | 43.87 s | 45.49 GiB |
+
+These are single samples. Earlier paired runs hit swap pressure, and the host nearly exhausted swap even with swap disabled for the benchmark workers. Three independent generations would exceed the 35 GiB reserve at the observed working sets. Production keeps one worker, half the two demonstrated concurrent workers. The pinned per-image launcher takes an exclusive lock. To use two Turbo workers in production, qualify a paired launcher that holds that same lease for both children and their cleanup. Do not replace the shared lock with separate lock files.

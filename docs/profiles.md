@@ -48,6 +48,13 @@ For each action, set `evidenceHash` to the accepted report digest in `qualified-
 
 ## Prompt reference images
 
-Set the optional top-level `visionRoot` to an absolute directory containing Qwen/Qwen3-VL-2B-Instruct revision `89644892e4d85e24eaac8bacfd4f463576704203`. Verify model.safetensors SHA-256 `7de1838c87a5349b016c26a1c3f7d2bc400a3d485f95ef39a7059ffd734977a0` before use. Include the tokenizer, chat template and processor JSON files. The runner uses the Spark comfy-env Python with CUDA, Transformers and Pillow in offline mode. Deploy deploy/describe.py alongside the app. No Ollama endpoint is required.
+Set the optional top-level `visionRoot` to the local directory for `huihui-ai/Huihui-Qwen3-VL-4B-Instruct-abliterated` at revision `ce72a7c22aacb493fb94478de3bfbe834c61844a`. Include the tokenizer, Jinja chat template, processor configs, weight index and both safetensors shards. Verify all files against the archived manifest before enabling the model. The shard SHA-256 values are
+
+```text
+bbe234f80ac7e829b56b26028a893d9d266520a24132e8cde018986b778bc9f2  model-00001-of-00002.safetensors
+b1dc38b900dba6dd2841882efb9112c078ad1c3efa186a85f557a7ee0a716cbd  model-00002-of-00002.safetensors
+```
+
+The runner uses the Spark comfy-env Python with CUDA, Transformers and Pillow in offline mode. Deploy deploy/describe.py alongside the app. No Ollama endpoint is required.
 
 The owner selects **Prompt reference** in Library and chooses **Create prompt** on a saved image. The local worker takes the shared GPU lease and reads a verified PNG over stdin. If Spark is busy, retry after that image finishes. Review the editable description and select **Save to prompts**. Add the resulting prompt to Studio like any other saved prompt. The reference image does not go to the generation model. Back up before first launch as the server migrates the library to schema version 2.
