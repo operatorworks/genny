@@ -43,7 +43,7 @@ function applyEntry(
   const next = { ...draft };
   if (entry.archived || role === "output" || role === "prompt-reference")
     return { draft, conflicts, error: "Reference unavailable." };
-  if (draft.mapped || role === "pose")
+  if ((draft.mapped && role !== "general") || role === "pose")
     return {
       draft,
       conflicts,

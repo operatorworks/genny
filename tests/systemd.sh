@@ -26,7 +26,7 @@ for scenario in kill watchdog generate describe; do
     echo "$scenario passed. Evidence in $dir"
     continue
   fi
-  cmd='{"kind":"grid","draft":{"model":"qwen-image-21","freeText":"test","character":[],"pose":[],"scene":[],"savedPromptIds":[]}}'
+  cmd='{"kind":"grid","draft":{"model":"qwen-image-21","freeText":"test","character":[],"scene":[],"savedPromptIds":[]}}'
   payload=$(api preview -d "$cmd" | "$node" -e 'const {digest,revision,directives}=JSON.parse(require("fs").readFileSync(0));console.log(JSON.stringify({command:JSON.parse(process.argv[1]),digest,expectedRevision:revision,directives}))' "$cmd")
   api batches -d "$payload" >/dev/null
   for i in {1..100}; do [[ -e "$dir/held" ]] && break; sleep .1; done

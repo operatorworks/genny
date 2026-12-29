@@ -40,7 +40,7 @@ export function Compare({
     [zoom, scale] = useState(1),
     [split, slide] = useState(50),
     [offset, pan] = useState([0, 0]);
-  const drag = useRef<number[]>([]);
+  const drag = useRef<{ id: number; x: number; y: number } | null>(null);
   const transform =
     "translate(" + offset[0] + "px," + offset[1] + "px) scale(" + zoom + ")";
   return (
@@ -57,12 +57,23 @@ export function Compare({
               batch.snapshot.settings.height,
           }}
           onPointerDown={(e) => {
+            if (!e.isPrimary || drag.current) return;
             e.currentTarget.setPointerCapture(e.pointerId);
-            drag.current = [e.clientX - offset[0], e.clientY - offset[1]];
+            drag.current = {
+              id: e.pointerId,
+              x: e.clientX - offset[0],
+              y: e.clientY - offset[1],
+            };
+          }}
+          onLostPointerCapture={(e) => {
+            if (e.pointerId === drag.current?.id) drag.current = null;
           }}
           onPointerMove={(e) => {
-            if (e.currentTarget.hasPointerCapture(e.pointerId))
-              pan([e.clientX - drag.current[0], e.clientY - drag.current[1]]);
+            if (
+              e.pointerId === drag.current?.id &&
+              e.currentTarget.hasPointerCapture(e.pointerId)
+            )
+              pan([e.clientX - drag.current.x, e.clientY - drag.current.y]);
           }}
         >
           <img

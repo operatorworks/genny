@@ -51,7 +51,7 @@ export class Queue extends Jobs {
       (recipe.requiredRevision && profile.revision !== recipe.requiredRevision)
     )
       throw stale();
-    let colors: ReadonlyMap<string, string> = new Map();
+    let mappedPrompt: ReturnType<typeof compileMapped> | undefined;
     const prepared: RecipeSnapshot["inputs"] = [];
     const inserts: (() => void)[] = [];
     let pending: Buffer | undefined;
@@ -99,7 +99,6 @@ export class Queue extends Jobs {
             bytes: bytes.length,
             people: bindings.length,
           });
-        if ("colors" in frame && frame.colors) colors = frame.colors;
         if (board.width !== source.width || board.height !== source.height)
           throw stale();
         if (bytes.length > Math.min(profile.maxBytes, 32 << 20))
@@ -107,6 +106,12 @@ export class Queue extends Jobs {
             422,
             "input_bytes",
             "The board exceeds the qualified PNG limit.",
+          );
+        if ("colors" in frame)
+          mappedPrompt = compileMapped(
+            { ...draft.mapped, freeText: draft.freeText },
+            profile,
+            frame,
           );
         prepared.push(board);
         if (!submit) mapped = { ...board, png: bytes.toString("base64") };
@@ -117,22 +122,15 @@ export class Queue extends Jobs {
       }
     }
     const { directives, effectivePrompts, remainingBytes } =
-      draft.mapped && !recipe.frozen
-        ? compileMapped(
-            { ...draft.mapped, freeText: draft.freeText },
-            profile,
-            colors,
-          )
-        : compile(
-            text,
-            profile,
-            submit?.directives ??
-              (command.kind === "reroll"
-                ? command.directives
-                : draft.directives),
-            recipe.exclude,
-            command.kind === "refine" || !!recipe.frozen,
-          );
+      mappedPrompt ??
+      compile(
+        text,
+        profile,
+        submit?.directives ??
+          (command.kind === "reroll" ? command.directives : draft.directives),
+        recipe.exclude,
+        command.kind === "refine" || !!recipe.frozen,
+      );
     const region = command.kind === "refine" ? command.region : undefined;
     if (
       region &&

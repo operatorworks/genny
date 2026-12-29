@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   base,
+  turbo,
   type Asset,
   type SavedPrompt,
   type RecipeDraft,
@@ -12,6 +13,8 @@ import {
   editSnapshot,
   applyCharacterProfile,
 } from "../../apps/web/src/draft.js";
+
+import { assign, scratch } from "../../apps/web/src/poseDraft.js";
 
 function image(role: Asset["role"]): Asset {
   return {
@@ -49,6 +52,26 @@ const draft: RecipeDraft = {
   savedPromptIds: [watercolor.id],
 };
 describe("draft choices", () => {
+  it("copies general text into the mapped prompt and preserves pose assignments", () => {
+    const m = scratch();
+    const mapped = assign(m, m.scene.order[0], person.id);
+    const pose: RecipeDraft = {
+      model: turbo,
+      character: [],
+      scene: [],
+      savedPromptIds: [],
+      freeText: "Previous",
+      mapped,
+    };
+    const selection = selectEntry(pose, main, library);
+    expect(selection.draft).toEqual({ ...pose, freeText: main.text });
+    expect(pose.freeText).toBe("Previous");
+    for (const entry of [watercolor, outfit, prop, person, image("pose")]) {
+      const blocked = selectEntry(pose, entry, library);
+      expect(blocked.error).toBeTruthy();
+      expect(blocked.draft).toBe(pose);
+    }
+  });
   it("replaces scoped text independently of general text and resets edits", () => {
     const first = selectEntry(draft, main, library).draft;
     expect(first.freeText).toBe(main.text);

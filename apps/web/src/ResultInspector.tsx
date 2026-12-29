@@ -36,7 +36,7 @@ export function ResultInspector(
     <Dialog title="Result details" close={close} className="inspector">
       <section>
         {url ? (
-          <Compare batch={current} url={url} items={props.items} />
+          <Compare key={url} batch={current} url={url} items={props.items} />
         ) : (
           <p>{slot.attempts.at(-1)?.state}</p>
         )}

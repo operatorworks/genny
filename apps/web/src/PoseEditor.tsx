@@ -15,6 +15,9 @@ import {
   type Figure,
   type History,
 } from "./poseDraft.js";
+function sourceId({ scene: { origin } }: Mapped) {
+  return origin.kind === "photo" ? origin.assetId : "";
+}
 export function PoseEditor({
   value,
   assets,
@@ -33,9 +36,11 @@ export function PoseEditor({
   const [history, set] = useState<History>({ now: initial, past: [] });
   const [selection, select] = useState(initial.scene.figures[0].id),
     [joint, choose] = useState(15);
-  const [photo, pick] = useState(
-    initial.scene.origin.kind === "photo" ? initial.scene.origin.assetId : "",
-  );
+  const [selectedPhoto, pick] = useState(sourceId(initial));
+  const sources = assets.filter((a) => a.role === "pose" && !a.archived);
+  const available = (assetId: string) => sources.some((a) => a.id === assetId);
+  const photo = available(selectedPhoto) ? selectedPhoto : "";
+  const [warning, warn] = useState("");
   const [error, report] = useState(""),
     [busy, working] = useState(false),
     [extra, resolve] = useState<Extraction>();
@@ -77,10 +82,21 @@ export function PoseEditor({
       record,
     );
   }
+  function syncSource(next: Mapped) {
+    pick(sourceId(next));
+    report("");
+    warn("");
+    resolve(undefined);
+  }
   function replace(next: Mapped) {
+    syncSource(next);
     select(next.scene.figures[0].id);
     set((h) => transition(h, next));
-    resolve(undefined);
+  }
+  function undo() {
+    const previous = past[past.length - 1];
+    syncSource(previous);
+    set({ now: previous, past: past.slice(0, -1) });
   }
   function discard() {
     return (
@@ -93,6 +109,7 @@ export function PoseEditor({
     const token = ++version.current;
     working(true);
     report("");
+    warn("");
     resolve(undefined);
     try {
       let assetId = photo;
@@ -111,9 +128,9 @@ export function PoseEditor({
         await api("pose/extract", { assetId, expectedCount: s.expectedCount }),
       );
       if (token !== version.current) return;
-      report(result.warnings.join(" "));
       if (result.candidates.length > 3) resolve(result);
       else replace(detected(result, s.expectedCount));
+      warn(result.warnings.join(" "));
     } catch (e) {
       if (token === version.current) report((e as Error).message);
     } finally {
@@ -127,13 +144,16 @@ export function PoseEditor({
     }
   }
   const mismatch = s.expectedCount && s.expectedCount !== s.figures.length;
-  const issue = mismatch
-    ? "Match the requested count or choose Auto."
-    : s.figures.some((x) => !get(x.id))
-      ? "Assign a different portrait to each figure."
-      : !Mapped.safeParse(m).success
-        ? "Restore shoulders and hips and check directions."
-        : "";
+  const issue =
+    s.origin.kind === "photo" && !available(s.origin.assetId)
+      ? "Restore the original pose photo or extract a replacement."
+      : mismatch
+        ? "Match the requested count or choose Auto."
+        : s.figures.some((x) => !get(x.id))
+          ? "Assign a different portrait to each figure."
+          : !Mapped.safeParse(m).success
+            ? "Restore shoulders and hips and check directions."
+            : "";
   return (
     <Dialog
       className="pose-editor"
@@ -146,11 +166,7 @@ export function PoseEditor({
         <div className="pose-controls">
           <button
             onClick={() => {
-              if (discard()) {
-                report("");
-                pick("");
-                replace(scratch());
-              }
+              if (discard()) replace(scratch());
             }}
           >
             Start blank
@@ -171,15 +187,19 @@ export function PoseEditor({
           </label>
           <label>
             Pose photo
-            <select value={photo} onChange={(e) => pick(e.target.value)}>
+            <select
+              value={photo}
+              onChange={(e) => {
+                pick(e.target.value);
+                report("");
+              }}
+            >
               <option value="">Choose photo</option>
-              {assets
-                .filter((a) => a.role === "pose" && !a.archived)
-                .map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
+              {sources.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
             </select>
           </label>
           <button disabled={!photo} onClick={() => void extract()}>
@@ -213,9 +233,10 @@ export function PoseEditor({
         </p>
       )}
       {error && <p role="status">{error}</p>}
+      {warning && <p role="status">{warning}</p>}
       {extra && (
         <div className="row">
-          <button onClick={() => resolve(undefined)}>Keep previous pose</button>
+          <button onClick={() => syncSource(m)}>Keep previous pose</button>
           {extra.candidates.map((c, i) => (
             <button
               key={c.id}
@@ -256,12 +277,7 @@ export function PoseEditor({
         />
         <div className="pose-tray">
           <div className="row">
-            <button
-              disabled={!past.length}
-              onClick={() =>
-                set({ now: past[past.length - 1], past: past.slice(0, -1) })
-              }
-            >
+            <button disabled={!past.length} onClick={undo}>
               Undo
             </button>
             <button onClick={() => replace(initial)}>Reset</button>

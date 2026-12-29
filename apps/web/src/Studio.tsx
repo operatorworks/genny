@@ -220,6 +220,7 @@ function Studio() {
       : undefined;
   function replacesMain(next: Editing["draft"]) {
     return !!(
+      next.mapped ||
       edit.overflow ||
       edit.draft.freeText.trim() ||
       next.savedPromptIds.length !== edit.draft.savedPromptIds.length

@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { Directives } from "@genny/contracts";
+import { type Board, Directives, type Mapped } from "@genny/contracts";
 import sharp from "sharp";
 import { Problem } from "../common.js";
 import type { Profile } from "./profiles.js";
@@ -39,7 +39,7 @@ function draw(exclude: string[]) {
 
 export function compile(
   text: string,
-  profile: Profile,
+  profile: Pick<Profile, "maxPromptBytes">,
   directives?: string[],
   exclude: string[] = [],
   refine = false,
@@ -114,14 +114,79 @@ export async function prepare(
   return bytes;
 }
 
-export function compileMapped(
-  {
-    scene,
-    bindings,
-    freeText,
-  }: import("@genny/contracts").Mapped & { freeText: string },
-  profile: Profile,
+function shoulderPositions(board: Board) {
+  return board.targets.map(({ figureId, points }) => {
+    const a = points[11]!,
+      b = points[12]!;
+    const x = ((a[0] + b[0]) * board.k) / 2;
+    const y = ((a[1] + b[1]) * board.k) / 2;
+    const fraction = x / board.width;
+    return {
+      figureId,
+      x: Math.round(x),
+      y: Math.round(y),
+      position: fraction < 0.33 ? "left" : fraction > 0.67 ? "right" : "center",
+    };
+  });
+}
+
+type Shoulder = ReturnType<typeof shoulderPositions>[number];
+
+function relativePosition(
+  values: number[],
+  value: number,
+  first: string,
+  last: string,
+) {
+  const min = Math.min(...values),
+    max = Math.max(...values);
+  if (min === max) return "";
+  return value === min ? first : value === max ? last : "middle";
+}
+
+function describePosition(
+  target: Shoulder,
+  positions: Shoulder[],
   colors: ReadonlyMap<string, string>,
+  hasChanges: boolean,
+) {
+  const { x, y, position, figureId } = target;
+  const group = positions.filter((p) => p.position === position);
+  const column = group.filter((p) => p.x === x);
+  if (
+    hasChanges &&
+    column.some(
+      (p) =>
+        p.y === y &&
+        p.figureId !== figureId &&
+        colors.get(p.figureId) === colors.get(figureId),
+    )
+  )
+    throw new Problem(
+      422,
+      "ambiguous_position",
+      "Separate overlapping shoulders before directing individual changes.",
+    );
+  const area = position === "center" ? "in the center" : "on the " + position;
+  const horizontal = relativePosition(
+    group.map((p) => p.x),
+    x,
+    "leftmost",
+    "rightmost",
+  );
+  const vertical = relativePosition(
+    column.map((p) => p.y),
+    y,
+    "upper",
+    "lower",
+  );
+  return [vertical, horizontal, "person", area].filter(Boolean).join(" ");
+}
+
+export function compileMapped(
+  { scene, bindings, freeText }: Mapped & { freeText: string },
+  profile: Pick<Profile, "maxPromptBytes">,
+  { board, colors }: { board: Board; colors: ReadonlyMap<string, string> },
 ) {
   const lines = [
     "Retouch this rough photo composite into a seamless realistic photograph. Redraw touching hands as a relaxed natural grip with fingers curling around the other palm. Give the trousers realistic folds from the hips through the thighs. Blend the sleeves and shadows. Keep every person's exact face, hairstyle, body shape, clothing, position and pose. Keep the same framing and scale. Apply only the following changes.",
@@ -130,23 +195,26 @@ export function compileMapped(
     (b) => Object.keys(b.overrides ?? {}).length > 0,
   );
   if (directed) lines.push(freeText);
+  const positions = shoulderPositions(board);
   for (const f of scene.figures) {
-    const x = (f.joints[11]!.x + f.joints[12]!.x) / 2;
-    const position = x < 0.33 ? "left" : x > 0.67 ? "right" : "center";
+    const target = positions.find((p) => p.figureId === f.id)!;
     if (!directed) {
-      lines.push(f.label + " (" + position + ")");
+      lines.push(f.label + " (" + target.position + ")");
       continue;
     }
     const color = colors.get(f.id);
     if (!color)
       throw new Problem(422, "portrait", "Review the missing portrait.");
-    const location =
-      position === "center" ? "in the center" : "on the " + position;
-    const person =
-      f.label + " (the person " + location + " wearing " + color + ")";
     const changes = Object.entries(
       bindings.find((b) => b.figureId === f.id)!.overrides ?? {},
     );
+    const location = describePosition(
+      target,
+      positions,
+      colors,
+      changes.length > 0,
+    );
+    const person = f.label + " (the " + location + " wearing " + color + ")";
     if (changes.length === 0)
       lines.push(
         "Keep " +

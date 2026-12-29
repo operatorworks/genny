@@ -1,3 +1,4 @@
+import { compileMapped } from "../../apps/server/src/inference/compile.js";
 import { expect, test } from "vitest";
 import sharp from "sharp";
 import { PoseScene } from "@genny/contracts";
@@ -99,4 +100,85 @@ test("a wide stance retains fabric between the upper thighs", async () => {
     rgb.subarray((512 * y + 128) * 3, (512 * y + 129) * 3).toString("hex");
   expect(center(269)).toBe("ff0000");
   expect(center(350)).toBe("dad7d0");
+});
+
+async function sameShirts(width: number, centers: [number, number][]) {
+  const layout = scene(width, 512, centers.length);
+  const [photo] = await portraits();
+  const bindings = layout.figures.map(({ id, joints }, i) => {
+    const [x, y] = centers[i];
+    for (const j of [11, 12])
+      Object.assign(joints[j]!, { x: x + (j === 11 ? 0.05 : -0.05), y });
+    return { figureId: id, characterAssetId: crypto.randomUUID() };
+  });
+  const frame = await renderBoard(
+    layout,
+    () => photo,
+    { width: 1024, height: 1024 },
+    512,
+  );
+  return (directed = true) =>
+    compileMapped(
+      {
+        scene: layout,
+        freeText: "At a concert",
+        bindings: bindings.map((b, i) =>
+          directed && i === 0 ? { ...b, overrides: { hair: "silver" } } : b,
+        ),
+      },
+      { maxPromptBytes: 2048 },
+      frame,
+    ).effectivePrompts[0];
+}
+
+test("portrait letterboxing uses the rendered frame for individual directions", async () => {
+  const prompt = await sameShirts(256, [
+    [0.2, 0.25],
+    [0.8, 0.25],
+  ]);
+  expect(prompt()).toContain(
+    "A (the leftmost person in the center wearing red): hair = silver",
+  );
+  expect(prompt()).toContain(
+    "Keep B (the rightmost person in the center wearing red)",
+  );
+});
+test("figure order never decides who gets a change in a cluster", async () => {
+  const prompt = await sameShirts(512, [
+    [0.63, 0.2],
+    [0.37, 0.2],
+    [0.5, 0.2],
+  ]);
+  expect(prompt()).toContain(
+    "A (the rightmost person in the center wearing red): hair = silver",
+  );
+  expect(prompt()).toContain(
+    "Keep B (the leftmost person in the center wearing red)",
+  );
+  expect(prompt()).toContain(
+    "Keep C (the middle person in the center wearing red)",
+  );
+});
+test("vertical spacing can disambiguate a stack, but same-color overlap needs review", async () => {
+  const stack = await sameShirts(512, [
+    [0.42, 0.4],
+    [0.42, 0.2],
+  ]);
+  expect(stack()).toContain("A (the lower person in the center wearing red)");
+  const overlap = await sameShirts(512, [
+    [0.42, 0.4],
+    [0.42, 0.4],
+  ]);
+  expect(() => overlap()).toThrow(/Separate overlapping shoulders/);
+  expect(overlap(false)).toContain("A (center)\nB (center)\nAt a concert");
+});
+test("unique cues keep existing prompts", async () => {
+  const prompt = await sameShirts(512, [
+    [0.2, 0.25],
+    [0.8, 0.25],
+  ]);
+  expect(prompt()).toContain(
+    "A (the person on the left wearing red): hair = silver",
+  );
+  expect(prompt(false)).toContain("A (left)\nB (right)\nAt a concert");
 });
