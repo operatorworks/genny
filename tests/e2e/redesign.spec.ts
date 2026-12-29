@@ -18,12 +18,14 @@ async function shot(p: Page, info: TestInfo, name: string) {
         ),
     ),
   ).toBe(true);
+  if (!process.env.GENNY_SHOTS) return;
   await p.evaluate(async () => {
     await Promise.all(
       [...document.images]
         .filter((img) => {
           const box = img.getBoundingClientRect();
           return (
+            img.checkVisibility() &&
             box.width &&
             box.y < innerHeight &&
             box.bottom > 0 &&
@@ -31,14 +33,16 @@ async function shot(p: Page, info: TestInfo, name: string) {
             box.right > 0
           );
         })
-        .map((img) => img.decode().catch(() => {})),
+        .map((img) => {
+          img.loading = "eager";
+          return img.decode().catch(() => {});
+        }),
     );
   });
-  if (process.env.GENNY_SHOTS)
-    await p.screenshot({
-      path:
-        process.env.GENNY_SHOTS + "/" + info.project.name + "-" + name + ".png",
-    });
+  await p.screenshot({
+    path:
+      process.env.GENNY_SHOTS + "/" + info.project.name + "-" + name + ".png",
+  });
 }
 async function generate(p: Page, label = "Generate 4") {
   const response = p.waitForResponse(
