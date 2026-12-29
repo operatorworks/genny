@@ -103,3 +103,37 @@ Use Python 3.11 or later for this command. Lock down the directory before starti
 Run the [private benchmark](reference-benchmark.md) in a disposable deployment. Include a conflicting pose donor with and without competing general prose, a profile versus equivalent manual selections, and a combined character, pose, outfit and expression. Check a Turbo draft followed by a base edit only when separately qualified. Use two independent cases per representation with four fixed directions and matched controls. Require both target cues on at least six of eight tiles and an improvement of two over control, seven identity matches where present, zero donor substitutions, at most one unwanted secondary cue and at most one lost identity match versus control. Repeat ambiguous or ceiling cases. Prefer text unless an isolated photo demonstrates an exact-detail benefit. Remove failed paths before release and retain historical replay.
 
 The current vision admission floor is the same 36 GiB above the 35 GiB reserve as generation. Before rollout measure multiple cold and warm runs, including a large allowed image. Raise the vision allowance to at least the rounded-up peak drop plus 4 GiB if greater. Repeat qualification after changes. Stop on any reserve breach, lost isolation or guard activation.
+
+### Private Spark trial on 2026-12-29 UTC
+
+The owner approved deploying `8af7d6b` before visual scoring. The pinned worker matched `94532f5`. The staged build reported all eleven base input counts and text-only Turbo ready. Two restore passes each validated 16 batches and 62 blobs. After service start, one-second polling first observed the private API at 1.0 seconds and vision readiness at 8.1 seconds. Studio's served HTML, CSS and JavaScript matched the build. These observations describe one rollout.
+
+We ran the deployed queue against a separate SQLite database and blob directory on the same Spark with the shared GPU lock. Each extraction launched a fresh process. Repeated runs could reuse filesystem caches. We did not flush them. The fixture was a synthetic geometric image. After the first large-image failure, diagnostic runs added child-process logging in a separate copy. The live service was unchanged.
+
+| Style input | Successful attempts | Successful latency | Failed attempts |
+| --- | --- | --- | --- |
+| 512 × 512 | 2 of 2 | 42.9–43.5 s | None |
+| 5000 × 5000 | 2 of 4 | 40.4–42.7 s | 3.4 s and 4.0 s |
+
+Both large-image failures remain unexplained. One diagnostic run recorded a worker exit code of 1. Later runs succeeded with the same input. Reproduce this failure before claiming reliable large-image support.
+
+Across those six attempts we sampled Linux MemAvailable every 100 ms during queue execution. The largest observed drop was 14.16 GiB rounded up to hundredths. The lowest reading was 89.1 GiB. The formula gives 19 GiB before the 36 GiB minimum. Retain the 36 GiB allowance above the 35 GiB reserve pending further trials. Sampling can miss shorter peaks.
+
+A general extraction returned text, but live work arrived during the run. The isolation check halted the trial and we excluded that sample. Resume in an exclusive window with a disposable library and private fixtures. Controlled cold and warm measurements, the remaining extraction roles, paired generations and blind owner scoring are still pending. No visual threshold or comparison between image and text representations has been established.
+
+### M4 Max compatibility trial on 2026-12-29 UTC
+
+This trial used an isolated copy of Genny at `8af7d6b`, a 64 GiB M4 Max, PyTorch 2.14.1 and Transformers 5.27.1. We verified the copied vision checkpoint and three base model components against the Spark manifests. The macOS worker used CPU BF16 with eight threads. The production service, CUDA checks and Linux admission policy were unchanged.
+
+Two initial Metal loads stopped under memory pressure. System swap usage rose from approximately 4.5 GiB to 6.6 GiB. The following CPU runs used Genny's queue and a separate database. A fresh process read the same synthetic geometric scene for each extraction. Sampling at roughly one second showed no further swap growth during those CPU extractions.
+
+| Input | Completed | Time from queue tick to completion |
+| --- | --- | --- |
+| 512 × 512, one per prompt role | 10 of 10 | 19.0–29.8 s |
+| 5000 × 5000, artistic style | 2 of 2 | 74.2 s and 79.6 s |
+
+All twelve returned nonempty text. The three style responses matched exactly. This fixture contains no people. It checks transport and repeatability, and cannot establish the accuracy of appearance descriptions or explain the two earlier Spark failures.
+
+We also ran one text-only pair with the original base weights, 512 × 512 output, 25 Euler steps, simple scheduler, CFG 4, a shared seed and the first of four fixed directions. Both requests used Genny's recipe resolver and prompt compiler. Only the treatment included the extracted style text. Neither sent source pixels. We used the pinned worker's graph settings and ComfyUI `25c0ed2` nodes directly. This bypassed Spark's CUDA launcher and the live benchmark API.
+
+An initial encoder load triggered the local swap guard. We then bound the encoder and diffusion parameters directly to file-backed tensors and ran encoding, sampling and decoding in separate CPU processes. Swap use stayed near 7.4 GiB during this pass. Sampling took 334 seconds for the control and 343 seconds for the treatment. Both outputs decoded as distinct, nonblank PNGs. Visual inspection showed a more graphic rendering and changed framing in the treatment. This single unblinded pair provides no owner score, identity check or evidence of isolated style control.
