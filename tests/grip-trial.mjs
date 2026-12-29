@@ -71,7 +71,9 @@ async function freezeShot(session, base, record, entry, arm) {
     assert.equal(sha(photo), hash);
     photos.set(hash, photo);
   }
-  const plans = await planGripEdits(s, parentId, parent, (h) => photos.get(h));
+  const plans = await planGripEdits(s, parentId, parent, (h) => photos.get(h), {
+    shoulders: session.spec.shoulderContacts === true,
+  });
   const edits = [];
   for (const { owners, command } of plans) {
     const preview = Preview.parse(
@@ -165,7 +167,14 @@ async function refine(session, path, edit) {
         minAvailableKiB: Math.min(...samples),
       });
     assert.equal(sha(bytes), read(path + ".result").output);
-    return { ...s.region, bytes, radius: 28, feather: 7 };
+    const shoulder = edit.owners[1].joint < 13;
+    return {
+      ...s.region,
+      bytes,
+      radius: shoulder ? 34 : 28,
+      feather: 7,
+      protectBackdrop: shoulder,
+    };
   }
 }
 export async function runGripTrial(env, base, transport = fetch) {

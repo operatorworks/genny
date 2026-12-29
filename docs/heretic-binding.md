@@ -72,3 +72,9 @@ Each crop uses the original output. The planner freezes all regions and instruct
 ```sh
 node tests/grip-trial.mjs score "$GENNY_ROLE_FIXTURES.grips" "$PRIVATE_EXPORT"
 ```
+
+## Shoulder contact follow-up
+
+The owner accepted six of ten shots. All portrait assignments matched. Four failed for unnatural contact, including both crossed-arm scenes. The owner identified how hands rested on the shoulders as the issue in those scenes.
+
+For a new private fixture only, set shoulderContacts to true to include wrist-to-shoulder contact. The original trial retains its two unedited controls. Allow up to four additional Heretic edits for the two crossed-arm scenes. Each free wrist within 36 pixels of exactly one other person's shoulder gets a detail centered between the wrist and that shoulder. The hand takes its color and cuff from the reaching person, while the garment under the fingers comes from the other person. Ambiguous targets and overlapping masks stop the trial. A targeted retry is separate evidence and cannot replace a failed grade.

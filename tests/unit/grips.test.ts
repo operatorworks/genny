@@ -89,7 +89,8 @@ async function fixture() {
     board,
     bindings,
     characters,
-    run: () => planGripEdits(snapshot, parentId, parent, lookup),
+    run: (shoulders = false) =>
+      planGripEdits(snapshot, parentId, parent, lookup, { shoulders }),
   };
 }
 test("two localized edits follow actual hand centers and bound portraits through a rotation", async () => {
@@ -132,4 +133,27 @@ test("separate wrists stay unchanged and ambiguous contacts fail closed", async 
   await expect(run()).rejects.toMatchObject({ code: "grip" });
   a.points[15] = b.points[15] = c.points[16] = null;
   expect(await run()).toEqual([]);
+});
+
+test("a hand on a neighboring shoulder keeps the reaching person's cuff", async () => {
+  const { run, board } = await fixture();
+  const [a, b, c] = board.targets;
+  for (const t of [a, b, c]) t.points[15] = t.points[16] = null;
+  a.points[15] = [227, 114];
+  a.points[13] = [190, 165];
+  b.points[12] = [250, 110];
+  b.points[11] = [303, 110];
+  expect(await run()).toEqual([]);
+  const edits = await run(true);
+  expect(edits).toHaveLength(1);
+  expect(edits[0].center).toEqual([239, 112]);
+  expect(edits[0].owners.map((o) => [o.sleeve, o.joint])).toEqual([
+    ["blue", 15],
+    ["orange", 12],
+  ]);
+  expect(edits[0].command).toMatchObject({
+    instruction: expect.stringContaining("blue cuff"),
+  });
+  c.points[12] = [230, 110];
+  await expect(run(true)).rejects.toMatchObject({ code: "grip" });
 });

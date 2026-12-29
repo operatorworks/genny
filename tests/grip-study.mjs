@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 
 // Disposable proof only. Locations are measured on the actual first pass.
 // All coordinates refer to the parent raster, including the feather width.
+function neutral(rgb, offset) {
+  const [r, g, b] = [rgb[offset], rgb[offset + 1], rgb[offset + 2]];
+  return Math.min(r, g, b) > 100 && Math.max(r, g, b) - Math.min(r, g, b) < 24;
+}
+
 export async function blendDetails(parent, patches) {
   const decode = (bytes) =>
     sharp(bytes, { limitInputPixels: 512 * 512 })
@@ -13,7 +18,15 @@ export async function blendDetails(parent, patches) {
     .toBuffer({ resolveWithObject: true });
   assert(info.width === 512 && info.height === 512 && info.channels === 3);
   const used = new Uint8Array(512 * 512);
-  for (const { bytes, left, top, size, radius, feather } of patches) {
+  for (const {
+    bytes,
+    left,
+    top,
+    size,
+    radius,
+    feather,
+    protectBackdrop = false,
+  } of patches) {
     assert([left, top, size, radius, feather].every(Number.isInteger));
     assert(
       size >= 48 &&
@@ -36,12 +49,18 @@ export async function blendDetails(parent, patches) {
         const target = (y + top) * 512 + x + left;
         assert(!used[target], "overlapping detail masks");
         used[target] = 1;
+        const start = (y * size + x) * 3;
+        if (protectBackdrop) {
+          // Keep the neutral studio wall where both passes see it. A hand
+          // moving into or out of the background must still replace pixels.
+          if (neutral(data, target * 3) && neutral(detail, start)) continue;
+        }
         const u = Math.min(1, (radius - d) / feather);
         const weight = u * u * (3 - 2 * u);
         for (let c = 0; c < 3; c++) {
           const j = target * 3 + c;
           data[j] = Math.round(
-            data[j] * (1 - weight) + detail[(y * size + x) * 3 + c] * weight,
+            data[j] * (1 - weight) + detail[start + c] * weight,
           );
         }
       }

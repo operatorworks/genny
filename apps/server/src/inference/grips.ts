@@ -88,6 +88,7 @@ export async function planGripEdits(
   parentOutputId: string,
   parent: Buffer,
   portrait: (hash: string) => Buffer,
+  { shoulders = false } = {},
 ) {
   const { draft, characters, inputs } = snapshot,
     board = inputs[0];
@@ -114,7 +115,9 @@ export async function planGripEdits(
         elbow = points[joint - 2];
       if (wrist && elbow) wrists.push({ figureId, joint, wrist, elbow });
     }
-  const describe = async (w: Wrist) => {
+  const describe = async <T extends { figureId: string; joint: number }>(
+    w: T,
+  ) => {
     const binding = draft.mapped!.bindings.find(
       (b) => b.figureId === w.figureId,
     );
@@ -131,6 +134,41 @@ export async function planGripEdits(
     owners: { figureId: string; joint: number; skin: string; sleeve: string }[];
     command: Command;
   }[] = [];
+  function add(
+    center: Point,
+    owners: (typeof plans)[number]["owners"],
+    freeText: string,
+    instruction: string,
+  ) {
+    const [x, y] = center;
+    if (
+      x < 56 ||
+      y < 56 ||
+      x > 456 ||
+      y > 456 ||
+      plans.some(
+        (p) =>
+          distance(p.center, center) <
+          (p.owners[1].joint < 13 ? 34 : 28) + (owners[1].joint < 13 ? 34 : 28),
+      )
+    )
+      throw fail();
+    const command = Command.parse({
+      kind: "refine",
+      parentOutputId,
+      region: { left: x - 56, top: y - 56, size: 112 },
+      instruction,
+      draft: {
+        model: turbo,
+        character: [],
+        scene: [],
+        pose: [],
+        savedPromptIds: [],
+        freeText,
+      },
+    });
+    plans.push({ center, owners, command });
+  }
   const used = new Set<Wrist>();
   for (const [i, a] of wrists.entries())
     for (const b of wrists.slice(i + 1)) {
@@ -140,15 +178,6 @@ export async function planGripEdits(
       used.add(a);
       used.add(b);
       const center = locate(data, a.wrist, b.wrist);
-      const [x, y] = center;
-      if (
-        x < 56 ||
-        y < 56 ||
-        x > 456 ||
-        y > 456 ||
-        plans.some((p) => distance(p.center, center) < 56)
-      )
-        throw fail();
       const [left, right] = (
         await Promise.all([describe(a), describe(b)])
       ).sort((l, r) => l.elbow[0] - r.elbow[0]);
@@ -156,7 +185,7 @@ export async function planGripEdits(
       // Match the visible knuckles to a portrait only when tones are
       // distinct. Keep the board depth order for ambiguous matches.
       const order = draft.mapped.scene.order;
-      const visible = knuckles(data, x, y);
+      const visible = knuckles(data, ...center);
       const nearerLeft =
         visible !== undefined &&
         Math.abs(visible - left.level) < Math.abs(visible - right.level);
@@ -196,21 +225,45 @@ export async function planGripEdits(
         skin,
         sleeve,
       }));
-      const command = Command.parse({
-        kind: "refine",
-        parentOutputId,
-        region: { left: x - 56, top: y - 56, size: 112 },
-        instruction,
-        draft: {
-          model: turbo,
-          character: [],
-          scene: [],
-          pose: [],
-          savedPromptIds: [],
-          freeText,
-        },
-      });
-      plans.push({ center, owners, command });
+      add(center, owners, freeText, instruction);
     }
+  if (shoulders) {
+    for (const w of wrists) {
+      if (used.has(w)) continue;
+      const nearby = board.targets
+        .filter((t) => t.figureId !== w.figureId)
+        .flatMap(({ figureId, points }) =>
+          [11, 12].flatMap((joint) => {
+            const point = points[joint];
+            return point && distance(w.wrist, point) <= 36
+              ? [{ figureId, joint, point }]
+              : [];
+          }),
+        );
+      if (nearby.length === 0) continue;
+      if (nearby.length !== 1) throw fail();
+      const hand = await describe(w),
+        shoulder = await describe(nearby[0]);
+      const center: Point = [
+        Math.round((w.wrist[0] + shoulder.point[0]) / 2),
+        Math.round((w.wrist[1] + shoulder.point[1]) / 2),
+      ];
+      const direction = shoulder.point[0] < w.elbow[0] ? "left" : "right";
+      const owners = [hand, shoulder].map(
+        ({ figureId, joint, skin, sleeve }) => ({
+          figureId,
+          joint,
+          skin,
+          sleeve,
+        }),
+      );
+      add(
+        center,
+        owners,
+        `Photographic detail of one ${hand.skin} hand extending from a ${hand.sleeve} sleeve and resting gently on another adult's ${shoulder.sleeve} shirt.`,
+        `Show the back of the relaxed hand, wrist aligned with the ${hand.sleeve} cuff. The palm lies flat against the front of the ${shoulder.sleeve} shoulder. Four distinct, softly curved fingers point ${direction} along the fabric toward the collar. The thumb rests below. Keep the skin ${hand.skin}. Keep the arm position, clothing and framing fixed.`,
+      );
+    }
+  }
   return plans;
 }
