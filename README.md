@@ -24,6 +24,16 @@ Choose **Prompt reference** to keep a source photo in Library. Pick **Describe a
 
 A character profile copies a character and optional body, hair and outfit selections into your draft. Resolve conflicts before applying it. Restore archived members or create a replacement profile. For an outfit or object, choose either text or one photo cropped to the item. People in an uncropped reference can change the character. The nine library slots are shared across all photo roles. A parent uses a separate slot.
 
+### Compose two or three adults
+
+In Studio choose **+ Add people**. Use **Prompt** for the setting and shared action, such as “Two musicians rehearsing on a wooden stage.” Describe each person separately, including what they wear and do. For example, put “A woman in a red blouse playing a violin” on the left and “A bald man in a white shirt playing a saxophone” on the right. Use **+ Add middle person** for a trio.
+
+For a couple, choose **Hugging**, **Kissing on the lips** or **Holding hands** under **Interaction**. Use each row for appearance and clothing and put the setting in **Prompt**. The interaction supplies the shared pose. Choose **Separate actions** to return to individual poses or add a third person.
+
+You can generate from text alone or add one **Character** photo. Choose who gets that face and optionally list distinctive features. Moving a row moves its photo assignment. Saved hair, body, expression, outfit and object text apply to the person with the photo, or the left person without one. Style, composition, lighting and palette affect the scene. Describe other references in words while using people.
+
+Choose **Preview prompts** to inspect the exact instructions. **Remove people** drops the rows and their formatting, keeping your main prompt and library selections. Remove the character chip separately to stop using that photo. Freeform drafts keep their usual behavior.
+
 ### Track and stop work
 
 **Jobs** lists queued and running tiles and descriptions, reviews and recent results. One worker runs at a time. Cancel an individual job or choose **Cancel remaining** on a grid to keep finished images. Stopping a running worker can briefly disconnect the studio. Wait for reconnection and check Jobs before retrying. Retry creates new work. Reroll keeps the original prompts and prepared images, including older stacked prompts. Vary and refine copy those older texts into one editable field. Shorten overlong text or replace it before generating.

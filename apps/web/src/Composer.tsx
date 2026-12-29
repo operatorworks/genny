@@ -4,7 +4,8 @@ import {
   type Asset,
   type SavedPrompt,
 } from "@genny/contracts";
-import { applyCharacterProfile } from "./draft.js";
+import { applyCharacterProfile, unbindPhoto } from "./draft.js";
+import { CastEditor, castIssues } from "./CastEditor.js";
 import {
   Directives,
   roles,
@@ -73,23 +74,41 @@ export function Composer({
     total > 0 &&
     !profile?.available &&
     profiles.some((p) => p.model === base && p.count === total && p.available);
+  const typedBytes =
+    draft.cast &&
+    new TextEncoder().encode(
+      [
+        draft.freeText,
+        ...draft.cast.people,
+        draft.cast.signature,
+        ...draft.savedPromptIds.map(
+          (id) => library.prompts.find((p) => p.id === id)?.text,
+        ),
+      ].join(""),
+    ).byteLength;
+  const castProblems = kind === "reroll" ? [] : castIssues(draft);
   const issue =
     edit.overflow !== undefined
       ? "Shorten the main prompt to 2048 characters or replace it."
       : draft.directives && !Directives.safeParse(draft.directives).success
         ? "Give all four directions distinct text, up to 2048 characters each."
-        : count > 9
-          ? "Remove references to keep nine or fewer."
-          : switchToBase
-            ? "Turbo can’t use these images. Switch to base Qwen to keep your references."
-            : !total && !draft.freeText.trim() && !draft.savedPromptIds.length
-              ? "Write a prompt or add a reference."
-              : kind === "refine" && !instruction.trim()
-                ? "Describe the change to make."
-                : !profile?.available
-                  ? (profile?.reason ??
-                    "No qualified profile for these inputs. Change model or reference count.")
-                  : "";
+        : castProblems[0]
+          ? castProblems[0]
+          : count > 9
+            ? "Remove references to keep nine or fewer."
+            : switchToBase
+              ? "Turbo can’t use these images. Switch to base Qwen to keep your references."
+              : !total &&
+                  !draft.freeText.trim() &&
+                  !draft.savedPromptIds.length &&
+                  !draft.cast
+                ? "Write a prompt or add a reference."
+                : kind === "refine" && !instruction.trim()
+                  ? "Describe the change to make."
+                  : !profile?.available
+                    ? (profile?.reason ??
+                      "No qualified profile for these inputs. Change model or reference count.")
+                    : "";
   const locked = kind === "reroll";
   const selection = JSON.stringify([
     draft.savedPromptIds.map((id) => library.prompts.find((p) => p.id === id)),
@@ -192,7 +211,11 @@ export function Composer({
         <label htmlFor="main-prompt">Prompt</label>
         <textarea
           id="main-prompt"
-          placeholder="Describe the image you have in mind…"
+          placeholder={
+            draft.cast
+              ? "Describe the setting and shared action (optional)…"
+              : "Describe the image you have in mind…"
+          }
           value={edit.overflow ?? draft.freeText}
           onChange={(e) =>
             update({
@@ -230,6 +253,19 @@ export function Composer({
           <small>
             Reroll reuses the saved batch. Choose Edit as draft to change the
             prompt.
+          </small>
+        )}
+        <CastEditor
+          draft={draft}
+          assets={library.assets}
+          locked={locked}
+          onChange={(cast) => change({ cast })}
+        />
+        {draft.cast && profile && !locked && (
+          <small>
+            {typedBytes} bytes of text. People, scene, saved prompts,
+            instructions and directions share a {profile.maxPromptBytes} byte
+            limit per image. Preview to check the full size.
           </small>
         )}
         {(kind === "refine" || (locked && instruction)) && (
@@ -345,7 +381,21 @@ export function Composer({
                   aria-label="Remove"
                   onClick={() => {
                     ids.splice(i, 1);
-                    change({ [r]: ids });
+                    if (r === "character" && ids.length === 0 && draft.cast) {
+                      if (
+                        draft.cast.signature?.trim() &&
+                        !window.confirm(
+                          "Remove the character photo and discard its distinctive features?",
+                        )
+                      )
+                        return;
+                      change({
+                        character: ids,
+                        cast: unbindPhoto(draft.cast),
+                      });
+                    } else {
+                      change({ [r]: ids });
+                    }
                   }}
                 >
                   ×
@@ -468,6 +518,12 @@ export function Composer({
       {prepared && (
         <div className="prompt-preview">
           <strong>Full prompts for this draft</strong>
+          {draft.cast && (
+            <small>
+              {Math.min(...prepared.preview.remainingBytes)} bytes remaining in
+              the longest prompt
+            </small>
+          )}
           {prepared.preview.effectivePrompts.map((text, i) => (
             <details key={i} open={i === 0}>
               <summary>Image {i + 1}</summary>

@@ -139,3 +139,20 @@ it("checks capacity after replacing the entire character group", () => {
   expect(keep.error).toMatch(/Nine/);
   expect(keep.draft).toBe(full);
 });
+
+it("replaces one cast photo without carrying the previous signature or altering the other people", () => {
+  const second = image("character");
+  const cast = {
+    people: ["a pianist", "a singer"],
+    photoIndex: 1,
+    signature: "round glasses",
+  };
+  const initial = { ...draft, scene: [], cast };
+  const choice = selectEntry(initial, second, library);
+  expect(choice.conflicts).toHaveLength(1);
+  expect(choice.draft.character).toEqual([second.id]);
+  expect(choice.draft.cast).toEqual({ ...cast, signature: undefined });
+  expect(initial.cast.signature).toBe("round glasses");
+  expect(selectEntry(initial, jacket, library).error).toBeTruthy();
+  expect(selectEntry(initial, main, library).draft.cast).toEqual(cast);
+});

@@ -1,5 +1,6 @@
 import {
   roles,
+  castTraitRoles,
   roleName,
   promptRoles,
   imageIds,
@@ -9,6 +10,7 @@ import {
   type RecipeDraft,
   type SavedPrompt,
 } from "@genny/contracts";
+import { renderCast } from "./cast.js";
 import { Problem } from "./common.js";
 import type { Store } from "./store.js";
 
@@ -140,10 +142,25 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       );
     selected.add(role);
   }
-  const lines = draft.freeText.trim() ? [draft.freeText] : [];
+  const traits: SavedPrompt[] = [];
+  const lines = !draft.cast && draft.freeText.trim() ? [draft.freeText] : [];
   for (const role of promptRoles) {
     const prompt = prompts.find((p) => p.role === role);
-    if (prompt) lines.push(roleName(role) + ": " + prompt.text);
+    if (!prompt) continue;
+    const personal = draft.cast && castTraitRoles.includes(role);
+    if (personal) traits.push(prompt);
+    else lines.push(roleName(role) + ": " + prompt.text);
+  }
+  if (draft.cast) {
+    const index = inputs.findIndex(({ asset }) => asset.role === "character");
+    lines.unshift(
+      renderCast(
+        draft.freeText,
+        draft.cast,
+        index < 0 ? undefined : index + 1,
+        traits,
+      ),
+    );
   }
   if (!lines.length) {
     if (!inputs.length)
@@ -157,6 +174,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
         "role",
         "Convert the reference to a prompt first.",
       );
+    if (draft.cast && asset.role === "character") return;
     const source = `${instructions[asset.role]} image ${i + 1}`;
     if (mixed && asset.role === "character") {
       lines.push(
