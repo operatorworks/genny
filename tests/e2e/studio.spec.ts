@@ -59,8 +59,6 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
     return data.items.map((b) => Batch.parse(b));
   }
   async function generate(n = 4) {
-    await click("Preview prompts");
-    await expect(page.getByText(/bytes left/)).toHaveCount(n);
     const response = page.waitForResponse(
       (r) =>
         r.url().endsWith("/batches") &&
@@ -199,12 +197,11 @@ test("reconnect after gateway error, edit long prompt and retry a failed tile", 
   );
   await page.goto("/");
   await page.getByLabel("Prompt", { exact: true }).fill("A".repeat(1950));
-  await page.getByText("Preview prompts").click();
+  await page.getByText("Generate 4", { exact: true }).click();
   await expect(page.getByText(/2048 UTF/)).toBeVisible();
   await page.getByText("Variation directions").click();
   for (let i = 1; i <= 4; i++)
     await page.getByLabel("Direction " + i).fill(String(i));
-  await page.getByText("Preview prompts").click();
   await expect.poll(() => connections, { timeout: 8000 }).toBeGreaterThan(1);
   await expect(page.getByText(/Connection interrupted/)).toHaveCount(0);
   const arm = await request.post("/fixture/fail-once", {
@@ -239,7 +236,6 @@ test("generate with Turbo, vary and refine the same result with base Qwen", asyn
   const base = "qwen-image-21",
     turbo = "qwen-image-21-turbo-heretic";
   async function generate(count: number) {
-    await page.getByRole("button", { name: "Preview prompts" }).click();
     const posted = page.waitForResponse(
       (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
     );
@@ -355,8 +351,13 @@ test("turn a prompt reference into an edited reusable prompt", async ({
   await card.getByRole("button", { name: "Save to prompts" }).click();
   await page.getByRole("button", { name: "+ " + title, exact: true }).click();
   await page.getByRole("link", { name: "Studio" }).click();
-  await page.getByRole("button", { name: "Preview prompts" }).click();
-  await expect(page.getByText(/A gold boat at sunset/).first()).toBeVisible();
+  const posted = page.waitForResponse(
+    (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Generate 4" }).click();
+  expect(Batch.parse(await (await posted).json()).snapshot.text).toContain(
+    "A gold boat at sunset",
+  );
 });
 
 test("choose a library pose directly in Studio and switch from text-only Turbo", async ({
@@ -396,17 +397,23 @@ test("choose a library pose directly in Studio and switch from text-only Turbo",
   await add.click();
   await expect(page.locator("aside .chip")).toContainText("pose / " + name);
   await page.getByRole("button", { name: "Use Qwen Image 2.1" }).click();
-  await page.getByRole("button", { name: "Preview prompts" }).click();
-  await expect(
-    page.getByText(/Match the posture from image 1/).first(),
-  ).toBeVisible();
+  await expect(page.getByText("Preview prompts")).toHaveCount(0);
   const submitted = page.waitForResponse(
     (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
   );
   await page.getByRole("button", { name: "Generate 4" }).click();
   const batch = Batch.parse(await (await submitted).json());
+  expect(batch.snapshot.text).toContain("Match the posture from image 1");
   expect(batch.snapshot.inputs.map((i) => i.asset.id)).toEqual([pose.id]);
   expect(batch.snapshot.draft.model).toBe("qwen-image-21");
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(add).toBeVisible();
+  await page.getByRole("button", { name: "Browse library" }).click();
+  const library = page.getByRole("dialog", { name: "Browse library" });
+  await library.getByLabel("Role").selectOption("pose");
+  await library.getByPlaceholder("Search by name").fill(name);
+  await library.getByRole("button", { name: "+ " + name, exact: true }).click();
+  await expect(page).toHaveURL(/#\/studio$/);
+  await library.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator("aside .chip")).toContainText("pose / " + name);
 });

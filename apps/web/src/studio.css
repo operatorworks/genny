@@ -288,7 +288,7 @@ form img {
   }
 }
 
-/* Keep the action reachable while reviewing all four complete prompts. */
+/* Keep Generate reachable while browsing references. */
 aside > .primary {
   position: sticky;
   bottom: 0;
@@ -419,4 +419,15 @@ main.collection {
   width: 100%;
   color: var(--accent);
   border-color: var(--accent);
+}
+
+dialog.collection .results {
+  grid-template-columns: minmax(0, 1fr);
+}
+dialog.collection header {
+  position: sticky;
+  top: -1.25rem;
+  padding: 1rem 0;
+  background: #fffefa;
+  z-index: 1;
 }

@@ -14,12 +14,14 @@ export function ReferenceLibrary({
   add,
   refresh,
   close,
+  dialog,
   output,
 }: {
   library: Library;
   add: (entry: Asset | SavedPrompt) => string;
   refresh: () => Promise<void>;
   close: () => void;
+  dialog: boolean;
   output?: string;
 }) {
   const [notice, notify] = useState("");
@@ -30,7 +32,7 @@ export function ReferenceLibrary({
     [busy, setBusy] = useState(false);
   useEffect(() => {
     modal.current?.showModal();
-  }, []);
+  }, [dialog]);
   async function save(action: () => Promise<unknown>) {
     report("");
     setBusy(true);
@@ -192,8 +194,13 @@ export function ReferenceLibrary({
       )}
     </>
   );
-  return output ? (
-    <dialog ref={modal} onCancel={close}>
+  return dialog ? (
+    <dialog
+      aria-label={output ? "Save reference" : "Browse library"}
+      className="collection"
+      ref={modal}
+      onCancel={close}
+    >
       {content}
     </dialog>
   ) : (

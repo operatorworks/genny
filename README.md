@@ -1,12 +1,16 @@
 # Genny
 
-A web-first private image studio for one owner. Combine saved prompts and character, pose and scene photos. Review the exact prompts, generate a grid, then reroll, vary a result or refine it. References guide the model and do not guarantee fidelity.
+A web-first private image studio for one owner. Combine saved prompts and character, pose and scene photos. Generate a grid, then reroll, vary a result or refine it. References guide the model and do not guarantee fidelity.
 
 ## Start with Turbo and edit in Qwen
 
-During a Turbo evaluation window, choose **Turbo · Evaluation only**, enter a text prompt without photos, preview the four prompts and select **Generate 4**. Pick a result and choose **Refine 1** for a specific change or **Vary 4** for four alternatives.
+During a Turbo evaluation window, choose **Turbo · Evaluation only**, enter a text prompt without photos and select **Generate 4**. Pick a result and choose **Refine 1** for a specific change or **Vary 4** for four alternatives.
 
-Set **Model** to **Qwen Image 2.1** before previewing the new prompts. If Turbo is qualified only for generation, the edit will show as unavailable until you switch. For a refinement, enter the change instruction. The selected image becomes the first reference and the original grid stays in History. **Reroll 4** keeps the original model.
+Set **Model** to **Qwen Image 2.1** before generating with references. If Turbo is qualified only for generation, the edit will show as unavailable until you switch. For a refinement, enter the change instruction. The selected image becomes the first reference and the original grid stays in History. **Reroll 4** keeps the original model.
+
+## Use the library in Studio
+
+Choose a photo or saved prompt under **References**, or use **Browse library** to search, upload, and add items without leaving your draft. Select **Done** to close the drawer. **Generate 4** or **Generate 1** starts the batch directly. Expand **Inspect inputs** on a batch to see the exact prompts.
 
 ## Development
 

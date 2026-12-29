@@ -65,7 +65,7 @@ function Studio() {
     location.hash = "/studio";
     requestAnimationFrame(() => heading.current?.focus());
   }
-  const [modal, open] = useState<string>();
+  const [modal, open] = useState<{ output?: string }>();
   const [edit, update] = useState(empty);
 
   const current = items.find((b) => b.id === selected) ?? items[0];
@@ -129,9 +129,7 @@ function Studio() {
                 : library
             }
             profiles={profiles}
-            open={() => {
-              location.hash = "/library";
-            }}
+            open={() => open({})}
             done={done}
             reset={() => update(empty())}
           />
@@ -171,7 +169,7 @@ function Studio() {
             <BatchGrid
               batch={current}
               branch={(id, k) => branch(k, id)}
-              save={open}
+              save={(output) => open({ output })}
               done={done}
             />
           </section>
@@ -185,7 +183,8 @@ function Studio() {
       {(page === "Library" || (page === "Studio" && modal)) && (
         <ReferenceLibrary
           library={library}
-          output={page === "Studio" ? modal : undefined}
+          dialog={page === "Studio"}
+          output={modal?.output}
           refresh={refresh}
           close={() => {
             if (page === "Library") location.hash = "/studio";

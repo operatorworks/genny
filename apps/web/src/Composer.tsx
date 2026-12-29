@@ -38,7 +38,7 @@ export function Composer({
   done: (b: Batch) => void;
   reset: () => void;
 }) {
-  const [review, setReview] = useState<{
+  const [pending, setPending] = useState<{
     edit: Editing;
     command: Command;
     preview: Preview;
@@ -47,7 +47,6 @@ export function Composer({
   const [message, report] = useState(""),
     [busy, working] = useState(false);
   const { kind, draft, instruction, parent } = edit;
-  const preview = review?.edit === edit ? review.preview : undefined;
   const change = (patch: Partial<RecipeDraft>) => {
     report("");
     update({ ...edit, draft: { ...draft, ...patch } });
@@ -78,7 +77,7 @@ export function Composer({
                   "No qualified profile for these inputs. Change model or reference count.")
                 : "";
   const locked = kind === "reroll";
-  async function inspect() {
+  async function prepare() {
     const command: Command =
       kind === "grid"
         ? { kind, draft }
@@ -88,39 +87,37 @@ export function Composer({
             ? { kind, draft, parentOutputId: parent! }
             : { kind, draft, parentOutputId: parent!, instruction };
     const result = await api<Preview>("preview", command);
-    setReview({ edit, command, preview: result, key: crypto.randomUUID() });
+    return { edit, command, preview: result, key: crypto.randomUUID() };
   }
   async function act() {
     working(true);
     report("");
     try {
-      if (preview && review) {
-        const { directives, revision: expectedRevision, digest } = preview;
-        done(
-          await api<Batch>(
-            "batches",
-            { command: review.command, directives, expectedRevision, digest },
-            review.key,
-          ),
-        );
-        setReview(undefined);
-      } else await inspect();
+      // Keep the same frozen request and key if the batch acknowledgement is lost.
+      const request = pending?.edit === edit ? pending : await prepare();
+      setPending(request);
+      const {
+        directives,
+        revision: expectedRevision,
+        digest,
+      } = request.preview;
+      const batch = await api<Batch>(
+        "batches",
+        { command: request.command, directives, expectedRevision, digest },
+        request.key,
+      );
+      setPending(undefined);
+      done(batch);
     } catch (e) {
-      report((e as Error).message);
       if (e instanceof ApiError && e.status === 409) {
-        setReview(undefined);
-        try {
-          await inspect();
-        } catch (error) {
-          report((error as Error).message);
-        }
-      }
+        setPending(undefined);
+        report("The generation settings changed. Select Generate again.");
+      } else report((e as Error).message);
     } finally {
       working(false);
     }
   }
-  const directions = preview?.directives ??
-    draft.directives ?? ["", "", "", ""];
+  const directions = draft.directives ?? ["", "", "", ""];
   let ordinal = parent ? 1 : 0;
   return (
     <aside>
@@ -135,7 +132,9 @@ export function Composer({
             }[kind]
           }
         </h2>
-        <button onClick={reset}>New +</button>
+        <button disabled={busy} onClick={reset}>
+          New +
+        </button>
       </header>
       <fieldset disabled={busy || locked}>
         <label>
@@ -174,7 +173,7 @@ export function Composer({
         )}
         <header>
           <strong>References · {9 - count} left</strong>
-          <button onClick={open}>Manage library</button>
+          <button onClick={open}>Browse library</button>
         </header>
         {parent && (
           <div className="chip">
@@ -280,6 +279,7 @@ export function Composer({
           {directions.map((d, i) => (
             <textarea
               key={i}
+              disabled={busy}
               aria-label={"Direction " + (i + 1)}
               value={d}
               onChange={(e) => {
@@ -293,20 +293,12 @@ export function Composer({
               }}
             />
           ))}
-          <button onClick={() => change({ directives: undefined })}>
+          <button
+            disabled={busy}
+            onClick={() => change({ directives: undefined })}
+          >
             Use automatic directions
           </button>
-        </details>
-      )}
-      {preview && (
-        <details open>
-          <summary>Effective prompts</summary>
-          {preview.effectivePrompts.map((p, i) => (
-            <section key={i}>
-              <p>{p}</p>
-              <small>{preview.remainingBytes[i]} bytes left</small>
-            </section>
-          ))}
         </details>
       )}
       {issue && <small>{issue}</small>}
@@ -321,13 +313,7 @@ export function Composer({
       )}
       {message && <p role="alert">{message}</p>}
       <button className="primary" disabled={!!issue || busy} onClick={act}>
-        {busy
-          ? "Working…"
-          : preview
-            ? kind === "refine"
-              ? "Generate 1"
-              : "Generate 4"
-            : "Preview prompts"}
+        {busy ? "Submitting…" : kind === "refine" ? "Generate 1" : "Generate 4"}
       </button>
     </aside>
   );
