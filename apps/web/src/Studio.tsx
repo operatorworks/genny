@@ -2,7 +2,9 @@ import { useGeneration, type Editing } from "./useGeneration.js";
 import { HeroStage, type Selection } from "./HeroStage.js";
 import { ResultInspector } from "./ResultInspector.js";
 import { RecentRail } from "./RecentRail.js";
-import { selectEntry, editSnapshot } from "./draft.js";
+import { StyleDialog, useStyleSave, type StyleView } from "./StyleDialog.js";
+import { type StyleSelection } from "@genny/contracts";
+import { withStyle, selectEntry, editSnapshot } from "./draft.js";
 import { Jobs, useReviews } from "./Jobs.js";
 import type { Asset, SavedPrompt } from "@genny/contracts";
 import { useMemo, useLayoutEffect, useEffect, useRef, useState } from "react";
@@ -70,6 +72,7 @@ function Studio() {
     | { kind: "references"; output?: string }
     | { kind: "result"; selection: Selection }
     | { kind: "activity" }
+    | { kind: "styles"; view: StyleView }
   >();
   const [page, setPage] = useState(currentPage);
   useEffect(() => {
@@ -85,6 +88,7 @@ function Studio() {
     document.title = page + " · Genny";
   }, [page]);
 
+  const extracting = modal?.kind === "styles" && modal.view === "From image";
   const {
     items,
     setItems,
@@ -100,7 +104,9 @@ function Studio() {
     offline,
     metadataDown,
     libraryDown,
-  } = useStudioData(page === "Describe" || modal?.kind === "activity");
+  } = useStudioData(
+    extracting || page === "Describe" || modal?.kind === "activity",
+  );
   const reviews = useReviews((prompt) => {
     rememberPrompt(prompt);
     reloadJobs();
@@ -113,6 +119,14 @@ function Studio() {
       rememberAsset(asset);
       void refresh().catch(() => {});
     },
+  );
+  const saving = useStyleSave(rememberPrompt, refresh);
+  const extraction = useDescription(
+    extracting,
+    reloadJobs,
+    rememberAsset,
+    "style",
+    refresh,
   );
   const [stage, pick] = useState<Selection>();
   const selection = modal?.kind === "result" ? modal.selection : stage;
@@ -156,6 +170,28 @@ function Studio() {
     done,
     reloadMetadata,
   );
+  function canStyle(value: Editing) {
+    return (
+      !generation.blocked && value.kind !== "reroll" && !value.draft.mapped
+    );
+  }
+  function showStyles(view: StyleView) {
+    open({ kind: "styles", view });
+  }
+  function applyStyle(value?: StyleSelection) {
+    if (!canStyle(edit)) return;
+    update((current) =>
+      canStyle(current)
+        ? {
+            ...current,
+            chooseStyleAgain: false,
+            draft: withStyle(current.draft, value),
+          }
+        : current,
+    );
+    if (page !== "Create") go("Create");
+    else open(undefined);
+  }
   function canReplace() {
     return (
       !generation.blocked &&
@@ -187,6 +223,7 @@ function Studio() {
         : { kind: "grid" as const }),
       instruction,
       draft: clear ? { ...batchDraft.draft, freeText: "" } : batchDraft.draft,
+      chooseStyleAgain: batchDraft.chooseStyleAgain,
       overflow: clear ? undefined : batchDraft.overflow,
     });
   }
@@ -284,6 +321,7 @@ function Studio() {
       kind: "grid",
       instruction: "",
       draft: { ...draft, directives: undefined },
+      chooseStyleAgain: starting.chooseStyleAgain,
       overflow: general ? undefined : starting.overflow,
     });
     go("Create");
@@ -322,6 +360,22 @@ function Studio() {
       )}
       {libraryDown && <p role="alert">Library unavailable. Retrying…</p>}
       {jobsDown && <p role="alert">Jobs unavailable. Retrying…</p>}
+      {modal?.kind === "styles" && (
+        <StyleDialog
+          view={modal.view}
+          show={showStyles}
+          apply={applyStyle}
+          blocked={!canStyle(edit)}
+          close={() => open(undefined)}
+          library={library}
+          saving={saving}
+          refresh={refresh}
+          state={extraction}
+          reviews={reviews}
+          jobs={jobs}
+          reload={reloadJobs}
+        />
+      )}
       {modal?.kind === "activity" && (
         <Dialog title="Activity" close={() => open(undefined)} className="jobs">
           <Jobs
@@ -329,9 +383,15 @@ function Studio() {
             assets={library.assets}
             batches={items}
             navigate={navigate}
+            showStyles={() => showStyles("My styles")}
             showLibrary={() => go("Library")}
             reload={reloadJobs}
             describe={(job) => {
+              if (job.target === "style") {
+                extraction.follow(job);
+                showStyles("From image");
+                return;
+              }
               description.follow(job);
               go("Describe");
             }}
@@ -354,6 +414,7 @@ function Studio() {
           }}
         >
           <Composer
+            styles={{ show: showStyles, apply: applyStyle }}
             edit={edit}
             add={add}
             update={update}
@@ -419,7 +480,7 @@ function Studio() {
         <main>
           <RecentRail
             items={items}
-            prompts={library.prompts}
+            prompts={library.prompts.filter((p) => p.role !== "style")}
             manage={() => open({ kind: "references" })}
             blocked={generation.blocked}
             selection={selection}

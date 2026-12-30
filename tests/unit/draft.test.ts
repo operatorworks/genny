@@ -4,11 +4,12 @@ import {
   turbo,
   type Asset,
   type SavedPrompt,
-  type RecipeDraft,
+  RecipeDraft,
   type RecipeSnapshot,
   type CharacterProfile,
 } from "@genny/contracts";
 import {
+  withStyle,
   selectEntry,
   editSnapshot,
   applyCharacterProfile,
@@ -30,8 +31,8 @@ function image(role: Asset["role"]): Asset {
 function prompt(role: SavedPrompt["role"], text: string): SavedPrompt {
   return { role, id: crypto.randomUUID(), archived: false, text, name: role };
 }
-const watercolor = prompt("style", "watercolor"),
-  ink = prompt("style", "ink"),
+const sun = prompt("lighting", "sun"),
+  shade = prompt("lighting", "shade"),
   main = prompt("general", "A sailboat"),
   outfit = prompt("outfit", "Velvet"),
   old = prompt("general", "a".repeat(2048));
@@ -40,18 +41,36 @@ const jacket = image("outfit"),
   prop = image("object");
 const library = {
   assets: [jacket, person, prop],
-  prompts: [watercolor, ink, main, outfit, old],
+  prompts: [sun, shade, main, outfit, old],
   presets: [],
 };
 const draft: RecipeDraft = {
   freeText: "A lighthouse",
+  style: { name: "Ink", text: "Black ink" },
   model: base,
   character: [person.id],
   scene: Array.from({ length: 7 }, () => crypto.randomUUID()),
 
-  savedPromptIds: [watercolor.id],
+  savedPromptIds: [sun.id],
 };
 describe("draft choices", () => {
+  it("copies style at capacity and drops obsolete IDs from editable branches", () => {
+    const look = prompt("style", "Glazes");
+    const full = selectEntry(draft, jacket, library).draft;
+    expect(selectEntry(full, look, library).error).toBeTruthy();
+    const next = withStyle(full, look);
+    look.text = "New";
+    expect(next.style).toEqual({ name: "style", text: "Glazes" });
+    expect(withStyle(next)).toEqual(withStyle(full));
+    expect(full.style?.name).toBe("Ink");
+    const branch = editSnapshot({
+      draft: { ...next, savedPromptIds: [look.id, shade.id] },
+      prompts: [shade, look],
+    } as RecipeSnapshot);
+    expect(branch.chooseStyleAgain).toBe(true);
+    expect(branch.draft.savedPromptIds).toEqual([shade.id]);
+    expect(branch.draft.style).toEqual(next.style);
+  });
   it("copies general text into the mapped prompt and preserves pose assignments", () => {
     const m = scratch();
     const mapped = assign(m, m.scene.order[0], person.id);
@@ -63,10 +82,14 @@ describe("draft choices", () => {
       freeText: "Previous",
       mapped,
     };
+    expect(RecipeDraft.safeParse(pose).success).toBe(true);
+    expect(RecipeDraft.safeParse({ ...pose, style: draft.style }).success).toBe(
+      false,
+    );
     const selection = selectEntry(pose, main, library);
     expect(selection.draft).toEqual({ ...pose, freeText: main.text });
     expect(pose.freeText).toBe("Previous");
-    for (const entry of [watercolor, outfit, prop, person, image("pose")]) {
+    for (const entry of [sun, outfit, prop, person, image("pose")]) {
       const blocked = selectEntry(pose, entry, library);
       expect(blocked.error).toBeTruthy();
       expect(blocked.draft).toBe(pose);
@@ -75,24 +98,24 @@ describe("draft choices", () => {
   it("replaces scoped text independently of general text and resets edits", () => {
     const first = selectEntry(draft, main, library).draft;
     expect(first.freeText).toBe(main.text);
-    expect(first.savedPromptIds).toEqual([watercolor.id]);
-    const swap = selectEntry(first, ink, library);
-    expect(swap.conflicts).toEqual(["style"]);
-    expect(swap.draft.savedPromptIds).toEqual([ink.id]);
+    expect(first.savedPromptIds).toEqual([sun.id]);
+    const swap = selectEntry(first, shade, library);
+    expect(swap.conflicts).toEqual(["lighting"]);
+    expect(swap.draft.savedPromptIds).toEqual([shade.id]);
     expect(
       selectEntry({ ...swap.draft, freeText: "edited" }, main, library).draft,
     ).toEqual(swap.draft);
   });
   it("keeps legacy text outside the draft until shortened or replaced", () => {
     const frozen = {
-      draft: { ...draft, savedPromptIds: [main.id, ink.id, old.id] },
-      prompts: [old, main, ink],
+      draft: { ...draft, savedPromptIds: [main.id, shade.id, old.id] },
+      prompts: [old, main, shade],
     } as unknown as RecipeSnapshot;
     const branch = editSnapshot(frozen);
     expect(branch.overflow).toBe(
       [main.text, old.text, draft.freeText].join("\n"),
     );
-    expect(branch.draft.savedPromptIds).toEqual([ink.id]);
+    expect(branch.draft.savedPromptIds).toEqual([shade.id]);
     expect(branch.draft.freeText).toBe("");
     expect(selectEntry(branch.draft, main, library).draft.freeText).toBe(
       main.text,
@@ -123,13 +146,13 @@ describe("draft choices", () => {
     const full = selectEntry(draft, jacket, library).draft;
     const use = applyCharacterProfile(full, preset, library);
     expect(use.conflicts).toEqual(["outfit"]);
-    expect(use.draft.savedPromptIds).toEqual([watercolor.id, outfit.id]);
+    expect(use.draft.savedPromptIds).toEqual([sun.id, outfit.id]);
     expect(applyCharacterProfile(full, preset, library, true).draft).toEqual(
       full,
     );
     const result = applyCharacterProfile(
       full,
-      { ...preset, hairPromptId: ink.id, bodyPromptId: main.id },
+      { ...preset, hairPromptId: shade.id, bodyPromptId: main.id },
       library,
     );
     expect(result.error).toMatch(/hair/);

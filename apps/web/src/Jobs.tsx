@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useRef } from "react";
 import {
   roleName,
+  StyleSelection,
   canRetryState,
   type SavedPrompt,
   type JobSummary,
@@ -140,7 +141,15 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
   ): Promise<SavedPrompt | undefined> {
     const local = edits.current[id];
     if (!local || local.busy || local.conflict || (local.key && !save)) return;
-    const { revision, text, name } = local;
+    const current = tasks.current[id];
+    const style = current.target === "style";
+    const parsed = StyleSelection.safeParse({
+      name: local.name,
+      text: local.text,
+    });
+    if (style && !parsed.success) return;
+    const { revision } = local;
+    const { text, name } = style && parsed.success ? parsed.data : local;
     const key = save ? (local.key ?? crypto.randomUUID()) : undefined;
     const path = "jobs/describe/" + id;
     change(id, { ...local, key, busy: true, error: undefined });
@@ -154,6 +163,7 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
         const task = tasks.current[id];
         tasks.current[id] = {
           ...task,
+          revision: revision + 1,
           review: "saved",
           savedPromptId: prompt.id,
           editedText: prompt.text,
@@ -174,16 +184,43 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
       change(id);
     } catch (e) {
       // Do not let an older comparison race a new save with the same revision.
+      const ambiguous = !(e instanceof ApiError) || e.status >= 500;
+      const compare =
+        (e instanceof ApiError && e.status === 409) ||
+        (style && !save && ambiguous);
+      const detail = compare
+        ? await api<Task>(path).catch(() => undefined)
+        : undefined;
       const remote =
-        e instanceof ApiError && e.status === 409
-          ? await api<Task>(path).catch(() => undefined)
+        detail?.id === id &&
+        detail.assetId === current.assetId &&
+        detail.target === current.target
+          ? detail
           : undefined;
       if (remote) remember(remote);
+      const latest = tasks.current[id];
+      if (
+        style &&
+        !save &&
+        ambiguous &&
+        remote &&
+        latest.revision === remote.revision &&
+        remote.revision === revision + 1 &&
+        remote.editedName === name &&
+        remote.editedText === text &&
+        !remote.savedPromptId
+      ) {
+        change(id);
+        return;
+      }
       change(id, {
         ...local,
         key: e instanceof ApiError && e.status < 500 ? undefined : key,
         busy: false,
-        error: (e as Error).message,
+        error:
+          style && save && /restore the source/i.test((e as Error).message)
+            ? "The source was archived. Copy to Custom and Save as new without the source link."
+            : (e as Error).message,
         conflict:
           !!remote &&
           (remote.revision > local.revision || !!remote.savedPromptId),
@@ -193,7 +230,8 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
   useEffect(() => {
     function leave() {
       for (const id of Object.keys(edits.current))
-        if (!edits.current[id].error) void persist(id);
+        if (tasks.current[id]?.target !== "style" && !edits.current[id].error)
+          void persist(id);
     }
     function warn(e: BeforeUnloadEvent) {
       if (Object.keys(edits.current).length) e.preventDefault();
@@ -219,13 +257,20 @@ export function Review({
   reviews,
   name,
   apply,
+  styleActions,
+  assetId,
   blocked,
 }: {
   id: string;
   reviews: Reviews;
   name?: string;
   blocked: boolean;
-  apply: (text: string, prompt?: SavedPrompt) => void;
+  apply?: (text: string, prompt?: SavedPrompt) => void;
+  assetId: string;
+  styleActions?: {
+    apply: (style: StyleSelection) => void;
+    customize: (style: StyleSelection) => void;
+  };
 }) {
   const { remember } = reviews;
   const mounted = useRef(false);
@@ -260,6 +305,17 @@ export function Review({
     ...draft(task),
     name: task.editedName ?? name ?? task.origin,
   };
+  const parsed = StyleSelection.safeParse({
+    name: value.name,
+    text: value.text,
+  });
+  const invalid = !!styleActions && !parsed.success;
+  if (
+    task.assetId !== assetId ||
+    task.id !== id ||
+    (task.target === "style") !== !!styleActions
+  )
+    return <p>Choose the source again.</p>;
   function edit(patch: Partial<ReviewEdit>) {
     reviews.change(id, {
       ...value,
@@ -272,7 +328,7 @@ export function Review({
   return (
     <fieldset disabled={local?.busy}>
       <label>
-        Prompt name
+        {styleActions ? "Style name" : "Prompt name"}
         <input
           readOnly={!!local?.key || !!task.savedPromptId}
           value={value.name}
@@ -282,7 +338,7 @@ export function Review({
       </label>
       <p>Remove invented details before saving.</p>
       <label>
-        Generated prompt
+        {styleActions ? "Style description" : "Generated prompt"}
         <textarea
           readOnly={!!local?.key || !!task.savedPromptId}
           value={value.text}
@@ -301,7 +357,29 @@ export function Review({
         >
           Copy
         </button>
-        {(!task.savedPromptId || local?.key) && (
+        {styleActions && (
+          <>
+            <button
+              className="primary"
+              disabled={blocked || !!local || invalid}
+              onClick={() => {
+                if (
+                  !blocked &&
+                  !reviews.edits[id] &&
+                  reviews.tasks[id] === task &&
+                  parsed.success
+                )
+                  styleActions.apply(parsed.data);
+              }}
+            >
+              Apply style
+            </button>
+            <button onClick={() => styleActions.customize(value)}>
+              Copy to Custom
+            </button>
+          </>
+        )}
+        {apply && (!task.savedPromptId || local?.key) && (
           <button
             className="primary"
             disabled={
@@ -324,12 +402,23 @@ export function Review({
           </button>
         )}
       </div>
-      <small>
-        {roleName(task.target)} ·{" "}
-        {task.target === "general"
-          ? "Copies text only"
-          : "Saves to prompts first"}
-      </small>
+      {styleActions ? (
+        <small>
+          {local
+            ? "Unsaved edits stay in this tab only. Save review before leaving."
+            : task.savedPromptId
+              ? "Saved to My styles."
+              : "This review stays in Activity until saved to My styles."}
+        </small>
+      ) : (
+        <small>
+          {roleName(task.target)} ·{" "}
+          {task.target === "general"
+            ? "Copies text only"
+            : "Saves to prompts first"}
+        </small>
+      )}
+      {invalid && <p role="alert">Enter a valid style name and description.</p>}
       {value.text.length > 2048 && (
         <p role="alert">Shorten the description to 2048 characters.</p>
       )}
@@ -359,19 +448,23 @@ export function Review({
       ) : (
         <div className="row">
           <button
-            disabled={!local || !!local.key || !!local.conflict}
+            disabled={invalid || !local || !!local.key || !!local.conflict}
             onClick={() => void reviews.persist(id)}
           >
-            Save draft
+            {styleActions ? "Save review" : "Save draft"}
           </button>
           <button
-            disabled={!!local?.conflict}
+            disabled={invalid || !!local?.conflict}
             onClick={() => {
               if (!local) edit({});
               void reviews.persist(id, true);
             }}
           >
-            {local?.key && !local.busy ? "Retry save" : "Save to prompts"}
+            {local?.key && !local.busy
+              ? "Retry save"
+              : styleActions
+                ? "Save to My styles"
+                : "Save to prompts"}
           </button>
         </div>
       )}
@@ -385,6 +478,7 @@ export function Jobs({
   assets,
   navigate,
   showLibrary,
+  showStyles,
   reload,
   describe,
 }: {
@@ -392,6 +486,7 @@ export function Jobs({
   batches: Batch[];
   assets: Asset[];
   showLibrary: () => void;
+  showStyles: () => void;
   navigate: (id: string, index?: number) => void;
   reload: (response?: unknown) => void;
   describe: (job: Extract<JobSummary, { kind: "describe" }>) => void;
@@ -504,7 +599,10 @@ export function Jobs({
                   }}
                 />
               )}
-              {row.review === "saved" && (
+              {row.review === "saved" && row.target === "style" && (
+                <button onClick={showStyles}>Saved to My styles</button>
+              )}
+              {row.review === "saved" && row.target !== "style" && (
                 <a href="#/library" onClick={showLibrary}>
                   Saved to prompts
                 </a>

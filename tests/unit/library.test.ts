@@ -197,7 +197,8 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
     character: [face.id],
 
     scene: [scene.id],
-    savedPromptIds: [b.id, a.id],
+    savedPromptIds: [b.id],
+    style: { name: a.name, text: a.text },
     freeText: "Clouds",
   };
   const grid = await generate({ kind: "grid", draft });
@@ -222,7 +223,7 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
     status: 409,
   });
   const reroll = resolveRecipe(store, { kind: "reroll", batchId: grid.id });
-  expect(reroll.prompts).toEqual([b, a]);
+  expect(reroll.prompts).toEqual([b]);
   expect(reroll.text).toEqual(grid.snapshot.text);
   expect(reroll.exclude).toEqual(grid.snapshot.directives);
   const first = grid.slots[1].outputId!;
@@ -241,6 +242,15 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
     draft,
     instruction: "Add fog",
   });
+  for (const batch of [grid, variation, refined]) {
+    const stored = store.batch(batch.id);
+    expect(stored.snapshot.draft.style).toEqual(draft.style);
+    expect(stored.slots).toHaveLength(batch === refined ? 1 : 4);
+    for (const slot of stored.slots)
+      expect(
+        slot.attempts[0].effectivePrompt.split("Artistic style: Ink"),
+      ).toHaveLength(2);
+  }
   const replay = resolveRecipe(store, { kind: "reroll", batchId: refined.id });
   expect(replay.text).toContain("Add fog");
   expect(replay.parentOutputId).toBe(second);
@@ -294,12 +304,23 @@ test("scoped text never contributes pixels and independent attributes bind in ro
   const ref = await saveAsset(store, png, "Reference", "prompt-reference");
   const face = await saveAsset(store, png, "Character", "character");
   const scene = await saveAsset(store, png, "Setting", "scene");
-  const { promptRoles } = await import("@genny/contracts");
+  const { referencePromptRoles: promptRoles } =
+    await import("@genny/contracts");
   const scoped = promptRoles
     .slice(1)
     .map((role) => store.prompt(role, "Only " + role, role, ref.id));
   const resolve = (fields: Partial<RecipeDraft>) =>
     resolveRecipe(store, { kind: "grid", draft: { ...empty, ...fields } });
+  const style = { name: "Drawing", text: "Ink" };
+  const invalid = store.prompt(style.name, style.text, "style", ref.id);
+  for (const selection of [undefined, style])
+    expect(() =>
+      resolve({ style: selection, savedPromptIds: [invalid.id] }),
+    ).toThrow(
+      expect.objectContaining({ status: 422, code: "style_reference" }),
+    );
+  expect(resolve({ style }).text).toBe("Artistic style: Ink");
+  expect(resolve({ freeText: "Sky" }).text).toBe("Sky");
   const text = resolve({ savedPromptIds: scoped.map((p) => p.id).reverse() });
   expect(text.inputs).toEqual([]);
   expect(text.text.split("\n").map((line) => line.split(": ")[1])).toEqual(
@@ -422,9 +443,8 @@ test("new edits on historical stacked prompts send the parent plus nine ordered 
     "Sample",
     "prompt-reference",
   );
-  draft.savedPromptIds = [
-    store.prompt("Art", "Ink wash", "style", donor.id).id,
-  ];
+  const { name, text } = store.prompt("Art", "Ink wash", "style", donor.id);
+  draft.style = { name, text };
   for (const kind of ["vary", "refine"] as const) {
     const batch = await submit(
       kind === "vary"
@@ -461,32 +481,32 @@ test("editing scoped text invalidates previews but keeps old batches and rerolls
       throw Error("unexpected restart");
     },
   );
-  const style = store.prompt("Style", "Fine ink", "style");
+  const lighting = store.prompt("Light", "Sunrise", "lighting");
   const command: Command = {
     kind: "grid",
-    draft: { ...empty, savedPromptIds: [style.id] },
+    draft: { ...empty, savedPromptIds: [lighting.id] },
   };
   const { revision, directives, digest } = await q.preview(command);
   const body = { command, directives, digest, expectedRevision: revision };
   const key = randomUUID();
   const first = await q.submit(key, body);
-  store.editPrompt(style.id, {
+  store.editPrompt(lighting.id, {
     name: "Updated",
-    text: "Oil paint",
-    expectedName: style.name,
-    expectedText: style.text,
+    text: "Dusk",
+    expectedName: lighting.name,
+    expectedText: lighting.text,
   });
   await expect(q.submit(randomUUID(), body)).rejects.toMatchObject({
     code: "stale",
   });
   expect((await q.submit(key, body)).snapshot).toEqual(first.snapshot);
   const reroll = await q.preview({ kind: "reroll", batchId: first.id });
-  expect(reroll.effectivePrompts.every((p) => p.includes("Fine ink"))).toBe(
+  expect(reroll.effectivePrompts.every((p) => p.includes("Sunrise"))).toBe(
     true,
   );
   expect(
     (await q.preview(command)).effectivePrompts.every((p) =>
-      p.includes("Oil paint"),
+      p.includes("Dusk"),
     ),
   ).toBe(true);
 });

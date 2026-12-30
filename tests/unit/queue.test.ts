@@ -368,7 +368,8 @@ test("person details follow the photo through parent variations and frozen rerol
   const style = store.prompt("Style", "Woodcut", "style");
   const draft = {
     ...command.draft,
-    savedPromptIds: [hair.id, style.id],
+    savedPromptIds: [hair.id],
+    style: { name: style.name, text: style.text },
     character: [character.id],
   };
   const variation = { kind: "vary", draft, parentOutputId } as const;
@@ -383,6 +384,24 @@ test("person details follow the photo through parent variations and frozen rerol
     digest,
     expectedRevision: revision,
   });
+  const changed = { ...draft, style: { ...draft.style, text: "Pastel" } };
+  const count = store.db.prepare("SELECT count(*) FROM batches");
+  const before = count.get();
+  await expect(
+    queue.submit("stale-style", {
+      command: { ...variation, draft: changed },
+      directives,
+      digest,
+      expectedRevision: revision,
+    }),
+  ).rejects.toMatchObject({ status: 409, code: "stale" });
+  expect(count.get()).toEqual(before);
+  await expect(
+    queue.preview({
+      ...variation,
+      draft: { ...draft, style: { name: "Wide", text: "雪".repeat(800) } },
+    }),
+  ).rejects.toMatchObject({ code: "prompt_size" });
   store.patch("prompts", hair.id, { archived: true });
   const reroll = await queue.preview({ kind: "reroll", batchId: child.id });
   expect(reroll.effectivePrompts[0]).toContain(child.snapshot.text);
@@ -391,7 +410,7 @@ test("person details follow the photo through parent variations and frozen rerol
     draft: {
       ...draft,
       character: [],
-      savedPromptIds: [style.id],
+      savedPromptIds: [],
     },
   });
   expect(noPhoto.effectivePrompts[0]).not.toContain("image 2");

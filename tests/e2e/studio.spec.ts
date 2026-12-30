@@ -437,23 +437,23 @@ test("turn a prompt reference into an edited reusable prompt", async ({
   );
 });
 
-test("create a style in the drawer and retain it through prompt and model changes", async ({
+test("extract only a corrected style and keep it through prompt and model changes", async ({
   page,
 }, info) => {
-  const name = "Style " + info.project.name;
+  const name = "Style " + info.project.name + ".png";
+  const writes: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && /\/(prompts|review\/save)$/.test(r.url()))
+      writes.push(r.url());
+  });
   await page.goto("/");
   const main = page.locator("#main-prompt");
   await main.fill("A lighthouse");
-  await page
-    .locator("summary")
-    .filter({ hasText: /^References/ })
-    .click();
-  await page.getByRole("button", { name: "Browse library" }).click();
-  const drawer = page.getByRole("dialog", { name: "Browse library" });
-  await drawer.locator("select[name=role]").selectOption("prompt-reference");
-  await drawer.getByPlaceholder("Name", { exact: true }).fill(name);
-  await drawer.locator("[type=file]").setInputFiles({
-    name: "wash.png",
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Extract from image");
+  await page.getByLabel("Upload image").setInputFiles({
+    name,
     mimeType: "image/png",
     buffer: await sharp({
       create: { width: 26, height: 26, channels: 3, background: "blue" },
@@ -461,30 +461,19 @@ test("create a style in the drawer and retain it through prompt and model change
       .png()
       .toBuffer(),
   });
-  await drawer.getByRole("button", { name: "Save prompt reference" }).click();
-  const source = drawer.locator("article").filter({ hasText: name });
-  await source.getByRole("button", { name: "Open in Describe" }).click();
-  await page.getByLabel("Describe as").selectOption("style");
-  await page.getByRole("button", { name: "Describe", exact: true }).click();
-  const card = page.locator(".review");
-  await expect(card.getByLabel("Generated prompt")).toHaveValue(/watercolor/i);
-  await card
-    .getByLabel("Generated prompt")
-    .fill("Transparent watercolor washes");
-  const save = page.waitForResponse((r) => r.url().endsWith("/review/save"));
-  await card.getByRole("button", { name: "Save to prompts" }).click();
-  expect((await save).ok()).toBeTruthy();
-  await page.getByRole("link", { name: "Create", exact: true }).click();
-  await page
-    .locator("summary")
-    .filter({ hasText: /^References/ })
-    .click();
-  await page
-    .getByRole("button", { name: "Add saved prompt " + name, exact: true })
-    .click();
+  const request = page.waitForRequest("**/assets/*/describe");
+  await click("Extract style");
+  expect((await request).postDataJSON()).toEqual({ role: "style" });
+  const text = page.getByLabel("Style description");
+  await expect(text).toHaveValue("Watercolor washes");
+  await text.fill("Transparent watercolor washes");
+  await expect(
+    page.getByRole("button", { name: "Apply style" }),
+  ).toBeDisabled();
+  await click("Save review");
+  await click("Apply style");
+  expect(writes).toEqual([]);
   await expect(main).toHaveValue("A lighthouse");
-  await expect(page.locator("aside .chip")).toHaveCount(1);
-  await expect(page.locator("aside .chip")).toContainText("style");
   await main.fill("A sailboat");
   await page.getByLabel("Model").selectOption({ index: 1 });
   const post = page.waitForResponse(
@@ -494,7 +483,12 @@ test("create a style in the drawer and retain it through prompt and model change
   const batch = Batch.parse(await (await post).json());
   expect(batch.snapshot.inputs).toHaveLength(0);
   expect(batch.snapshot.draft.freeText).toBe("A sailboat");
-  expect(batch.snapshot.prompts.map((p) => p.role)).toEqual(["style"]);
+  expect(batch.snapshot.prompts).toEqual([]);
+  expect(batch.snapshot.draft.savedPromptIds).toEqual([]);
+  expect(batch.snapshot.draft.style).toEqual({
+    name,
+    text: "Transparent watercolor washes",
+  });
   expect(
     batch.snapshot.text.split("Transparent watercolor washes"),
   ).toHaveLength(2);

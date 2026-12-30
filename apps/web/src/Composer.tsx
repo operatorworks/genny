@@ -1,3 +1,4 @@
+import { StyleRow, type StyleControls } from "./StyleDialog.js";
 import { roleName, type Asset, type SavedPrompt } from "@genny/contracts";
 import { applyCharacterProfile } from "./draft.js";
 import { PoseEditor } from "./PoseEditor.js";
@@ -17,6 +18,7 @@ import type { Generation, Editing } from "./useGeneration.js";
 import { modelName } from "./useGeneration.js";
 export function Composer({
   edit,
+  styles,
   add,
   update,
   library,
@@ -28,6 +30,7 @@ export function Composer({
   field,
 }: {
   edit: Editing;
+  styles: StyleControls;
   add: (entry: Asset | SavedPrompt) => string;
   update: (e: Editing) => void;
   library: Library;
@@ -89,6 +92,7 @@ export function Composer({
           <label>
             Change instruction
             <textarea
+              placeholder="Repaint in this style"
               ref={field}
               value={instruction}
               onChange={(e) => update({ ...edit, instruction: e.target.value })}
@@ -133,6 +137,17 @@ export function Composer({
               Clear prompt
             </button>
           </div>
+        )}
+        {!draft.mapped && (
+          <>
+            {edit.chooseStyleAgain && <p role="status">Choose a style again</p>}
+            <StyleRow {...styles} value={draft.style} locked={locked} />
+            {parent && !locked && (
+              <small>
+                Clearing style guidance leaves the parent image unchanged.
+              </small>
+            )}
+          </>
         )}
         {locked && (
           <small>
@@ -303,7 +318,7 @@ export function Composer({
               ).map((key) => {
                 const entries = (
                   key === "savedPromptIds"
-                    ? library.prompts
+                    ? library.prompts.filter((p) => p.role !== "style")
                     : library.assets.filter((a) => a.role === key)
                 ).filter(
                   (a) =>
@@ -435,9 +450,12 @@ export function Composer({
           save={(mapped) => {
             if (
               !draft.mapped &&
-              (count || draft.savedPromptIds.length || draft.directives) &&
+              (count ||
+                draft.style ||
+                draft.savedPromptIds.length ||
+                draft.directives) &&
               !confirm(
-                "Replace ordinary references and directions with this pose?",
+                "Replace ordinary references, art style and directions with this pose?",
               )
             )
               return;

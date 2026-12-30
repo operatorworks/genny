@@ -54,6 +54,17 @@ test("legacy drafts parse without changing history and new selections are strict
       false,
     );
   }
+  const valid = { name: "a".repeat(120), text: "🌊".repeat(1024) };
+  expect(RecipeDraft.parse({ ...draft, style: valid }).style).toEqual(valid);
+  for (const style of [
+    null,
+    { ...valid, name: " " },
+    { ...valid, text: " " },
+    { ...valid, name: valid.name + "x" },
+    { ...valid, text: valid.text + "x" },
+    { ...valid, id },
+  ])
+    expect(RecipeDraft.safeParse({ ...draft, style }).success).toBe(false);
   const old = { id, name: "legacy", text: "Rain", archived: false };
   expect(SavedPrompt.parse(old).role).toBe("general");
   const scoped = { ...old, role: "style", sourceAssetId: crypto.randomUUID() };

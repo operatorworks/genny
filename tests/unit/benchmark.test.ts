@@ -195,6 +195,17 @@ it("rejects changed controls, image order, and repeated directions", () => {
     control,
     treatment,
   };
+  const reviewed = {
+    ...c,
+    role: "style",
+    target: "style",
+    review: { assetId: randomUUID(), text: "Ink" },
+  };
+  validate([reviewed]);
+  const styled = structuredClone(reviewed);
+  for (const arm of [styled.control, styled.treatment])
+    Object.assign(arm.command.draft, { style: { name: "Ink", text: "Ink" } });
+  expect(() => validate([styled])).toThrow();
   const image = randomUUID();
   Object.assign(treatment.command.draft, { scene: [image] });
   treatment.inputs.push(image);

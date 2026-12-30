@@ -29,6 +29,7 @@ export function ResultInspector(
   const slot = current.slots[index],
     url = slot.outputId && imageUrl(slot.outputId);
   const { batchDraft } = props;
+  const style = current.snapshot.draft.style;
   const mapped = current.snapshot.draft.mapped;
   const batchText = batchDraft?.overflow ?? batchDraft?.draft.freeText;
 
@@ -82,6 +83,13 @@ export function ResultInspector(
             <div className="batch-prompt">
               <strong>Prompt used for this batch</strong>
               <p>{batchText?.trim() ? batchText : "No main prompt"}</p>
+              {style && (
+                <p>
+                  <strong>Art style · {style.name}</strong>
+                  <br />
+                  {style.text}
+                </p>
+              )}
               {mapped &&
                 mapped.scene.figures.map((f) => {
                   const b = mapped.bindings.find((x) => x.figureId === f.id)!;

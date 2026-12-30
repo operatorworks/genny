@@ -188,6 +188,8 @@ export async function run(env, transport) {
     if (c.review && arm === "treatment") {
       prompt = await extract(c, path);
       if (c.role === "general") draft.freeText = prompt.text;
+      else if (c.role === "style")
+        draft.style = { name: prompt.name, text: prompt.text };
       else draft.savedPromptIds.push(prompt.id);
     }
     if (command.kind !== "refine") draft.directives = c.directions;
@@ -252,7 +254,21 @@ export async function run(env, transport) {
     );
     if (prompt) {
       if (c.role === "general") assert.equal(s.draft.freeText, prompt.text);
-      else assert.deepEqual(s.prompts.at(-1), prompt);
+      else if (c.role === "style") {
+        assert.deepEqual(s.draft.style, {
+          name: prompt.name,
+          text: prompt.text,
+        });
+        assert.deepEqual(
+          s.draft.savedPromptIds,
+          spec.command.draft.savedPromptIds,
+        );
+        assert(
+          !s.inputs.some(
+            (i) => i.kind === "asset" && i.asset.id === c.review.assetId,
+          ),
+        );
+      } else assert.deepEqual(s.prompts.at(-1), prompt);
       assert(s.text.includes(prompt.text));
     }
     for (const phrase of spec.bindings) assert(s.text.includes(phrase));

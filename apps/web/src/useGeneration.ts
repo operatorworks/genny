@@ -18,6 +18,7 @@ import { api, ApiError } from "./api.js";
 export type Editing = {
   draft: RecipeDraft;
   overflow?: string;
+  chooseStyleAgain?: boolean;
   instruction: string;
 } & (
   | { kind: "grid"; parent?: never }
@@ -69,7 +70,12 @@ export function generation(
     if (count > 9) return "Remove references to keep nine or fewer.";
     if (switchToBase)
       return "Turbo unavailable for these inputs. Switch to base Qwen to keep your references.";
-    if (!total && !draft.freeText.trim() && !draft.savedPromptIds.length)
+    if (
+      !total &&
+      !draft.style &&
+      !draft.freeText.trim() &&
+      !draft.savedPromptIds.length
+    )
       return "Write a prompt or add a reference.";
     if (kind === "refine" && !instruction.trim())
       return "Describe the change to make.";

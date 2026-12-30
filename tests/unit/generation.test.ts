@@ -19,6 +19,21 @@ const profiles = [0, 1, 2].map(
 );
 const items = [{ id: "source", slots: [{ outputId: "parent" }] }] as Batch[];
 const prepare = (value: Editing) => generation(value, profiles, items);
+test("style alone qualifies without images", () => {
+  const styled = {
+    ...edit.draft,
+    freeText: "",
+    style: { name: "Ink", text: "Wash" },
+  };
+  expect(prepare({ ...edit, draft: styled }).command).toEqual({
+    kind: "grid",
+    draft: styled,
+  });
+  expect(
+    prepare({ ...edit, draft: styled, kind: "reroll", source: "source" })
+      .command,
+  ).toEqual({ kind: "reroll", batchId: "source" });
+});
 test("qualifies exact counts including a finished parent", () => {
   expect(prepare(edit).profile?.count).toBe(0);
   const branch = {

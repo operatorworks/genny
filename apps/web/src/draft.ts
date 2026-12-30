@@ -1,5 +1,7 @@
 import {
   roles,
+  referencePromptRoles,
+  type StyleSelection,
   imageIds,
   type RecipeSnapshot,
   type Asset,
@@ -9,7 +11,27 @@ import {
 } from "@genny/contracts";
 import type { Library } from "./ReferenceLibrary.js";
 
+export function withStyle(
+  draft: RecipeDraft,
+  value?: StyleSelection,
+): RecipeDraft {
+  const { style, ...rest } = draft;
+  return value
+    ? { ...rest, style: { name: value.name, text: value.text } }
+    : rest;
+}
+
 export function editSnapshot({ draft, prompts }: RecipeSnapshot) {
+  const supported = new Set(
+    prompts
+      .filter(
+        (p) =>
+          p.role !== "style" &&
+          p.role !== "general" &&
+          referencePromptRoles.includes(p.role),
+      )
+      .map((p) => p.id),
+  );
   const general = new Map(
     prompts.filter((p) => p.role === "general").map((p) => [p.id, p.text]),
   );
@@ -20,11 +42,14 @@ export function editSnapshot({ draft, prompts }: RecipeSnapshot) {
     .filter(Boolean)
     .join("\n");
   return {
+    chooseStyleAgain: prompts.some(
+      (p) => p.role === "style" && draft.savedPromptIds.includes(p.id),
+    ),
     draft: {
       ...draft,
       outfit: imageIds(draft, "outfit"),
       object: imageIds(draft, "object"),
-      savedPromptIds: draft.savedPromptIds.filter((id) => !general.has(id)),
+      savedPromptIds: draft.savedPromptIds.filter((id) => supported.has(id)),
       freeText: freeText.length > 2048 ? "" : freeText,
       directives: undefined,
     },
@@ -41,6 +66,8 @@ function applyEntry(
   const conflicts: string[] = [];
   const { id, role } = entry;
   const next = { ...draft };
+  if (role === "style")
+    return { draft, conflicts, error: "Choose a style in Art style." };
   if (entry.archived || role === "output" || role === "prompt-reference")
     return { draft, conflicts, error: "Reference unavailable." };
   if ((draft.mapped && role !== "general") || role === "pose")

@@ -281,7 +281,7 @@ test("General review copies only corrected text with vision unavailable", async 
   await expect(value).toHaveValue("Golden hull");
 });
 for (const branch of ["Edit", "Reroll"])
-  for (const scope of ["general", "style"]) {
+  for (const scope of ["general", "lighting"]) {
     test(
       branch +
         " to " +
@@ -305,7 +305,7 @@ for (const branch of ["Edit", "Reroll"])
         const text = "A revised " + scope + " " + name;
         await page.getByLabel("Generated prompt").fill(text);
         const saves: string[] = [];
-        if (scope === "style") {
+        if (scope === "lighting") {
           await page.route("**/review/save", async (route) => {
             const r = route.request();
             saves.push(r.headers()["idempotency-key"] + r.postData());
@@ -470,15 +470,15 @@ test("acknowledged scoped prompts displace the same role during library outage",
     (
       await request.post("/api/v1/prompts", {
         headers: { origin },
-        data: { name, text: "Oil", role: "style" },
+        data: { name, text: "Oil", role: "lighting" },
       })
     ).ok(),
   ).toBe(true);
   await page.goto("/#/describe");
   await upload(page, name + ".png");
-  await page.getByLabel("Describe as").selectOption("style");
+  await page.getByLabel("Describe as").selectOption("lighting");
   await button(page, "Describe").click();
-  await expect(page.getByLabel("Generated prompt")).toHaveValue(/watercolor/i);
+  await expect(page.getByLabel("Generated prompt")).toHaveValue(/gold boat/i);
   await page.route("**/api/v1/prompts", (route) => route.abort());
   await button(page, "Use in Create").click();
   await page

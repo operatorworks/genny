@@ -82,15 +82,15 @@ test("recover, preview and remove a saved opening without losing the batch refer
   ).toEqual(first.snapshot.text);
 });
 
-test("refresh a selected style preview and keep the editor during a remote archive", async ({
+test("refresh a selected lighting preview and keep the editor during a remote archive", async ({
   page,
   request,
 }, info) => {
-  const name = "Preview style " + info.project.name;
+  const name = "Preview lighting " + info.project.name;
   const headers = { origin };
   const created = await request.post("/api/v1/prompts", {
     headers,
-    data: { name, role: "style", text: "Ink wash" },
+    data: { name, role: "lighting", text: "Ink wash" },
   });
   const { id } = await created.json();
   await page.goto("/#/studio");

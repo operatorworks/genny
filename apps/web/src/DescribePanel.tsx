@@ -2,6 +2,7 @@ import { Timeline } from "./RecentRail.js";
 import { useEffect, useRef, useState } from "react";
 import {
   type Asset,
+  type StyleSelection,
   type JobSummary,
   type PromptRole,
   type SavedPrompt,
@@ -23,9 +24,16 @@ export function useDescription(
   active: boolean,
   reload: () => void,
   uploaded: (asset: Asset) => void,
+  fixed?: "style",
+  refresh?: () => Promise<void>,
 ) {
   const [vision, ready] = useState<"checking" | "failed" | boolean>("checking");
-  const [choice, set] = useState<Choice>({ assetId: "", role: "general" });
+  const [choice, set] = useState<Choice>({
+    assetId: "",
+    role: fixed ?? "general",
+  });
+  const [uncertain, warn] = useState("");
+  const [notice, notify] = useState("");
   const [busy, working] = useState(false);
   const [error, report] = useState("");
   const keys = useRef(new Map<string, string>());
@@ -47,6 +55,12 @@ export function useDescription(
     if (active) check();
   }, [active]);
   function choose(next: Choice) {
+    if (
+      (next.role === "style") !== !!fixed ||
+      (next.task &&
+        (next.task.target !== next.role || next.task.assetId !== next.assetId))
+    )
+      return;
     version.current++;
     set(next);
     report("");
@@ -66,13 +80,32 @@ export function useDescription(
     }
   }
   function upload(file: File) {
+    if (
+      uncertain &&
+      !confirm(
+        "The last upload may still complete. Upload a possible duplicate?",
+      )
+    )
+      return;
+    notify("");
+    choose({ assetId: "", role: choice.role });
     return run(async () => {
       const form = new FormData();
       form.set("file", file);
       form.set("role", "prompt-reference");
       form.set("name", file.name.slice(0, 120));
-      const asset = await api<Asset>("assets", form);
+      const asset = await api<Asset>("assets", form).catch((e) => {
+        if (fixed && !(e instanceof ApiError && e.status < 500)) {
+          warn(file.name);
+          void refresh?.().catch(() => {});
+        }
+        throw e;
+      });
+      warn("");
       uploaded(asset);
+      void refresh?.().catch(() =>
+        notify("Upload saved. Library refresh failed."),
+      );
       return { assetId: asset.id, role: choice.role };
     });
   }
@@ -96,13 +129,22 @@ export function useDescription(
     });
   }
   function follow(task: Description) {
-    if (task.successorId)
+    if ((task.target === "style") !== !!fixed) return;
+    if (task.successorId) {
+      choose({ assetId: task.assetId, role: task.target, task });
       return run(async () => {
         const next = await api<Description>(
           "jobs/describe/" + task.successorId,
         );
+        if (
+          next.id !== task.successorId ||
+          next.target !== task.target ||
+          next.assetId !== task.assetId
+        )
+          throw Error("Retry does not match this source.");
         return { assetId: next.assetId, role: next.target, task: next };
       });
+    }
     choose({ assetId: task.assetId, role: task.target, task });
   }
   // A successor event can remove the retry button before the POST resolves.
@@ -113,6 +155,9 @@ export function useDescription(
       if (version.current === selected && next.kind === "describe")
         follow(next);
     },
+    uncertain,
+    notice,
+    refresh,
     vision,
     check,
     choice,
@@ -125,7 +170,54 @@ export function useDescription(
     retrying: keys.current.has(intent),
   };
 }
-export function DescribePanel({
+export type DescriptionProps = {
+  state: ReturnType<typeof useDescription>;
+  assets: Asset[];
+  jobs: JobLists;
+  reviews: Reviews;
+  reload: () => void;
+  blocked: boolean;
+  prompts: SavedPrompt[];
+};
+type Actions =
+  | {
+      apply: (text: string, prompt?: SavedPrompt) => void;
+      styleActions?: never;
+    }
+  | {
+      apply?: never;
+      styleActions: {
+        apply: (value: StyleSelection) => void;
+        customize: (value: StyleSelection) => void;
+      };
+    };
+export function DescribePanel(
+  props: DescriptionProps & {
+    apply: (text: string, prompt?: SavedPrompt) => void;
+  },
+) {
+  const { jobs, assets } = props;
+  const pending = jobs.review.filter(
+    (j): j is Description => j.kind === "describe" && j.target !== "style",
+  );
+  return (
+    <>
+      <DescriptionWorkspace {...props} />
+      <section className="recent">
+        <h2>Pending review</h2>
+        <Timeline controls={pending.length > 1}>
+          {pending.map((j) => (
+            <button key={j.id} onClick={() => props.state.follow(j)}>
+              {assets.find((a) => a.id === j.assetId)?.name ?? j.origin} ·{" "}
+              {roleName(j.target)}
+            </button>
+          ))}
+        </Timeline>
+      </section>
+    </>
+  );
+}
+export function DescriptionWorkspace({
   state,
   assets,
   jobs,
@@ -134,16 +226,8 @@ export function DescribePanel({
   apply,
   blocked,
   prompts,
-}: {
-  state: ReturnType<typeof useDescription>;
-  assets: Asset[];
-  jobs: JobLists;
-  reviews: Reviews;
-  reload: () => void;
-  apply: (text: string, prompt?: SavedPrompt) => void;
-  blocked: boolean;
-  prompts: SavedPrompt[];
-}) {
+  styleActions,
+}: DescriptionProps & Actions) {
   const { choice, choose, vision, busy, check } = state;
   const photos = assets.filter(
     (a) => a.role === "prompt-reference" && !a.archived,
@@ -169,54 +253,90 @@ export function DescribePanel({
       closed = true;
     };
   }, [taskId, row, jobs, remember]);
-  const job =
+  const candidate =
     row?.kind === "describe" ? row : (taskId && tasks[taskId]) || choice.task;
+  const job =
+    candidate?.assetId === choice.assetId &&
+    candidate.target === choice.role &&
+    candidate.id === taskId
+      ? candidate
+      : undefined;
   const saved = prompts.find(
     (p) => p.id === reviews.tasks[job?.id ?? ""]?.savedPromptId,
   );
-  return (
-    <>
-      <aside>
-        <header>
-          <h2>Source photo</h2>
-        </header>
-        <fieldset disabled={busy}>
-          <label className="drop">
-            {photo ? (
-              <>
-                <img src={photo.imageUrl} alt={photo.name} />
-                Replace photo
-              </>
-            ) : (
-              "Upload a photo"
-            )}
-            <input
-              aria-label="Upload a photo"
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void state.upload(file);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          <label>
-            Prompt reference
-            <select
-              value={choice.assetId}
-              onChange={(e) =>
-                choose({ assetId: e.target.value, role: choice.role })
-              }
-            >
-              <option value="">Choose a photo…</option>
+  const source = (
+    <aside>
+      <header>
+        <h2>Source photo</h2>
+      </header>
+      {styleActions && (
+        <p>
+          The source stays in your library. Check the technique and remove any
+          subject details before applying.
+        </p>
+      )}
+      <fieldset disabled={busy}>
+        <label className="drop">
+          {photo ? (
+            <>
+              <img src={photo.imageUrl} alt={photo.name} />
+              Replace photo
+            </>
+          ) : styleActions ? (
+            "Upload image"
+          ) : (
+            "Upload a photo"
+          )}
+          <input
+            aria-label={styleActions ? "Upload image" : "Upload a photo"}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void state.upload(file);
+              e.target.value = "";
+            }}
+          />
+        </label>
+        <label>
+          Prompt reference
+          <select
+            value={choice.assetId}
+            onChange={(e) =>
+              choose({ assetId: e.target.value, role: choice.role })
+            }
+          >
+            <option value="">Choose a photo…</option>
+            {photos.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {state.uncertain && (
+          <>
+            <p role="alert">
+              Upload unconfirmed for {state.uncertain}. Check thumbnails before
+              uploading again.
+            </p>
+            <button onClick={() => void state.refresh?.().catch(() => {})}>
+              Refresh library
+            </button>
+            <div className="row">
               {photos.map((a) => (
-                <option key={a.id} value={a.id}>
+                <button
+                  key={a.id}
+                  onClick={() => choose({ assetId: a.id, role: choice.role })}
+                >
+                  <img width="64" src={a.imageUrl} alt={a.name} />
                   {a.name}
-                </option>
+                </button>
               ))}
-            </select>
-          </label>
+            </div>
+          </>
+        )}
+        {!styleActions && (
           <label>
             Describe as
             <select
@@ -231,107 +351,113 @@ export function DescribePanel({
               <PromptRoleOptions />
             </select>
           </label>
-          <button
-            className={job?.state === "succeeded" ? undefined : "primary"}
-            disabled={!photo || (!state.retrying && vision !== true)}
-            onClick={state.describe}
-          >
-            {busy
-              ? "Working…"
-              : state.retrying
-                ? "Retry description request"
+        )}
+        <button
+          className={job?.state === "succeeded" ? undefined : "primary"}
+          disabled={!photo || (!state.retrying && vision !== true)}
+          onClick={state.describe}
+        >
+          {busy
+            ? "Working…"
+            : state.retrying
+              ? "Retry description request"
+              : styleActions
+                ? "Extract style"
                 : "Describe"}
-          </button>
-        </fieldset>
-        <small>Huihui Qwen3-VL-4B abliterated · Text only</small>
-        {vision !== true && (
-          <p role="status">
-            {vision === "checking"
-              ? "Checking vision…"
-              : vision === false
-                ? "Vision unavailable."
-                : "Vision check failed."}{" "}
-            <button onClick={check}>Check again</button>
+        </button>
+      </fieldset>
+      <small>Huihui Qwen3-VL-4B abliterated · Text only</small>
+      {vision !== true && (
+        <p role="status">
+          {vision === "checking"
+            ? "Checking vision…"
+            : vision === false
+              ? "Vision unavailable."
+              : "Vision check failed."}{" "}
+          <button onClick={check}>Check again</button>
+        </p>
+      )}
+      {state.notice && <p role="status">{state.notice}</p>}
+      {state.retrying && !busy && (
+        <p>Check again or look in Activity after reconnecting.</p>
+      )}
+      {state.error && <p role="alert">{state.error}</p>}
+    </aside>
+  );
+  const result = (
+    <section className="review">
+      <h2>{job ? roleName(job.target) + " description" : "Review"}</h2>
+      {!job ? (
+        <p>
+          Choose a photo to turn it into editable text. The photo stays out of
+          your generation.
+        </p>
+      ) : (
+        <>
+          <p
+            role="status"
+            className={job.state === "succeeded" ? "ready" : undefined}
+          >
+            {job.cancelRequested
+              ? "Stopping…"
+              : job.state === "succeeded"
+                ? "Ready for review"
+                : job.state}{" "}
+            {job.waitReason ?? job.reason}
           </p>
-        )}
-        {state.error && <p role="alert">{state.error}</p>}
-      </aside>
-      <section className="review">
-        <h2>{job ? roleName(job.target) + " description" : "Review"}</h2>
-        {!job ? (
-          <p>
-            Choose a photo to turn it into editable text. The photo stays out of
-            your generation.
-          </p>
-        ) : (
-          <>
-            <p
-              role="status"
-              className={job.state === "succeeded" ? "ready" : undefined}
-            >
-              {job.cancelRequested
-                ? "Stopping…"
-                : job.state === "succeeded"
-                  ? "Ready for review"
-                  : job.state}{" "}
-              {job.waitReason ?? job.reason}
-            </p>
-            {jobs.active.some((j) => j.id === job.id) &&
-              !job.cancelRequested && (
-                <Action
-                  path={"jobs/describe/" + job.id + "/cancel"}
-                  label="Cancel"
-                  reload={reload}
-                />
-              )}
-            {job.successorId ? (
-              <button onClick={() => state.follow(job)}>View retry</button>
-            ) : (
-              job.retryable && (
-                <Action
-                  key={job.id}
-                  path={"jobs/describe/" + job.id + "/retry"}
-                  label="Retry"
-                  reload={reload}
-                  success={state.followRetry}
-                />
-              )
-            )}
-            {job.state === "succeeded" && (
-              <Review
-                key={job.id}
-                id={job.id}
-                name={photo?.name}
-                reviews={reviews}
-                blocked={blocked}
-                apply={apply}
-              />
-            )}
-            {saved && !reviews.edits[job.id] && (
-              <button
-                disabled={blocked || saved.archived}
-                onClick={() => apply(saved.text, saved)}
-              >
-                Use in Create
-              </button>
-            )}
-          </>
-        )}
-      </section>
-      <section className="recent">
-        <h2>Pending review</h2>
-        <Timeline controls={jobs.review.length > 1}>
-          {jobs.review.map(
-            (j) =>
-              j.kind === "describe" && (
-                <button key={j.id} onClick={() => state.follow(j)}>
-                  {assets.find((a) => a.id === j.assetId)?.name ?? j.origin} ·{" "}
-                  {roleName(j.target)}
-                </button>
-              ),
+          {jobs.active.some((j) => j.id === job.id) && !job.cancelRequested && (
+            <Action
+              path={"jobs/describe/" + job.id + "/cancel"}
+              label="Cancel"
+              reload={reload}
+            />
           )}
-        </Timeline>
-      </section>
+          {job.successorId ? (
+            <button onClick={() => state.follow(job)}>View retry</button>
+          ) : (
+            job.retryable && (
+              <Action
+                key={job.id}
+                path={"jobs/describe/" + job.id + "/retry"}
+                label="Retry"
+                reload={reload}
+                success={state.followRetry}
+              />
+            )
+          )}
+          {job.state === "succeeded" && (
+            <Review
+              key={job.id}
+              id={job.id}
+              name={photo?.name}
+              reviews={reviews}
+              blocked={blocked}
+              apply={apply}
+              styleActions={styleActions}
+              assetId={choice.assetId}
+            />
+          )}
+          {apply && saved && !reviews.edits[job.id] && (
+            <button
+              disabled={blocked || saved.archived}
+              onClick={() => apply(saved.text, saved)}
+            >
+              Use in Create
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+  return styleActions ? (
+    <div className="style-source">
+      {source}
+      {result}
+    </div>
+  ) : (
+    <>
+      {source}
+      {result}
     </>
   );
 }

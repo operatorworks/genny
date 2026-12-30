@@ -10,17 +10,23 @@ Set **Model** to **Qwen Image 2.1** before generating with references. If Turbo 
 
 ## Use the library in Studio
 
-Choose a photo or saved prompt under **References**, or use **Browse library** to search, upload, and add items without leaving your draft. Select **Close** to close the drawer. **Generate 4** or **Generate edit (1)** starts the batch directly. Expand **Inspect inputs** on a batch to see the exact prompts.
+Under **Prompt**, choose **HD anime**, either Magic: The Gathering look (Painterly or Illustrative), or **Photorealistic**. Open **All styles** or **Change** for all twelve presets, **My styles**, **Custom** and **From image**. Choose **Customize** to start with an existing description. **Save as new** stores a reusable copy. **Apply style** copies the displayed name and technique into the current draft. Only the technique goes to the model.
+
+**Clear style** leaves the subject and references in place. **Clear prompt** and replacing a general prompt keep the style. **New** starts over. Vary and Edit inherit the style. In Edit, describe the change, for example “Repaint in this style”. Clearing guidance cannot remove a look already present in parent pixels. Mapped poses use realistic photography and cannot take a style.
+
+### Extract a style
+
+Select **Extract from image**, upload a JPEG, PNG or WebP or choose a prompt reference, then select **Extract style**. The photo stays in the library and takes no generation slot. Remove subject details or mistakes. **Save review** records corrections before you apply them. **Apply style** leaves the review in **Activity** until you choose **Save to My styles**. Only acknowledged review changes survive a browser restart. Edit or archive saved styles in **My styles**. Select an edited style again to replace the draft copy.
+
+After a connection loss, check **Activity** or retry the description or linked save with the displayed retry button. For an unconfirmed upload or **Save as new**, refresh the library and inspect thumbnails or matching descriptions. Creating again can leave duplicates. If a source was archived, choose **Copy to Custom** and **Save as new** to save without the link.
 
 ### Choose what a reference contributes
 
-**Result options** shows the main prompt saved with the selected batch. Choose **Edit as draft** to revise it or **Use without main prompt** to keep its references and start with empty main text. **Clear prompt** affects the current draft. **More → Preview prompts** shows the full text for each image, including automatic reference instructions and variation directions. Reroll always uses the frozen batch text.
+Choose a photo or saved prompt under **References**, or use **Browse library** to search, upload and add items. A general prompt replaces the main text. Other scoped descriptions stay separate and use no image slots. In **Describe**, upload or choose a prompt reference, choose a role and select **Describe**. Correct the result and choose **Use in Create**. General text goes straight into the main prompt. Scoped text is saved first. **Save draft** keeps an unfinished review in **Activity**.
 
-In **Library → Manage references**, choose **prompt** and **Edit prompt** to change its name and text. Existing batches keep their original text. A general prompt already copied into a draft is independent of its library entry. Select the edited version again to replace the draft copy.
+**More → Preview prompts** shows all image instructions and directions. **Generate 4** or **Generate edit (1)** starts the batch. **Result options** shows the saved prompt and style. Expand **Inspect inputs** for exact prompts. Choose **Edit as draft** or **Use without main prompt** to reuse the style. Reroll uses the frozen batch text. For old drafts with an Artistic style reference, choose a style again when editing.
 
-A **General** prompt replaces the entire main text. You can edit it immediately. **Artistic style** and other scoped descriptions stay separate. For example, select a watercolor style, change “A lighthouse” to “A sailboat” and keep the same style. Replacing watercolor with ink leaves the sailboat in place. A saved description uses no image slot. Remove descriptions of competing people from the main text when combining identity and pose.
-
-In **Describe**, upload or choose a prompt reference and select **Describe**. Correct the text, then choose **Use in Create**. General text goes straight into the main prompt. Scoped text is saved first. The photo stays out of generation. **Save draft** keeps an unfinished review on the server. Find it again in **Activity**. Only acknowledged changes survive a browser restart.
+In **Library → Manage references**, choose **prompt** and **Edit prompt** to change its name and text. Existing batches keep their original text. Select an edited general prompt again to replace the draft copy.
 
 **Library** searches generated results and saved descriptions. Browsing leaves your Create draft intact. **Back** in Edit restores the previous draft. Press Ctrl or Cmd and Enter to generate. If the response is lost, **Retry acknowledgement** checks the original request without creating a second batch. Check for the result in Library before discarding a pending request.
 

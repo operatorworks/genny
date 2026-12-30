@@ -94,7 +94,7 @@ Use Python 3.11 or later for this command. Lock down the directory before starti
 | Body | Text | Hold for proportions and build |
 | Expression | Text | Hold for facial movement and identity |
 | Composition | Text | Hold for framing and placement |
-| Artistic style | Text | Hold for technique and texture |
+| Artistic style | Copied technique text, with a display name stored in the draft | Hold for technique and texture |
 | Lighting | Text | Hold for direction and softness |
 | Hair | Text | Hold for length and texture |
 | Object | Text and isolated photo | Hold both for shape, material and identity |

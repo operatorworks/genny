@@ -219,6 +219,12 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
   }
   const prompts = draft.savedPromptIds.map((id) => {
     const prompt = store.saved(id);
+    if (prompt.role === "style")
+      throw new Problem(
+        422,
+        "style_reference",
+        "Choose a style in Art style instead.",
+      );
     if (!source?.snapshot.draft.savedPromptIds.includes(id))
       requireActive(prompt);
     return prompt;
@@ -244,7 +250,8 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
   }
   const lines = draft.freeText.trim() ? [draft.freeText] : [];
   for (const role of promptRoles) {
-    const prompt = prompts.find((p) => p.role === role);
+    const prompt =
+      role === "style" ? draft.style : prompts.find((p) => p.role === role);
     if (!prompt) continue;
     lines.push(roleName(role) + ": " + prompt.text);
   }

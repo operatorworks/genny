@@ -68,8 +68,18 @@ export function RecentRail({
   const groups = new Map<string, Batch[]>();
   if (filter !== "Descriptions")
     for (const batch of items) {
-      const { text, instruction, prompts } = batch.snapshot;
-      if (!match([text, instruction, ...prompts.map((p) => p.name)].join(" ")))
+      const { text, instruction, prompts, draft } = batch.snapshot;
+      if (
+        !match(
+          [
+            text,
+            instruction,
+            draft.style?.name,
+            draft.style?.text,
+            ...prompts.map((p) => p.name),
+          ].join(" "),
+        )
+      )
         continue;
       const day = new Date(batch.createdAt).toLocaleDateString(undefined, {
         month: "short",

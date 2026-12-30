@@ -34,6 +34,9 @@ export const promptRoles = [
   "object",
   "palette",
 ] as const;
+export const referencePromptRoles = promptRoles.filter(
+  (role) => role !== "style",
+);
 export const PromptRole = z.enum(promptRoles);
 export type PromptRole = z.infer<typeof PromptRole>;
 export function roleName(role: string) {
@@ -48,6 +51,12 @@ export const SavedPrompt = z.strictObject({
   text: z.string().trim().min(1).max(2048),
 });
 export type SavedPrompt = z.infer<typeof SavedPrompt>;
+export const StyleSelection = z.strictObject({
+  // Zod's string limits count code points, the editor counts UTF-16 units.
+  name: name.refine((value) => value.length <= 120),
+  text: SavedPrompt.shape.text.refine((value) => value.length <= 2048),
+});
+export type StyleSelection = z.infer<typeof StyleSelection>;
 export const CharacterProfile = z.strictObject({
   ...entry,
   characterId: id,
@@ -73,6 +82,7 @@ export const Directives = z
 export const RecipeDraft = z
   .strictObject({
     mapped: Mapped.optional(),
+    style: StyleSelection.optional(),
     model: Model,
     character: z.array(id).max(9),
     scene: z.array(id).max(9),
@@ -86,6 +96,7 @@ export const RecipeDraft = z
     (d) =>
       !d.mapped ||
       (d.model === turbo &&
+        !d.style &&
         !d.directives &&
         !d.savedPromptIds.length &&
         roles.every((r) => !d[r]?.length)),

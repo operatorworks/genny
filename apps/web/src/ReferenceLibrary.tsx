@@ -60,7 +60,7 @@ export function ReferenceLibrary({
   }
   const choices =
     role === "prompt"
-      ? library.prompts
+      ? library.prompts.filter((p) => p.role !== "style")
       : library.assets.filter((a) => a.role === role);
   const content = (
     <>
@@ -202,72 +202,17 @@ export function ReferenceLibrary({
                 if (editing?.id === a.id)
                   return (
                     <article key={a.id}>
-                      <form
-                        aria-label="Edit saved prompt"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          const data = new FormData(event.currentTarget);
-                          const value =
-                            event.currentTarget.querySelector(
-                              "textarea",
-                            )!.value;
-                          void save(async () => {
-                            await api<SavedPrompt>(
-                              "prompts/" + editing.id,
-                              {
-                                name: data.get("name"),
-                                text:
-                                  value === editing.text.replace(/\r\n?/g, "\n")
-                                    ? editing.text
-                                    : value,
-                                expectedName: editing.name,
-                                expectedText: editing.text,
-                              },
-                              undefined,
-                              "PATCH",
-                            );
-                            search("");
-                            edit(undefined);
-                          });
+                      <PromptEditor
+                        editing={editing}
+                        save={save}
+                        report={report}
+                        busy={busy}
+                        message={message}
+                        close={() => {
+                          edit(undefined);
+                          search("");
                         }}
-                      >
-                        <label>
-                          Prompt name
-                          <input
-                            required
-                            maxLength={120}
-                            name="name"
-                            defaultValue={editing.name}
-                            disabled={busy}
-                          />
-                        </label>
-                        <label>
-                          Prompt text
-                          <textarea
-                            required
-                            name="text"
-                            defaultValue={editing.text}
-                            disabled={busy}
-                          />
-                        </label>
-                        {message && <p role="alert">{message}</p>}
-                        <div className="row">
-                          <button className="primary" disabled={busy}>
-                            Save changes
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              report("");
-                              edit(undefined);
-                              if (message) void save();
-                            }}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </form>
+                      />
                     </article>
                   );
                 return (
@@ -334,5 +279,88 @@ export function ReferenceLibrary({
     >
       {content}
     </Dialog>
+  );
+}
+
+export function PromptEditor({
+  editing,
+  save,
+  report,
+  busy,
+  message,
+  close,
+}: {
+  editing: SavedPrompt;
+  save: (action?: () => Promise<unknown>) => Promise<void>;
+  report: (message: string) => void;
+  busy: boolean;
+  message: string;
+  close: () => void;
+}) {
+  return (
+    <form
+      aria-label="Edit saved prompt"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        const value = event.currentTarget.querySelector("textarea")!.value;
+        void save(async () => {
+          await api<SavedPrompt>(
+            "prompts/" + editing.id,
+            {
+              name: data.get("name"),
+              text:
+                value === editing.text.replace(/\r\n?/g, "\n")
+                  ? editing.text
+                  : value,
+              expectedName: editing.name,
+              expectedText: editing.text,
+            },
+            undefined,
+            "PATCH",
+          );
+
+          close();
+        });
+      }}
+    >
+      <label>
+        Prompt name
+        <input
+          required
+          maxLength={120}
+          name="name"
+          defaultValue={editing.name}
+          disabled={busy}
+        />
+      </label>
+      <label>
+        Prompt text
+        <textarea
+          required
+          name="text"
+          maxLength={editing.role === "style" ? 2048 : undefined}
+          defaultValue={editing.text}
+          disabled={busy}
+        />
+      </label>
+      {message && <p role="alert">{message}</p>}
+      <div className="row">
+        <button className="primary" disabled={busy}>
+          Save changes
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            report("");
+            close();
+            if (message) void save();
+          }}
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }

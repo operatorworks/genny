@@ -145,6 +145,9 @@ export function validate(cases) {
     }
     if (c.review) {
       PromptRole.parse(c.role);
+      if (c.role === "style")
+        for (const arm of ["control", "treatment"])
+          assert.equal(c[arm].command.draft.style, undefined);
       id.parse(c.review.assetId);
       assert(
         c.review.text.trim() === c.review.text &&
