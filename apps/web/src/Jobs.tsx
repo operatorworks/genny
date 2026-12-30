@@ -103,6 +103,7 @@ type Edit = ReviewEdit & {
   busy?: boolean;
   key?: string;
   conflict?: boolean;
+  unconfirmedReview?: boolean;
 };
 export type Task = Extract<JobDetail, { kind: "describe" }>;
 function draft(task: Task): ReviewEdit {
@@ -166,8 +167,10 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
           revision: revision + 1,
           review: "saved",
           savedPromptId: prompt.id,
-          editedText: prompt.text,
-          editedName: prompt.name,
+          // A replay returns the current library record. The review itself
+          // acknowledged the submitted wording, even if that record changed.
+          editedText: text.trim(),
+          editedName: name.trim(),
         };
         change(id);
         saved(prompt);
@@ -202,7 +205,7 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
       if (
         style &&
         !save &&
-        ambiguous &&
+        (ambiguous || local.unconfirmedReview) &&
         remote &&
         latest.revision === remote.revision &&
         remote.revision === revision + 1 &&
@@ -215,6 +218,8 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
       }
       change(id, {
         ...local,
+        unconfirmedReview:
+          style && !save && (ambiguous || local.unconfirmedReview),
         key: e instanceof ApiError && e.status < 500 ? undefined : key,
         busy: false,
         error:
@@ -322,6 +327,7 @@ export function Review({
       ...patch,
       conflict: patch.revision === undefined ? local?.conflict : false,
       key: undefined,
+      unconfirmedReview: undefined,
       error: undefined,
     });
   }

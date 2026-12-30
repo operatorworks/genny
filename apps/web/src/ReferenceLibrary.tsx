@@ -208,10 +208,8 @@ export function ReferenceLibrary({
                         report={report}
                         busy={busy}
                         message={message}
-                        close={() => {
-                          edit(undefined);
-                          search("");
-                        }}
+                        close={() => edit(undefined)}
+                        saved={() => search("")}
                       />
                     </article>
                   );
@@ -288,6 +286,7 @@ export function PromptEditor({
   report,
   busy,
   message,
+  saved,
   close,
 }: {
   editing: SavedPrompt;
@@ -295,6 +294,7 @@ export function PromptEditor({
   report: (message: string) => void;
   busy: boolean;
   message: string;
+  saved?: () => void;
   close: () => void;
 }) {
   return (
@@ -319,7 +319,7 @@ export function PromptEditor({
             undefined,
             "PATCH",
           );
-
+          saved?.();
           close();
         });
       }}

@@ -140,6 +140,9 @@ test("custom save, edit, reselect and archive keep the draft independent", async
   const card = page.locator(".style-grid article").filter({ hasText: name });
   await card.getByText("Edit prompt").click();
   await page.getByLabel("Prompt text").fill("Red wash");
+  await click(page, "Presets");
+  await click(page, "My styles");
+  await expect(page.getByLabel("Prompt text")).toHaveValue("Red wash");
   await click(page, "Save changes");
   await expect(card).toContainText("Red wash");
   await expect(style(page)).toContainText("Blue wash");
@@ -172,19 +175,35 @@ test("lost review and linked save receipts, source switch and Activity", async (
   await expect(button(page, "Apply style")).toBeEnabled();
   await expect(description(page)).toHaveValue("Fine strokes");
   const saves: string[] = [];
+  let savedId = "";
   await page.route("**/review/save", async (r) => {
     saves.push(
       r.request().headers()["idempotency-key"] + r.request().postData(),
     );
     if (saves.length < 3) {
-      await r.fetch();
+      savedId = (await (await r.fetch()).json()).id;
       await r.abort();
     } else await r.continue();
   });
   await click(page, "Save to My styles");
   await expect(button(page, "Apply style")).toBeDisabled();
+  await expect(button(page, "Retry save")).toBeEnabled();
+  expect(
+    (
+      await page.request.patch("/api/v1/prompts/" + savedId, {
+        headers,
+        data: {
+          name,
+          expectedName: name,
+          text: "Later library edit",
+          expectedText: "Fine strokes",
+        },
+      })
+    ).ok(),
+  ).toBe(true);
   await click(page, "Retry save");
   await expect(button(page, "Apply style")).toBeEnabled();
+  await expect(description(page)).toHaveValue("Fine strokes");
   expect(saves).toHaveLength(3);
   expect(new Set(saves).size).toBe(1);
   await click(page, "Close");
@@ -196,6 +215,9 @@ test("lost review and linked save receipts, source switch and Activity", async (
     .filter({ hasText: "Saved to My styles" })
     .first();
   await row.getByText("Saved to My styles").click();
+  await expect(
+    page.locator(".style-choice").filter({ hasText: name }),
+  ).toContainText("Later library edit");
   await expect(
     page.locator(".style-choice").filter({ hasText: name }),
   ).toHaveCount(1);
@@ -429,4 +451,55 @@ test("an archived source can be copied without linking or applying it", async ({
   await expect(page.locator(".recent")).not.toContainText(name);
   await page.getByRole("link", { name: "Library" }).click();
   await expect(page.locator(".library")).not.toContainText(name);
+});
+
+test("a delayed custom save never acknowledges newer wording", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await click(page, "All styles");
+  await click(page, "Custom");
+  await page.getByLabel("Style name").fill("Delayed " + info.project.name);
+  await description(page).fill("First wording");
+  await page.route("**/prompts", async (r) => {
+    if (r.request().method() === "GET") return r.continue();
+    const response = await r.fetch();
+    await description(page).fill("New wording");
+    await r.fulfill({ response });
+  });
+  const done = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url().endsWith("/prompts"),
+  );
+  await click(page, "Save as new");
+  await done;
+  await expect(button(page, "Save as new")).toBeEnabled();
+  await expect(description(page)).toHaveValue("New wording");
+  await expect(page.getByText("Saved to My styles.")).toHaveCount(0);
+  await click(page, "Close");
+  await click(page, "All styles");
+  await click(page, "Custom");
+  await expect(page.getByText("Saved to My styles.")).toHaveCount(0);
+});
+
+test("review retry reconciles the committed revision after offline detail lookup", async ({
+  page,
+}, info) => {
+  await extract(page, "Reconnect-" + info.project.name + ".png");
+  await description(page).fill("Fine crosshatching");
+  await page.route("**/jobs/describe/*", (r) => r.abort(), { times: 1 });
+  await page.route(
+    "**/review",
+    async (r) => {
+      await r.fetch();
+      await r.abort();
+    },
+    { times: 1 },
+  );
+  await click(page, "Save review");
+  await expect(page.locator(".review [role=alert]")).toBeVisible();
+  await expect(button(page, "Apply style")).toBeDisabled();
+  await click(page, "Save review");
+  await expect(button(page, "Apply style")).toBeEnabled();
+  await click(page, "Apply style");
+  await expect(style(page)).toContainText("Fine crosshatching");
 });

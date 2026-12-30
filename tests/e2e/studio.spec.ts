@@ -595,6 +595,7 @@ test("edit a saved prompt and preserve local changes on conflict", async ({
   await page.reload();
   await page.getByRole("button", { name: "Manage references" }).click();
   await prompts();
+  await page.getByPlaceholder("Search by name").fill(name);
   await card.getByRole("button", { name: "Edit prompt" }).click();
   await editor.getByLabel("Prompt text").fill("Local ink");
   const rename = await request.patch("/api/v1/prompts/" + id, {
@@ -606,6 +607,7 @@ test("edit a saved prompt and preserve local changes on conflict", async ({
   await expect(editor.getByRole("alert")).toBeVisible();
   await expect(editor.getByLabel("Prompt text")).toHaveValue("Local ink");
   await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByPlaceholder("Search by name")).toHaveValue(name);
   await card.getByRole("button", { name: "+ " + name + " remote" }).click();
   await page.getByRole("button", { name: "Close" }).click();
   await page.getByRole("link", { name: "Create", exact: true }).click();

@@ -65,7 +65,10 @@ export function useStyleSave(
 ) {
   const [pending, setPending] = useState<StyleSelection>();
   const [uncertain, setUncertain] = useState<StyleSelection>();
-  const [message, report] = useState("");
+  const [notice, setNotice] = useState<{
+    value: StyleSelection;
+    message: string;
+  }>();
   async function create(value: StyleSelection) {
     if (
       pending ||
@@ -76,7 +79,8 @@ export function useStyleSave(
     )
       return;
     setPending(value);
-    report("");
+    setNotice(undefined);
+    const report = (message: string) => setNotice({ value, message });
     try {
       const record = await api<SavedPrompt>("prompts", {
         ...value,
@@ -102,9 +106,8 @@ export function useStyleSave(
     pending,
     uncertain,
     create,
-    message,
+    notice,
     resolve: () => setUncertain(undefined),
-    clearNotice: () => report(""),
   };
 }
 
@@ -135,7 +138,7 @@ export function StyleDialog({
   const [message, report] = useState("");
   const parsed = StyleSelection.safeParse(custom);
   const styles = library.prompts.filter(
-    (p) => p.role === "style" && (!p.archived || editing?.id === p.id),
+    (p) => p.role === "style" && !p.archived && editing?.id !== p.id,
   );
   function customize({ name, text }: StyleSelection) {
     setCustom({ name, text });
@@ -176,8 +179,22 @@ export function StyleDialog({
           <button onClick={() => void save()}>Refresh library</button>
         </p>
       )}
-      {saving.message && <p role="status">{saving.message}</p>}
+      {view === "Custom" &&
+        saving.notice &&
+        parsed.success &&
+        saving.notice.value.name === parsed.data.name &&
+        saving.notice.value.text === parsed.data.text && (
+          <p role="status">{saving.notice.message}</p>
+        )}
       {message && !editing && <p role="alert">{message}</p>}
+      {editing && (
+        <article hidden={view !== "My styles"}>
+          <PromptEditor
+            {...{ editing, save, busy, message, report }}
+            close={() => edit(undefined)}
+          />
+        </article>
+      )}
       {view === "Custom" ? (
         <>
           <label>
@@ -185,7 +202,6 @@ export function StyleDialog({
             <input
               value={custom.name}
               onChange={(e) => {
-                saving.clearNotice();
                 setCustom({ ...custom, name: e.target.value });
               }}
             />
@@ -196,7 +212,6 @@ export function StyleDialog({
               rows={6}
               value={custom.text}
               onChange={(e) => {
-                saving.clearNotice();
                 setCustom({ ...custom, text: e.target.value });
               }}
             />
@@ -232,7 +247,7 @@ export function StyleDialog({
         />
       ) : (
         <>
-          {view === "My styles" && !styles.length && (
+          {view === "My styles" && !editing && !styles.length && (
             <p>Save a custom or extracted style to reuse it here.</p>
           )}
           <div className="style-grid">
@@ -245,66 +260,55 @@ export function StyleDialog({
                 s.text.trim() === uncertain.text;
               return (
                 <article key={record?.id ?? s.name}>
-                  {record && editing?.id === record.id ? (
-                    <PromptEditor
-                      {...{ editing, save, busy, message, report }}
-                      close={() => edit(undefined)}
-                    />
-                  ) : (
-                    <>
-                      {match && (
-                        <strong className="ready">Possible match</strong>
-                      )}
-                      <button
-                        className="style-choice"
-                        disabled={
-                          blocked ||
-                          !StyleSelection.safeParse({
-                            name: s.name,
-                            text: s.text,
-                          }).success
-                        }
-                        onClick={() => {
-                          if (match) saving.resolve();
-                          apply(s);
-                        }}
-                      >
-                        <strong>{s.name}</strong>
-                        <span>{s.text}</span>
-                      </button>
-                      <div className="row">
-                        <button onClick={() => customize(s)}>Customize</button>
-                        {record && (
-                          <>
-                            <button
-                              disabled={busy || !!editing}
-                              onClick={() => {
-                                report("");
-                                edit(record);
-                              }}
-                            >
-                              Edit prompt
-                            </button>
-                            <button
-                              disabled={busy}
-                              onClick={() =>
-                                void save(() =>
-                                  api(
-                                    "prompts/" + record.id,
-                                    { archived: true },
-                                    undefined,
-                                    "PATCH",
-                                  ),
-                                )
-                              }
-                            >
-                              Archive
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </>
-                  )}
+                  {match && <strong className="ready">Possible match</strong>}
+                  <button
+                    className="style-choice"
+                    disabled={
+                      blocked ||
+                      !StyleSelection.safeParse({
+                        name: s.name,
+                        text: s.text,
+                      }).success
+                    }
+                    onClick={() => {
+                      if (match) saving.resolve();
+                      apply(s);
+                    }}
+                  >
+                    <strong>{s.name}</strong>
+                    <span>{s.text}</span>
+                  </button>
+                  <div className="row">
+                    <button onClick={() => customize(s)}>Customize</button>
+                    {record && (
+                      <>
+                        <button
+                          disabled={busy || !!editing}
+                          onClick={() => {
+                            report("");
+                            edit(record);
+                          }}
+                        >
+                          Edit prompt
+                        </button>
+                        <button
+                          disabled={busy}
+                          onClick={() =>
+                            void save(() =>
+                              api(
+                                "prompts/" + record.id,
+                                { archived: true },
+                                undefined,
+                                "PATCH",
+                              ),
+                            )
+                          }
+                        >
+                          Archive
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </article>
               );
             })}
