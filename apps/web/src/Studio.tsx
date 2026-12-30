@@ -115,18 +115,16 @@ function Studio() {
   const description = useDescription(
     page === "Describe",
     reloadJobs,
-    (asset) => {
-      rememberAsset(asset);
-      void refresh().catch(() => {});
-    },
+    rememberAsset,
+    refresh,
   );
   const saving = useStyleSave(rememberPrompt, refresh);
   const extraction = useDescription(
     extracting,
     reloadJobs,
     rememberAsset,
-    "style",
     refresh,
+    "style",
   );
   const [stage, pick] = useState<Selection>();
   const selection = modal?.kind === "result" ? modal.selection : stage;

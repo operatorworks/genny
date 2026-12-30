@@ -2,7 +2,6 @@ import { Timeline } from "./RecentRail.js";
 import { useEffect, useRef, useState } from "react";
 import {
   type Asset,
-  type StyleSelection,
   type JobSummary,
   type PromptRole,
   type SavedPrompt,
@@ -13,6 +12,7 @@ import {
   Action,
   Review,
   type Reviews,
+  type ReviewActions,
   type Task,
   type JobLists,
 } from "./Jobs.js";
@@ -24,8 +24,8 @@ export function useDescription(
   active: boolean,
   reload: () => void,
   uploaded: (asset: Asset) => void,
+  refresh: () => Promise<void>,
   fixed?: "style",
-  refresh?: () => Promise<void>,
 ) {
   const [vision, ready] = useState<"checking" | "failed" | boolean>("checking");
   const [choice, set] = useState<Choice>({
@@ -33,10 +33,11 @@ export function useDescription(
     role: fixed ?? "general",
   });
   const [uncertain, warn] = useState("");
-  const [notice, notify] = useState("");
+  const [failedRefresh, notify] = useState<string>();
   const [busy, working] = useState(false);
   const [error, report] = useState("");
   const keys = useRef(new Map<string, string>());
+  const latestUpload = useRef(0);
   const version = useRef(0),
     checks = useRef(0);
   function check() {
@@ -62,6 +63,7 @@ export function useDescription(
     )
       return;
     version.current++;
+    notify(undefined);
     set(next);
     report("");
     working(false);
@@ -87,7 +89,8 @@ export function useDescription(
       )
     )
       return;
-    notify("");
+    const attempt = ++latestUpload.current;
+
     choose({ assetId: "", role: choice.role });
     return run(async () => {
       const form = new FormData();
@@ -95,17 +98,20 @@ export function useDescription(
       form.set("role", "prompt-reference");
       form.set("name", file.name.slice(0, 120));
       const asset = await api<Asset>("assets", form).catch((e) => {
-        if (fixed && !(e instanceof ApiError && e.status < 500)) {
+        if (
+          attempt === latestUpload.current &&
+          !(e instanceof ApiError && e.status < 500)
+        ) {
           warn(file.name);
-          void refresh?.().catch(() => {});
+          void refresh().catch(() => {});
         }
         throw e;
       });
-      warn("");
+      if (attempt === latestUpload.current) warn("");
       uploaded(asset);
-      void refresh?.().catch(() =>
-        notify("Upload saved. Library refresh failed."),
-      );
+      void refresh().catch(() => {
+        if (attempt === latestUpload.current) notify(asset.id);
+      });
       return { assetId: asset.id, role: choice.role };
     });
   }
@@ -156,8 +162,14 @@ export function useDescription(
         follow(next);
     },
     uncertain,
-    notice,
-    refresh,
+    notice:
+      failedRefresh === choice.assetId
+        ? "Upload saved. Library refresh failed."
+        : undefined,
+    refresh: async () => {
+      await refresh();
+      notify(undefined);
+    },
     vision,
     check,
     choice,
@@ -179,18 +191,6 @@ export type DescriptionProps = {
   blocked: boolean;
   prompts: SavedPrompt[];
 };
-type Actions =
-  | {
-      apply: (text: string, prompt?: SavedPrompt) => void;
-      styleActions?: never;
-    }
-  | {
-      apply?: never;
-      styleActions: {
-        apply: (value: StyleSelection) => void;
-        customize: (value: StyleSelection) => void;
-      };
-    };
 export function DescribePanel(
   props: DescriptionProps & {
     apply: (text: string, prompt?: SavedPrompt) => void;
@@ -223,11 +223,11 @@ export function DescriptionWorkspace({
   jobs,
   reviews,
   reload,
-  apply,
   blocked,
   prompts,
-  styleActions,
-}: DescriptionProps & Actions) {
+  ...actions
+}: DescriptionProps & ReviewActions) {
+  const { apply, styleActions } = actions;
   const { choice, choose, vision, busy, check } = state;
   const photos = assets.filter(
     (a) => a.role === "prompt-reference" && !a.archived,
@@ -320,7 +320,7 @@ export function DescriptionWorkspace({
               Upload unconfirmed for {state.uncertain}. Check thumbnails before
               uploading again.
             </p>
-            <button onClick={() => void state.refresh?.().catch(() => {})}>
+            <button onClick={() => void state.refresh().catch(() => {})}>
               Refresh library
             </button>
             <div className="row">
@@ -429,11 +429,10 @@ export function DescriptionWorkspace({
             <Review
               key={job.id}
               id={job.id}
-              name={photo?.name}
+              name={assets.find((a) => a.id === choice.assetId)?.name}
               reviews={reviews}
               blocked={blocked}
-              apply={apply}
-              styleActions={styleActions}
+              {...actions}
               assetId={choice.assetId}
             />
           )}

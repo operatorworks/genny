@@ -299,6 +299,22 @@ test("only active prompt references can go to vision and they do not consume gui
   );
 });
 
+test("all saved style writes use the editor's UTF-16 limits", () => {
+  const name = "🌊".repeat(61);
+  expect(() => store.prompt(name, "Ink", "style")).toThrow();
+  const saved = store.prompt("Ocean", "Ink", "style");
+  expect(() => store.patch("prompts", saved.id, { name })).toThrow();
+  expect(() =>
+    store.editPrompt(saved.id, {
+      name: saved.name,
+      text: "🌊".repeat(1025),
+      expectedName: saved.name,
+      expectedText: saved.text,
+    }),
+  ).toThrow();
+  expect(store.saved(saved.id)).toEqual(saved);
+});
+
 test("scoped text never contributes pixels and independent attributes bind in role order", async () => {
   const png = await image().png().toBuffer();
   const ref = await saveAsset(store, png, "Reference", "prompt-reference");

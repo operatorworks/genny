@@ -99,11 +99,9 @@ export function Action({
 }
 
 type Edit = ReviewEdit & {
-  error?: string;
   busy?: boolean;
   key?: string;
   conflict?: boolean;
-  unconfirmedReview?: boolean;
 };
 export type Task = Extract<JobDetail, { kind: "describe" }>;
 function draft(task: Task): ReviewEdit {
@@ -129,9 +127,12 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
       render((n) => n + 1);
     }
   }, []);
+  const errors = useRef<Record<string, string>>({});
   const edits = useRef<Record<string, Edit>>({});
 
-  function change(id: string, edit?: Edit) {
+  function change(id: string, edit?: Edit, error?: string) {
+    if (error) errors.current[id] = error;
+    else delete errors.current[id];
     if (edit) edits.current[id] = edit;
     else delete edits.current[id];
     render((i) => i + 1);
@@ -139,8 +140,10 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
   async function persist(
     id: string,
     save = false,
+    initial?: ReviewEdit,
   ): Promise<SavedPrompt | undefined> {
-    const local = edits.current[id];
+    const pending = edits.current[id];
+    const local: Edit | undefined = pending ?? initial;
     if (!local || local.busy || local.conflict || (local.key && !save)) return;
     const current = tasks.current[id];
     const style = current.target === "style";
@@ -153,7 +156,7 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
     const { text, name } = style && parsed.success ? parsed.data : local;
     const key = save ? (local.key ?? crypto.randomUUID()) : undefined;
     const path = "jobs/describe/" + id;
-    change(id, { ...local, key, busy: true, error: undefined });
+    change(id, { ...local, key, busy: true });
     try {
       if (save) {
         const prompt = await api<SavedPrompt>(
@@ -205,7 +208,6 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
       if (
         style &&
         !save &&
-        (ambiguous || local.unconfirmedReview) &&
         remote &&
         latest.revision === remote.revision &&
         remote.revision === revision + 1 &&
@@ -216,26 +218,37 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
         change(id);
         return;
       }
-      change(id, {
-        ...local,
-        unconfirmedReview:
-          style && !save && (ambiguous || local.unconfirmedReview),
-        key: e instanceof ApiError && e.status < 500 ? undefined : key,
-        busy: false,
-        error:
-          style && save && /restore the source/i.test((e as Error).message)
-            ? "The source was archived. Copy to Custom and Save as new without the source link."
-            : (e as Error).message,
-        conflict:
-          !!remote &&
-          (remote.revision > local.revision || !!remote.savedPromptId),
-      });
+      const archived = e instanceof ApiError && e.code === "archived";
+      const conflict =
+        !!remote && (remote.revision > revision || !!remote.savedPromptId);
+      const error =
+        style && save && archived
+          ? "The source was archived. Copy to Custom and Save as new without the source link."
+          : (e as Error).message;
+      // A rejected library save doesn't turn an acknowledged review into a local edit.
+      const clean =
+        !pending &&
+        !ambiguous &&
+        !conflict &&
+        (!compare || archived || !!remote);
+      change(
+        id,
+        clean
+          ? undefined
+          : {
+              ...local,
+              key: ambiguous ? key : undefined,
+              busy: false,
+              conflict,
+            },
+        error,
+      );
     }
   }
   useEffect(() => {
     function leave() {
       for (const id of Object.keys(edits.current))
-        if (tasks.current[id]?.target !== "style" && !edits.current[id].error)
+        if (tasks.current[id]?.target !== "style" && !errors.current[id])
           void persist(id);
     }
     function warn(e: BeforeUnloadEvent) {
@@ -249,6 +262,7 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
     };
   }, []);
   return {
+    errors: errors.current,
     edits: edits.current,
     change,
     persist,
@@ -257,6 +271,18 @@ export function useReviews(saved: (prompt: SavedPrompt) => void) {
   };
 }
 export type Reviews = ReturnType<typeof useReviews>;
+export type ReviewActions =
+  | {
+      apply: (text: string, prompt?: SavedPrompt) => void;
+      styleActions?: never;
+    }
+  | {
+      apply?: never;
+      styleActions: {
+        apply: (value: StyleSelection) => void;
+        customize: (value: StyleSelection) => void;
+      };
+    };
 export function Review({
   id,
   reviews,
@@ -270,13 +296,8 @@ export function Review({
   reviews: Reviews;
   name?: string;
   blocked: boolean;
-  apply?: (text: string, prompt?: SavedPrompt) => void;
   assetId: string;
-  styleActions?: {
-    apply: (style: StyleSelection) => void;
-    customize: (style: StyleSelection) => void;
-  };
-}) {
+} & ReviewActions) {
   const { remember } = reviews;
   const mounted = useRef(false);
   useEffect(() => {
@@ -327,8 +348,6 @@ export function Review({
       ...patch,
       conflict: patch.revision === undefined ? local?.conflict : false,
       key: undefined,
-      unconfirmedReview: undefined,
-      error: undefined,
     });
   }
   return (
@@ -399,8 +418,7 @@ export function Review({
                 apply(value.text);
                 return;
               }
-              if (!local) edit({});
-              const saved = await reviews.persist(id, true);
+              const saved = await reviews.persist(id, true, value);
               if (saved && mounted.current) apply(value.text, saved);
             }}
           >
@@ -429,7 +447,7 @@ export function Review({
         <p role="alert">Shorten the description to 2048 characters.</p>
       )}
       {error && <p role="alert">{error}</p>}
-      {local?.error && <p role="alert">{local.error}</p>}
+      {reviews.errors[id] && <p role="alert">{reviews.errors[id]}</p>}
       {local?.conflict && !task.savedPromptId && (
         <details open>
           <summary>Newer server draft · {task.editedName}</summary>
@@ -462,8 +480,7 @@ export function Review({
           <button
             disabled={invalid || !!local?.conflict}
             onClick={() => {
-              if (!local) edit({});
-              void reviews.persist(id, true);
+              void reviews.persist(id, true, value);
             }}
           >
             {local?.key && !local.busy

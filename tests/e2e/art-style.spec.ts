@@ -94,8 +94,18 @@ test("empty library, keyboard, preview, frozen result and branches", async ({
   const batch = Batch.parse(await (await post).json());
   expect(batch.snapshot.draft.style).toEqual(stylePresets[1]);
   await expect(page.locator(".photo")).toHaveCount(4, { timeout: 15000 });
-  await page.getByPlaceholder("Search prompts").fill("Magic");
-  await expect(page.locator(".recent .timeline button").first()).toBeVisible();
+  const search = page.getByPlaceholder("Search prompts");
+  const result = page.getByRole("button", {
+    name: "Batch " + batch.id.slice(0, 8) + " · result 1",
+    exact: true,
+  });
+  for (const query of ["Magic", "brushstrokes"]) {
+    await search.fill(query);
+    await expect(result).toBeVisible();
+  }
+  await search.fill("no such technique");
+  await expect(result).toHaveCount(0);
+  await search.clear();
   await click(page, "Result options");
   await expect(page.locator(".batch-prompt")).toContainText("brushstrokes");
   await click(page, "Use without main prompt");
@@ -382,6 +392,10 @@ test("ambiguous upload offers thumbnails and acknowledged records survive refres
   page.once("dialog", (d) => d.accept());
   await upload(page, "Second-" + name);
   await expect(page.getByText(/Upload saved/)).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Prompt reference" })
+    .selectOption("");
+  await expect(page.getByText(/Upload saved/)).toHaveCount(0);
   await click(page, "Custom");
   await description(page).fill("Pen and ink " + name);
   await click(page, "Save as new");
@@ -435,6 +449,16 @@ test("an archived source can be copied without linking or applying it", async ({
   ).toBe(true);
   await click(page, "Save to My styles");
   await expect(page.getByText(/source was archived/)).toBeVisible();
+  await expect(button(page, "Apply style")).toBeEnabled();
+  await expect(page.getByText(/Unsaved edits stay/)).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: /Activity/ }).click();
+  await page
+    .locator(".job")
+    .filter({ hasText: name })
+    .getByText("Review", { exact: true })
+    .click();
+  await expect(page.getByLabel("Style name")).toHaveValue(name);
   await click(page, "Copy to Custom");
   await expect(description(page)).toHaveValue("Watercolor washes");
   const posted = page.waitForResponse(
@@ -502,4 +526,51 @@ test("review retry reconciles the committed revision after offline detail lookup
   await expect(button(page, "Apply style")).toBeEnabled();
   await click(page, "Apply style");
   await expect(style(page)).toContainText("Fine crosshatching");
+});
+test("late upload success cannot clear a later unconfirmed upload", async ({
+  page,
+}, info) => {
+  const name = "Original-" + info.project.name + ".png";
+  await extract(page, name);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let posts = 0;
+  await page.route("**/assets", async (route) => {
+    if (route.request().method() === "GET") return route.continue();
+    const ordinal = ++posts;
+    const response = await route.fetch();
+    if (ordinal === 1) {
+      await held;
+      await route.fulfill({ response });
+    } else await route.abort();
+  });
+  const started = page.waitForRequest(
+    (r) => r.url().endsWith("/assets") && r.method() === "POST",
+  );
+  const input = page.getByLabel("Upload image");
+  await input.setInputFiles(await file("First.png"));
+  await started;
+  await click(page, "Close");
+  await page.getByRole("button", { name: /Activity/ }).click();
+  await page
+    .locator(".job")
+    .filter({ hasText: name })
+    .getByText("Review", { exact: true })
+    .click();
+  await input.setInputFiles(await file("Second.png"));
+  const warning = page.getByText(/Upload unconfirmed for Second/);
+  await expect(warning).toBeVisible();
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith("/assets") && r.request().method() === "POST",
+  );
+  release();
+  await response;
+  await expect(
+    page.locator("option").filter({ hasText: "First.png" }).first(),
+  ).toBeAttached();
+  await expect(warning).toBeVisible();
+  const confirm = page.waitForEvent("dialog").then((d) => d.dismiss());
+  await input.setInputFiles(await file("Second.png"));
+  await confirm;
+  expect(posts).toBe(2);
 });

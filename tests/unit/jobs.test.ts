@@ -96,6 +96,14 @@ test("reviews survive restart and edits, each save creates only one prompt", asy
   );
   expect(store.page("prompts").items).toEqual([]);
   const draft = { revision: current.revision, name: "Draft", text: "Edited" };
+  const tooLong = "🌊".repeat(61);
+  expect(() => queue.review(task.id, { ...draft, name: tooLong })).toThrow();
+  expect(() =>
+    queue.saveReview("oversize", task.id, {
+      ...draft,
+      text: "🌊".repeat(1025),
+    }),
+  ).toThrow();
   queue.review(task.id, draft);
   expect(() => queue.review(task.id, draft)).toThrow();
   store.close();
@@ -108,7 +116,9 @@ test("reviews survive restart and edits, each save creates only one prompt", asy
     editedText: "Edited",
   });
   store.patch("assets", ref, { archived: true });
-  expect(() => queue.saveReview("save", task.id, edit)).toThrow();
+  expect(() => queue.saveReview("save", task.id, edit)).toThrow(
+    expect.objectContaining({ status: 409, code: "archived" }),
+  );
   store.patch("assets", ref, { archived: false });
   const saved = queue.saveReview("save", task.id, edit);
   expect(saved).toMatchObject({ text: edit.text, role: "style" });

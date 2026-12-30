@@ -1,6 +1,7 @@
 import {
   roles,
   referencePromptRoles,
+  type PromptRole,
   type StyleSelection,
   imageIds,
   type RecipeSnapshot,
@@ -21,15 +22,12 @@ export function withStyle(
     : rest;
 }
 
+const supportedRoles = new Set<PromptRole>(referencePromptRoles);
+
 export function editSnapshot({ draft, prompts }: RecipeSnapshot) {
   const supported = new Set(
     prompts
-      .filter(
-        (p) =>
-          p.role !== "style" &&
-          p.role !== "general" &&
-          referencePromptRoles.includes(p.role),
-      )
+      .filter((p) => p.role !== "general" && supportedRoles.has(p.role))
       .map((p) => p.id),
   );
   const general = new Map(

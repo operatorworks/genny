@@ -43,21 +43,8 @@ export function ReferenceLibrary({
   const [notice, notify] = useState("");
 
   const [role, setRole] = useState<Role | "prompt">("character"),
-    [query, search] = useState(""),
-    [message, report] = useState(""),
-    [busy, setBusy] = useState(false);
-  async function save(action?: () => Promise<unknown>) {
-    report("");
-    setBusy(true);
-    try {
-      await action?.();
-      await refresh();
-    } catch (e) {
-      report((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
+    [query, search] = useState("");
+  const { save, busy, message, report } = useLibrarySave(refresh);
   const choices =
     role === "prompt"
       ? library.prompts.filter((p) => p.role !== "style")
@@ -166,7 +153,7 @@ export function ReferenceLibrary({
       {!output && (
         <CharacterProfiles library={library} save={save} busy={busy} />
       )}
-      {!editing && message && <p role="alert">{message}</p>}
+      {message && <p role="alert">{message}</p>}
       {!output && (
         <>
           <input
@@ -204,10 +191,7 @@ export function ReferenceLibrary({
                     <article key={a.id}>
                       <PromptEditor
                         editing={editing}
-                        save={save}
-                        report={report}
-                        busy={busy}
-                        message={message}
+                        refresh={refresh}
                         close={() => edit(undefined)}
                         saved={() => search("")}
                       />
@@ -280,23 +264,35 @@ export function ReferenceLibrary({
   );
 }
 
+export function useLibrarySave(refresh: () => Promise<void>) {
+  const [message, report] = useState(""),
+    [busy, setBusy] = useState(false);
+  async function save(action?: () => Promise<unknown>) {
+    report("");
+    setBusy(true);
+    try {
+      await action?.();
+      await refresh();
+    } catch (e) {
+      report((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { save, busy, message, report };
+}
 export function PromptEditor({
   editing,
-  save,
-  report,
-  busy,
-  message,
+  refresh,
   saved,
   close,
 }: {
   editing: SavedPrompt;
-  save: (action?: () => Promise<unknown>) => Promise<void>;
-  report: (message: string) => void;
-  busy: boolean;
-  message: string;
+  refresh: () => Promise<void>;
   saved?: () => void;
   close: () => void;
 }) {
+  const { save, busy, message } = useLibrarySave(refresh);
   return (
     <form
       aria-label="Edit saved prompt"
@@ -353,7 +349,6 @@ export function PromptEditor({
           type="button"
           disabled={busy}
           onClick={() => {
-            report("");
             close();
             if (message) void save();
           }}

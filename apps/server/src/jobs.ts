@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
 import {
   JobDetail,
+  StyleSelection,
   JobSummary,
   type JobState,
   type JobKind,
@@ -431,6 +432,8 @@ export abstract class Jobs {
   }
   private edit(id: string, edit: ReviewEdit, save: boolean) {
     const task = this.lookup("describe", id);
+    if (task.target === "style")
+      StyleSelection.parse({ name: edit.name, text: edit.text });
     const result = this.db
       .prepare(
         `UPDATE library_tasks SET edited_name=?, edited_text=?,revision=revision+1,updated_at=?
@@ -440,7 +443,11 @@ export abstract class Jobs {
     if (!result) throw conflict("Review changed. Reload to compare edits.");
     if (save) {
       if (this.store.input(task.asset_id).asset.archived)
-        throw conflict("Restore the source image before saving.");
+        throw new Problem(
+          409,
+          "archived",
+          "Restore the source image before saving.",
+        );
       const prompt = this.store.insertPrompt(
         edit.name,
         edit.text,

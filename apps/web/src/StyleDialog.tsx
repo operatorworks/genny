@@ -6,7 +6,11 @@ import {
   DescriptionWorkspace,
   type DescriptionProps,
 } from "./DescribePanel.js";
-import { PromptEditor, type Library } from "./ReferenceLibrary.js";
+import {
+  useLibrarySave,
+  PromptEditor,
+  type Library,
+} from "./ReferenceLibrary.js";
 import { stylePresets } from "./stylePresets.js";
 
 const views = ["Presets", "My styles", "Custom", "From image"] as const;
@@ -134,8 +138,7 @@ export function StyleDialog({
     saving.uncertain ?? saving.pending ?? { name: "Custom style", text: "" },
   );
   const [editing, edit] = useState<SavedPrompt>();
-  const [busy, working] = useState(false);
-  const [message, report] = useState("");
+  const { save, busy, message, report } = useLibrarySave(refresh);
   const parsed = StyleSelection.safeParse(custom);
   const styles = library.prompts.filter(
     (p) => p.role === "style" && !p.archived && editing?.id !== p.id,
@@ -143,18 +146,6 @@ export function StyleDialog({
   function customize({ name, text }: StyleSelection) {
     setCustom({ name, text });
     show("Custom");
-  }
-  async function save(action?: () => Promise<unknown>) {
-    working(true);
-    report("");
-    try {
-      await action?.();
-      await refresh();
-    } catch (e) {
-      report((e as Error).message);
-    } finally {
-      working(false);
-    }
   }
   const uncertain = saving.uncertain;
   return (
@@ -176,7 +167,9 @@ export function StyleDialog({
         <p role="alert">
           Save unconfirmed for {uncertain.name}. Check My styles for possible
           matches before saving again.{" "}
-          <button onClick={() => void save()}>Refresh library</button>
+          <button disabled={busy} onClick={() => void save()}>
+            Refresh library
+          </button>
         </p>
       )}
       {view === "Custom" &&
@@ -186,11 +179,12 @@ export function StyleDialog({
         saving.notice.value.text === parsed.data.text && (
           <p role="status">{saving.notice.message}</p>
         )}
-      {message && !editing && <p role="alert">{message}</p>}
+      {message && <p role="alert">{message}</p>}
       {editing && (
         <article hidden={view !== "My styles"}>
           <PromptEditor
-            {...{ editing, save, busy, message, report }}
+            editing={editing}
+            refresh={refresh}
             close={() => edit(undefined)}
           />
         </article>
@@ -292,7 +286,7 @@ export function StyleDialog({
                           Edit prompt
                         </button>
                         <button
-                          disabled={busy}
+                          disabled={busy || !!editing}
                           onClick={() =>
                             void save(() =>
                               api(

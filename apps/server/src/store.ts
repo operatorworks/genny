@@ -9,6 +9,7 @@ import {
   CreateCharacterProfile,
   type PromptRole,
   SavedPrompt,
+  StyleSelection,
   hash,
   imageUrl,
   type Page,
@@ -213,6 +214,8 @@ export class Store {
           "stale",
           "Prompt changed. Reopen it to review the latest version.",
         );
+      if (current.role === "style")
+        StyleSelection.parse({ name: edit.name, text: edit.text });
       this.db
         .prepare("UPDATE prompts SET name=?, text=? WHERE id=?")
         .run(edit.name, edit.text, id);
@@ -234,6 +237,8 @@ export class Store {
       archived: false,
       ...(sourceAssetId !== undefined ? { sourceAssetId } : {}),
     });
+    if (role === "style")
+      StyleSelection.parse({ name: prompt.name, text: prompt.text });
     if (sourceAssetId)
       this.activeMember(this.input(sourceAssetId).asset, "prompt-reference");
     this.db
@@ -304,6 +309,12 @@ export class Store {
     id: string,
     change: { name?: string; archived?: boolean },
   ) {
+    if (
+      table === "prompts" &&
+      change.name !== undefined &&
+      this.saved(id).role === "style"
+    )
+      StyleSelection.shape.name.parse(change.name);
     const outputGuard = table === "assets" ? " AND role <> 'output'" : "";
     const update = this.db.prepare(
       `UPDATE ${tables[table]} SET name=coalesce(?,name), archived=coalesce(?,archived) WHERE id=?${outputGuard}`,

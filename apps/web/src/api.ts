@@ -4,6 +4,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -27,7 +28,8 @@ export async function api<T>(
     try {
       const response = await fetch(prefix + path, request);
       const data = await response.json();
-      if (!response.ok) throw new ApiError(data.message, response.status);
+      if (!response.ok)
+        throw new ApiError(data.message, response.status, data.code);
       return data;
     } catch (e) {
       if (!key || attempt || e instanceof ApiError) throw e;

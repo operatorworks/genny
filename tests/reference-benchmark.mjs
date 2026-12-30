@@ -263,11 +263,7 @@ export async function run(env, transport) {
           s.draft.savedPromptIds,
           spec.command.draft.savedPromptIds,
         );
-        assert(
-          !s.inputs.some(
-            (i) => i.kind === "asset" && i.asset.id === c.review.assetId,
-          ),
-        );
+        // The shared input comparison below uses the donor-free protocol list.
       } else assert.deepEqual(s.prompts.at(-1), prompt);
       assert(s.text.includes(prompt.text));
     }
