@@ -116,3 +116,37 @@ test("task events and listings exclude results and execution options", () => {
     false,
   );
 });
+import { DraftScene } from "@genny/contracts";
+import { solid } from "../fixtures/solid.js";
+import { scene } from "../fixtures/scene.js";
+test("object identities, names, dimensions and scene budget", () => {
+  const s = scene(512, 512, 1),
+    o = solid(),
+    p = o.parts[0];
+  const valid = (objects: unknown[]) =>
+    DraftScene.safeParse({ ...s, objects }).success;
+  expect(valid([o])).toBe(true);
+  for (const item of [
+    { id: p.id },
+    { id: s.figures[0].id },
+    { label: "other" },
+    { parts: [] },
+    ...[" ", "x\ny", "a".repeat(61), "\tx"].map((label) => ({
+      label,
+      parts: [{ ...p, name: label }],
+    })),
+    ...[
+      { orientation: [0, 0, 0, 2] },
+      { size: [1, Infinity, 1] },
+      { size: [0, 1, 1] },
+      { id: "invalid" },
+    ].map((change) => ({ parts: [{ ...p, ...change }] })),
+  ])
+    expect(valid([{ ...o, ...item }])).toBe(false);
+  expect(
+    valid([
+      { ...o, parts: Array.from({ length: 12 }, () => solid().parts[0]) },
+      solid(),
+    ]),
+  ).toBe(false);
+});

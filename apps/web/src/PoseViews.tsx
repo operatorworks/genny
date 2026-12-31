@@ -1,3 +1,6 @@
+import { slide, target } from "./poseObjects.js";
+import { SolidOverlay } from "./SolidOverlay.js";
+import type { Flush } from "./ObjectControls.js";
 import {
   useEffect,
   useLayoutEffect,
@@ -21,9 +24,14 @@ import {
   pivot,
 } from "./poseDraft.js";
 import type { Stage } from "./poseStage.js";
+const moveLimit =
+  "Keep the center 0.01–100 m in front of the camera and each part within ±100 m on every world axis.";
 export const colors = { A: "#64e5ff", B: "#ffc068", C: "#ed9aff" };
 type Props = {
   scene: PoseScene;
+  objectId: string;
+  flush: Flush;
+  objectReport: (s: string) => void;
   selected: string;
   joint: number;
   select: (id: string) => void;
@@ -32,13 +40,16 @@ type Props = {
   drop: (id: string, asset: string) => void;
   limit: (v: boolean) => void;
 };
-type DragPatch = Pick<PoseScene, "figures"> | { photoCrop: PhotoCrop };
+type DragPatch =
+  | { objects: NonNullable<PoseScene["objects"]> }
+  | Pick<PoseScene, "figures">
+  | { photoCrop: PhotoCrop };
 type Drag = {
   pendingCrop?: PhotoCrop;
   source: PoseScene;
   pointer: number;
   last: PointerEvent;
-  apply: (x: number, y: number) => DragPatch;
+  apply: (x: number, y: number) => DragPatch | undefined;
   next?: DragPatch;
 };
 const nav = [
@@ -56,6 +67,9 @@ const nav = [
 
 export function PoseViews({
   scene,
+  objectId,
+  flush,
+  objectReport,
   selected,
   joint,
   select,
@@ -122,8 +136,8 @@ export function PoseViews({
     };
   }, [attempt]);
   useLayoutEffect(() => {
-    stage?.update(s, cropping);
-  }, [stage, s, cropping]);
+    stage?.update(s, cropping, solid, solidAlpha);
+  }, [stage, s, cropping, solid, solidAlpha]);
   useEffect(() => {
     if (!photoUrl) frame(false);
   }, [photoUrl]);
@@ -137,20 +151,34 @@ export function PoseViews({
       d.source = scene;
     } else finish(false);
   }, [scene]);
+  useEffect(() => {
+    function cancel(e: KeyboardEvent) {
+      if (e.key === "Escape" && drag.current) {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(false);
+      }
+    }
+    window.addEventListener("keydown", cancel, true);
+    return () => window.removeEventListener("keydown", cancel, true);
+  }, [stage]);
   function finish(commit: boolean) {
     const d = drag.current;
     drag.current = null;
     stage?.enable(true);
     show(undefined);
     if (commit && d?.next) update(d.next);
-    else if (d) limit(false);
+    else if (d) {
+      limit(false);
+      if (!commit) objectReport("");
+    }
   }
-  function begin(e: ReactPointer, apply: Drag["apply"]) {
+  function begin(e: ReactPointer, apply: Drag["apply"], source = scene) {
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     stage?.enable(false);
     drag.current = {
-      source: scene,
+      source,
       pendingCrop: field?.crop,
       pointer: e.pointerId,
       last: e.nativeEvent,
@@ -162,6 +190,33 @@ export function PoseViews({
   }
   function handle(e: ReactPointer<SVGSVGElement>, view: PoseScene) {
     if (!e.isPrimary || e.button !== 0 || drag.current) return;
+    const handle = (e.target as Element).closest("[data-solid]");
+    if (handle && cropping) return;
+    const source = flush();
+    if (!source) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (handle) {
+      const unit = 512 / e.currentTarget.getBoundingClientRect().width;
+      const snapshot = { ...view, objects: source.objects };
+      begin(
+        e,
+        (x, y) => {
+          const objects = slide(
+            snapshot,
+            objectId,
+            (x - e.clientX) * unit,
+            (y - e.clientY) * unit,
+          );
+          objectReport(objects ? "" : moveLimit);
+          return objects ? { objects } : undefined;
+        },
+        source,
+      );
+      return;
+    }
     const target = (e.target as Element).closest<SVGElement>("[data-joint]");
     if (!target) return;
     const id = target.dataset.id!,
@@ -182,21 +237,25 @@ export function PoseViews({
         (e.clientY - rect.top) * unit,
       );
     }
-    begin(e, (x, y) => {
-      const { rig, unreachable } = move(
-        f.rig,
-        index,
-        view,
-        (x - e.clientX) * unit,
-        (y - e.clientY) * unit,
-        0,
-        depth,
-      );
-      limit(unreachable);
-      return {
-        figures: scene.figures.map((a) => (a === f ? { ...a, rig } : a)),
-      };
-    });
+    begin(
+      e,
+      (x, y) => {
+        const { rig, unreachable } = move(
+          f.rig,
+          index,
+          view,
+          (x - e.clientX) * unit,
+          (y - e.clientY) * unit,
+          0,
+          depth,
+        );
+        limit(unreachable);
+        return {
+          figures: scene.figures.map((a) => (a === f ? { ...a, rig } : a)),
+        };
+      },
+      source,
+    );
   }
   function guide(kind: "seat" | "foreground") {
     if (!s[kind]) return null;
@@ -290,6 +349,7 @@ export function PoseViews({
               </g>
             );
           })}
+        <SolidOverlay view={view} id={objectId} fallback={failed} />
       </svg>
     );
   }
@@ -303,16 +363,26 @@ export function PoseViews({
   }
   function dragCrop(e: ReactPointer<SVGGraphicsElement>, resize: boolean) {
     if (!crop || !e.isPrimary || drag.current) return;
+    const source = flush();
+    if (!source) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const unit = 1 / e.currentTarget.getScreenCTM()!.a;
-    begin(e, (x, y) => {
-      const dx = (x - e.clientX) * unit,
-        dy = (y - e.clientY) * unit;
-      return {
-        photoCrop: resize
-          ? adjust(crop, 0, 0, Math.abs(dx) > Math.abs(dy) ? dx : dy)
-          : adjust(crop, dx, dy),
-      };
-    });
+    begin(
+      e,
+      (x, y) => {
+        const dx = (x - e.clientX) * unit,
+          dy = (y - e.clientY) * unit;
+        return {
+          photoCrop: resize
+            ? adjust(crop, 0, 0, Math.abs(dx) > Math.abs(dy) ? dx : dy)
+            : adjust(crop, dx, dy),
+        };
+      },
+      source,
+    );
   }
   function layer(
     label: string,
@@ -384,7 +454,7 @@ export function PoseViews({
           key={attempt}
           ref={canvas}
           aria-hidden
-          style={{ opacity: solid && !failed ? solidAlpha : 0 }}
+          style={{ opacity: failed ? 0 : 1 }}
         />
         <div>
           <h3>Shot · {photoUrl ? "Photo" : "Custom"}</h3>
@@ -484,14 +554,39 @@ export function PoseViews({
         {!cropping && (
           <>
             <button
-              disabled={!current}
+              disabled={!current && !target(s, objectId)}
               onClick={() =>
-                current &&
-                stage?.focus(pivot(current.rig, joint), current.rig.scale)
+                target(s, objectId)
+                  ? stage?.focus(target(s, objectId)!.point, 1)
+                  : current &&
+                    stage?.focus(pivot(current.rig, joint), current.rig.scale)
               }
             >
               Focus
             </button>
+            {target(s, objectId) &&
+              [s, inspecting].map((view, i) =>
+                [1, -1].map((sign) => (
+                  <button
+                    key={i + "-" + sign}
+                    onClick={() => {
+                      const source = flush();
+                      if (!source) return;
+                      const objects = slide(
+                        { ...view, objects: source.objects },
+                        objectId,
+                        0,
+                        0,
+                        0.05 * sign,
+                      );
+                      objectReport(objects ? "" : moveLimit);
+                      if (objects) update({ objects });
+                    }}
+                  >
+                    {i ? "Inspect" : "Shot"} {sign > 0 ? "farther" : "closer"}
+                  </button>
+                )),
+              )}
             <button onClick={() => stage?.fit()}>Fit all</button>
             <button onClick={() => stage?.fit(true)}>Reset inspection</button>
             <button

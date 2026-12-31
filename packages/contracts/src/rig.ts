@@ -1,8 +1,8 @@
 import { z } from "zod";
 export const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 export type Vec3 = z.infer<typeof vec3>;
-const position = vec3.refine((v) => v.every((x) => Math.abs(x) <= 100));
-const rotation = z
+export const position = vec3.refine((v) => v.every((x) => Math.abs(x) <= 100));
+export const rotation = z
   .tuple([z.number(), z.number(), z.number(), z.number()])
   .refine((q) => Math.abs(Math.hypot(...q) - 1) < 1e-6);
 export type Quat = z.infer<typeof rotation>;

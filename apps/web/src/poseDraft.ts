@@ -40,10 +40,19 @@ export const names =
   );
 
 export type SceneEdit = Partial<
-  Pick<PoseScene, "camera" | "figures" | "expectedCount" | "photoCrop">
+  Pick<
+    PoseScene,
+    "objects" | "camera" | "figures" | "expectedCount" | "photoCrop"
+  >
 >;
 export function editScene(scene: PoseScene, patch: SceneEdit): PoseScene {
   const { camera, photoCrop, ...common } = patch;
+  if ("objects" in common && !common.objects?.length) {
+    const next = { ...scene };
+    delete next.objects;
+    delete common.objects;
+    scene = next;
+  }
   if (scene.photoCrop)
     return {
       ...scene,
@@ -227,6 +236,14 @@ export function equivalent(a: Mapped, b: Mapped) {
     for (const binding of parsed.bindings)
       if (!Object.values(binding.overrides ?? {}).some(Boolean))
         delete binding.overrides;
+    // Ignore transform roundoff after inverse edits. The server still uses
+    // the exact approved scene, which the editor retains when equivalent.
+    for (const o of parsed.scene.objects ?? [])
+      for (const p of o.parts)
+        for (const v of [p.position, p.orientation, p.size])
+          v.forEach((n, i) => {
+            v[i] = Number(n.toFixed(12));
+          });
     return JSON.stringify(parsed);
   }
   return key(a) === key(b);

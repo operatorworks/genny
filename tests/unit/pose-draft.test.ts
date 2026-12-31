@@ -36,6 +36,9 @@ test("places a new mannequin within the scene at a boundary camera", () => {
     fov: 45,
   };
   expect(FigureRig.safeParse(template("B", scene).rig).success).toBe(true);
+  expect(placeObject(scene, "cube")).toBeDefined();
+  scene.camera.position[0] = 100;
+  expect(placeObject(scene, "cube")).toBeUndefined();
 });
 test.each([2, 3])("binding and approval profile for %i people", (n) => {
   let m = scratch();
@@ -188,4 +191,72 @@ test("a pending crop cannot reattach to a manual scene after Undo", () => {
   expect(editScene(scene, { photoCrop: { left: 2, top: 1, size: 32 } })).toBe(
     scene,
   );
+});
+import {
+  placeObject,
+  groupObjects,
+  splitObject,
+  slide,
+} from "../../apps/web/src/poseObjects.js";
+import { buildSolid, project, axis, transformObject } from "@genny/pose3d";
+test("placement, group and split preserve world geometry, undo restores bindings", () => {
+  const m = scratch(),
+    s = m.scene;
+  const a = placeObject(s, "cube")!;
+  expect(project(s, a.parts[0].position, 512).x).toBeCloseTo(384);
+  const b = placeObject({ ...s, objects: [a] }, "cylinder")!;
+  expect(project(s, b.parts[0].position, 512).x).toBeCloseTo(128);
+  const objects = [a, b],
+    ids = [b.id, a.id];
+  expect(groupObjects(objects, ids, " ")).toBeUndefined();
+  const { group } = groupObjects(objects, ids, "gun")!;
+  const meshes = objects.flatMap((o) => o.parts.map(buildSolid));
+  expect(group.parts.map(buildSolid)).toEqual(meshes);
+  expect(splitObject(group).flatMap((o) => o.parts.map(buildSolid))).toEqual(
+    meshes,
+  );
+  const before = assign(
+    { ...m, scene: { ...s, objects } },
+    s.figures[0].id,
+    crypto.randomUUID(),
+  );
+  const h = transition(
+    { now: before, past: [] },
+    { ...before, scene: { ...s, objects: [group] } },
+  );
+  expect(h.past[0]).toEqual(before);
+  expect(slide(h.now.scene, group.parts[0].id, 20, 0)![0].parts[1]).toEqual(
+    group.parts[1],
+  );
+  expect(
+    equivalent(h.now, {
+      ...h.now,
+      scene: { ...s, objects: [{ ...group, label: "other" }] },
+    }),
+  ).toBe(false);
+  const forward = transformObject(group, {
+    turn: axis([0, 1, 0], Math.PI / 12),
+  })!;
+  const restored = transformObject(forward, {
+    turn: axis([0, 1, 0], -Math.PI / 12),
+  })!;
+  expect(
+    equivalent(h.now, { ...h.now, scene: { ...s, objects: [restored] } }),
+  ).toBe(true);
+});
+import { compose } from "@genny/pose3d";
+test("rounded ray exit still places a shape inside the boundary", () => {
+  const s = scratch().scene;
+  s.camera = {
+    mode: "custom",
+    position: [98.02418719654582, -2.7809849129379316, 1.0646994443888091],
+    orientation: compose(
+      axis([0, 1, 0], -1.3341337093932393),
+      axis([1, 0, 0], -0.15199049724303748),
+    ),
+    fov: 45,
+  };
+  const p = placeObject(s, "cube")!.parts[0].position;
+  expect(p[0]).toBeLessThanOrEqual(100);
+  expect(project(s, p, 512).x).toBeCloseTo(384);
 });

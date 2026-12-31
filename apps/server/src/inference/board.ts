@@ -68,7 +68,7 @@ export async function renderBoard(
   const samples = await Promise.all(
     scene.figures.map((f) => portraitSamples(photo(f.id))),
   );
-  const { rgb, cells, contacts, targets } = await draw({
+  const { bounds, rgb, cells, contacts, targets } = await draw({
     scene,
     width,
     side,
@@ -83,6 +83,14 @@ export async function renderBoard(
         scene.figures[missing].label +
         " is fully covered or outside the shot. Reframe, reveal or remove it.",
     );
+  for (const o of scene.objects ?? [])
+    if (!bounds.has(o.id))
+      throw new Problem(
+        422,
+        "coverage",
+        JSON.stringify(o.label) +
+          " is fully covered or outside the shot. Reveal or remove it.",
+      );
   const bytes = await sharp(rgb, { raw: { width, height, channels: 3 } })
     .png()
     .toBuffer();
@@ -106,5 +114,5 @@ export async function renderBoard(
   const colors = new Map(
     scene.figures.map((f, i) => [f.id, samples[i].sleeve]),
   );
-  return { board, bytes, colors };
+  return { board, bytes, colors, bounds };
 }

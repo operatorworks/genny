@@ -1,3 +1,4 @@
+import { ObjectControls, type Flush } from "./ObjectControls.js";
 import {
   Mapped,
   type PoseDraft,
@@ -53,6 +54,8 @@ export function PoseEditor({
     ),
     [joint, choose] = useState(15);
   function select(id: string) {
+    pickObject("");
+    objectReport("");
     setSelection(id);
     limit(false);
   }
@@ -64,6 +67,9 @@ export function PoseEditor({
   const [error, report] = useState(""),
     [busy, working] = useState(false),
     [extra, resolve] = useState<Extraction>();
+  const flush = useRef<Flush>(null);
+  const [objectId, pickObject] = useState(""),
+    [objectError, objectReport] = useState("");
   const version = useRef(0);
   useEffect(
     () => () => {
@@ -94,6 +100,8 @@ export function PoseEditor({
     change({ ...m, scene: editScene(s, patch) });
   }
   function syncSource(next: PoseDraft) {
+    pickObject("");
+    objectReport("");
     limit(false);
     pick(sourceId(next));
     report("");
@@ -132,7 +140,7 @@ export function PoseEditor({
   function discard() {
     return (
       (!value && !past.length && !extra) ||
-      confirm("Discard current pose edits and portrait assignments?")
+      confirm("Discard current pose edits, objects and portrait assignments?")
     );
   }
   async function extract(file?: File) {
@@ -309,6 +317,9 @@ export function PoseEditor({
         disabled={busy || !!extra}
       >
         <PoseViews
+          objectId={objectId}
+          flush={() => (flush.current ? flush.current() : s)}
+          objectReport={objectReport}
           scene={s}
           selected={id}
           select={select}
@@ -355,6 +366,15 @@ export function PoseEditor({
               {photoStart ? "Add mannequin to this photo" : "Add figure"}
             </button>
           </div>
+          <ObjectControls
+            scene={s}
+            id={objectId}
+            select={pickObject}
+            error={objectError}
+            report={objectReport}
+            flush={flush}
+            commit={(scene) => change({ ...m, scene })}
+          />
           {s.figures.map((x) => (
             <button
               key={x.id}
@@ -473,7 +493,9 @@ export function PoseEditor({
             className="primary"
             disabled={!!issue}
             onClick={() => {
-              const next = Mapped.parse(m);
+              const scene = flush.current?.();
+              if (!scene) return;
+              const next = Mapped.parse({ ...m, scene });
               if (value && equivalent(value, next)) close();
               else save(next);
             }}
