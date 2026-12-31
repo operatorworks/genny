@@ -74,11 +74,23 @@ function Studio() {
     | { kind: "activity" }
     | { kind: "styles"; view: StyleView }
   >();
+  const [uncertainProfile, warnProfile] = useState(false);
+  const [uncertainUpload, warnUpload] = useState(false);
   const [posePhoto, requestPose] = useState<string>();
+  const canLeavePose = useRef<(() => boolean) | null>(null);
+  const canLeaveLibrary = useRef<(() => boolean) | null>(null);
   const [page, setPage] = useState(currentPage);
   useEffect(() => {
-    function changed() {
+    function changed(event: HashChangeEvent) {
+      if (
+        canLeaveLibrary.current?.() === false ||
+        canLeavePose.current?.() === false
+      ) {
+        history.pushState(null, "", event.oldURL);
+        return;
+      }
       open(undefined);
+      if (currentPage() !== "Create") requestPose(undefined);
       setPage(currentPage());
     }
     window.addEventListener("hashchange", changed);
@@ -105,6 +117,7 @@ function Studio() {
     offline,
     metadataDown,
     libraryDown,
+    libraryLoaded,
   } = useStudioData(
     extracting || page === "Describe" || modal?.kind === "activity",
   );
@@ -413,6 +426,7 @@ function Studio() {
           }}
         >
           <Composer
+            canLeavePose={canLeavePose}
             posePhoto={posePhoto}
             consumePhoto={() => requestPose(undefined)}
             styles={{ show: showStyles, apply: applyStyle }}
@@ -507,9 +521,18 @@ function Studio() {
       )}
       {modal?.kind === "references" && (
         <ReferenceLibrary
+          canLeave={canLeaveLibrary}
+          profileWarning={{ uncertain: uncertainProfile, warn: warnProfile }}
           library={library}
           images={modal.images}
           actions={{
+            availability: libraryDown
+              ? "failed"
+              : libraryLoaded
+                ? "ready"
+                : "loading",
+            uncertain: uncertainUpload,
+            warn: warnUpload,
             remember: rememberAsset,
             prepare(role) {
               if (role === "character") return true;

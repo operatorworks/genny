@@ -29,6 +29,7 @@ export function useStudioData(jobsOpen: boolean) {
   const [streamDown, streamError] = useState(false);
   const [historyDown, historyError] = useState(false);
   const [metadataDown, metadataError] = useState(false);
+  const [libraryLoaded, loaded] = useState(false);
   const [libraryDown, libraryError] = useState(false);
   const [jobs, setJobs] = useState({
     active: [] as JobSummary[],
@@ -50,6 +51,7 @@ export function useStudioData(jobsOpen: boolean) {
       ]);
       if (version === generation.current) {
         setLibrary({ assets, prompts, presets });
+        loaded(true);
         libraryError(false);
       }
     } catch (e) {
@@ -236,5 +238,6 @@ export function useStudioData(jobsOpen: boolean) {
     offline: streamDown || historyDown,
     metadataDown,
     libraryDown,
+    libraryLoaded,
   };
 }

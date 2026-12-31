@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useLayoutEffect, useRef } from "react";
 import {
   Asset,
   ImageAsset,
@@ -11,6 +11,9 @@ import { api, ApiError } from "./api.js";
 
 type Purpose = ImageUse["role"];
 export type ImageActions = {
+  availability: "loading" | "failed" | "ready";
+  uncertain: boolean;
+  warn: (value: boolean) => void;
   remember: (asset: Asset) => void;
   prepare: (role: Purpose) => boolean;
   pose: (id: string) => void;
@@ -141,6 +144,7 @@ function ImageForm({
 
 export function UploadedImages({
   assets,
+  dirty,
   refresh,
   actions,
   launch,
@@ -149,6 +153,7 @@ export function UploadedImages({
   edit,
 }: {
   assets: Asset[];
+  dirty: (value: boolean) => void;
   refresh: () => Promise<void>;
   actions: ImageActions;
   launch: (asset: Asset, label: string) => void;
@@ -157,8 +162,15 @@ export function UploadedImages({
   edit: (image?: ImageAsset) => void;
 }) {
   const [query, search] = useState(""),
-    [filters, filter] = useState<string[]>([]),
-    [uncertain, warn] = useState(false);
+    [filters, filter] = useState<string[]>([]);
+  const { uncertain, warn } = actions;
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const images = assets.filter(
     (a): a is ImageAsset => a.role === "image" && !a.archived,
   );
@@ -227,9 +239,14 @@ export function UploadedImages({
         try {
           result = ImageAsset.parse(await api("assets", form));
         } catch (e) {
-          if (!(e instanceof ApiError && e.status < 500)) warn(true);
+          if (!(e instanceof ApiError && e.status < 500)) {
+            warn(true);
+            clear();
+            void refresh().catch(() => {});
+          }
           throw e;
         }
+        dirty(false);
         warn(false);
         clear();
       }
@@ -258,19 +275,20 @@ export function UploadedImages({
           e.code === "restore"
         ))
           throw e;
-        if (!confirm(e.message)) return;
+        if (!mounted.current || !confirm(e.message)) return;
         result = await api(path, { role, restore: true });
       }
       const asset = Asset.parse(result);
       if (asset.role !== role || asset.archived)
         throw Error("Reference unavailable. Refresh the library.");
       actions.remember(asset);
-      launch(asset, image.name);
+      void refresh().catch(() => {});
+      if (mounted.current) launch(asset, image.name);
     });
   }
   return (
     <section className="uploads">
-      <fieldset disabled={!!editing}>
+      <fieldset disabled={!!editing} onChange={() => dirty(true)}>
         <ImageForm save={(data, file) => write(data, undefined, file)} />
       </fieldset>
       {uncertain && (
@@ -298,7 +316,14 @@ export function UploadedImages({
         </span>
         <button onClick={clear}>Clear filters</button>
       </div>
-      {!matches.length && (
+      {actions.availability !== "ready" && (
+        <p role="status">
+          {actions.availability === "failed"
+            ? "Library refresh failed. Results may be incomplete."
+            : "Loading images…"}
+        </p>
+      )}
+      {actions.availability === "ready" && !matches.length && (
         <p>
           {images.length
             ? "No matching images."

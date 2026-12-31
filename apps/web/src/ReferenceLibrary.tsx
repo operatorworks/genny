@@ -6,7 +6,7 @@ import { CharacterProfiles } from "./CharacterProfiles.js";
 import type { CharacterProfile, PromptRole } from "@genny/contracts";
 
 import { PromptRoleOptions } from "./PromptRoleOptions.js";
-import { useState } from "react";
+import { useImperativeHandle, useRef, useState } from "react";
 import {
   roleName,
   libraryRoles,
@@ -23,6 +23,8 @@ export type Library = {
   presets: CharacterProfile[];
 };
 export function ReferenceLibrary({
+  profileWarning,
+  canLeave,
   actions,
   images,
   library,
@@ -33,6 +35,8 @@ export function ReferenceLibrary({
 
   output,
 }: {
+  profileWarning: { uncertain: boolean; warn: (value: boolean) => void };
+  canLeave: React.RefObject<(() => boolean) | null>;
   actions: ImageActions;
   images?: boolean;
   library: Library;
@@ -47,6 +51,51 @@ export function ReferenceLibrary({
     [photo, editPhoto] = useState<ImageAsset>(),
     [profile, seed] = useState<{ id: string; name: string; request: number }>(),
     [dirty, mark] = useState(false);
+  const referenceForm = useRef<HTMLFormElement>(null);
+  const [uploadDirty, markUpload] = useState(false);
+  function referenceDirty() {
+    if (!referenceForm.current) return false;
+    const data = new FormData(referenceForm.current);
+    const file = data.get("file");
+    return !!(
+      data.get("name") ||
+      manual ||
+      (file instanceof File && file.name)
+    );
+  }
+  function canDiscard() {
+    return (
+      !(photo || editing || dirty || uploadDirty || referenceDirty()) ||
+      confirm("Discard unsaved changes?")
+    );
+  }
+  useImperativeHandle(canLeave, () => () => {
+    if (busy && (output || dirty || uploadDirty || photo || referenceDirty())) {
+      report("Please wait for the save to finish.");
+      return false;
+    }
+    return canDiscard();
+  });
+  function prepare(role: Parameters<ImageActions["prepare"]>[0]) {
+    if (
+      dirty &&
+      !confirm(
+        role === "character"
+          ? "Replace the unsaved profile?"
+          : "Discard the unsaved profile?",
+      )
+    )
+      return false;
+    if (
+      role !== "character" &&
+      uploadDirty &&
+      !confirm("Discard the unsaved upload?")
+    )
+      return false;
+    if (referenceDirty() && !confirm("Discard the unsaved reference?"))
+      return false;
+    return actions.prepare(role);
+  }
   const [editing, edit] = useState<SavedPrompt>();
   const [manual, setManual] = useState("");
   const [target, choose] = useState<PromptRole>("general");
@@ -63,6 +112,7 @@ export function ReferenceLibrary({
     <>
       {notice && <p role="status">{notice}</p>}
       <form
+        ref={referenceForm}
         onSubmit={(e) => {
           e.preventDefault();
           const form = e.currentTarget,
@@ -97,6 +147,7 @@ export function ReferenceLibrary({
             name="role"
             value={role}
             onChange={(e) => {
+              if (editing && !confirm("Discard prompt changes?")) return;
               edit(undefined);
               report("");
               setRole(e.target.value as typeof role);
@@ -219,7 +270,13 @@ export function ReferenceLibrary({
                     {"role" in a && a.role === "prompt-reference" && (
                       <>
                         <strong>{a.name}</strong>
-                        <button onClick={() => describe(a.id, target)}>
+                        <button
+                          disabled={busy}
+                          onClick={() => {
+                            if (prepare("prompt-reference"))
+                              describe(a.id, target);
+                          }}
+                        >
                           Open in Describe
                         </button>
                       </>
@@ -266,11 +323,7 @@ export function ReferenceLibrary({
     <Dialog
       title={output ? "Save reference" : "Browse library"}
       close={() => {
-        if (
-          !busy &&
-          ((!photo && !dirty) || confirm("Discard unsaved changes?"))
-        )
-          close();
+        if (!busy && canDiscard()) close();
       }}
       className="collection"
     >
@@ -279,14 +332,27 @@ export function ReferenceLibrary({
           <button
             disabled={busy || !!photo}
             aria-pressed={!gallery}
-            onClick={() => show(false)}
+            onClick={() => {
+              if (!uploadDirty || confirm("Discard the unsaved upload?")) {
+                markUpload(false);
+                show(false);
+              }
+            }}
           >
             References
           </button>
           <button
             disabled={busy || !!editing}
             aria-pressed={gallery}
-            onClick={() => show(true)}
+            onClick={() => {
+              if (
+                referenceDirty() &&
+                !confirm("Discard the unsaved reference?")
+              )
+                return;
+              setManual("");
+              show(true);
+            }}
           >
             Uploaded images
           </button>
@@ -296,6 +362,7 @@ export function ReferenceLibrary({
       {!output && (
         <fieldset disabled={busy || !!photo}>
           <CharacterProfiles
+            {...profileWarning}
             key={profile?.request}
             seed={profile}
             dirty={mark}
@@ -311,6 +378,7 @@ export function ReferenceLibrary({
         <div>
           <fieldset disabled={busy}>
             <UploadedImages
+              dirty={markUpload}
               assets={library.assets}
               editing={photo}
               edit={editPhoto}
@@ -318,18 +386,7 @@ export function ReferenceLibrary({
               run={run}
               actions={{
                 ...actions,
-                prepare(role) {
-                  if (
-                    dirty &&
-                    !confirm(
-                      role === "character"
-                        ? "Replace the unsaved profile?"
-                        : "Discard the unsaved profile?",
-                    )
-                  )
-                    return false;
-                  return actions.prepare(role);
-                },
+                prepare,
               }}
               launch={(asset, name) => {
                 if (asset.role === "character")

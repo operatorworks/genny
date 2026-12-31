@@ -321,7 +321,7 @@ export function Review({
       closed = true;
     };
   }, [id, version, remember]);
-  if (!task)
+  if (!task || task.state !== "succeeded")
     return error ? (
       <button onClick={() => reload((n) => n + 1)}>Retry · {error}</button>
     ) : (

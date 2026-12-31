@@ -120,6 +120,7 @@ test("upload once, find across pages, edit and reuse by ID", async ({
   await expect(
     dialog.locator("details .row").filter({ hasText: updated }),
   ).toBeVisible();
+  await expect(dialog.getByLabel("Profile name")).toHaveValue("");
   await click("Create prompt");
   const prompt = page.getByRole("combobox", {
     name: "Prompt reference",
@@ -132,10 +133,9 @@ test("upload once, find across pages, edit and reuse by ID", async ({
   await expect(prompt).toHaveValue(promptId);
   expect(extractions).toBe(0);
   await button("Describe").click();
-  await page
-    .locator(".review")
-    .getByLabel("Generated prompt")
-    .fill("Reviewed " + suffix);
+  const generated = page.locator(".review").getByLabel("Generated prompt");
+  await expect(generated).toHaveValue("A gold boat");
+  await generated.fill("Reviewed " + suffix);
   const saved = page.waitForResponse((r) => r.url().endsWith("/review/save"));
   await button("Save to prompts").click();
   expect((await saved).ok()).toBeTruthy();
@@ -152,6 +152,12 @@ test("upload once, find across pages, edit and reuse by ID", async ({
   const photo = dialog.getByLabel("Pose photo");
   await expect(photo).not.toHaveValue("");
   const poseId = await photo.inputValue();
+  await dialog.getByLabel("People").selectOption("2");
+  page.once("dialog", (d) => d.dismiss());
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/create$/);
+  await expect(dialog.getByLabel("People")).toHaveValue("2");
+  page.once("dialog", (d) => d.accept());
   await button("Close").click();
   await expect(main).toHaveValue("Keep this draft");
   await button("Pose").click();
@@ -192,4 +198,76 @@ test("upload once, find across pages, edit and reuse by ID", async ({
   expect(uploads).toBe(1);
   expect(profiles).toBe(1);
   expect(extractions).toBe(2);
+});
+
+test("lost upload survives navigation and a late use cannot redirect the draft", async ({
+  page,
+}, info) => {
+  const label = "Uncertain " + info.project.name;
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const dialog = page.getByRole("dialog");
+  await page.goto("/");
+  await page.locator("#main-prompt").fill("Unrelated draft");
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await button("Uploaded images").click();
+  const form = page.getByRole("form", { name: "Upload image" });
+  await form.getByLabel("Photo").setInputFiles({
+    name: "input.png",
+    mimeType: "image/png",
+    buffer: (await portraits())[0],
+  });
+  await form.getByLabel("Label").fill(label);
+  await page.route("**/api/v1/assets", async (r) => {
+    if (r.request().method() !== "POST") return r.continue();
+    await r.fetch();
+    await r.abort();
+  });
+  await button("Save image").click();
+  const warning = dialog.getByText(/Upload unconfirmed/);
+  await expect(warning).toBeVisible();
+  page.once("dialog", (d) => d.dismiss());
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(form.getByLabel("Label")).toHaveValue(label);
+  page.once("dialog", (d) => d.dismiss());
+  await button("Close").click();
+  await expect(form.getByLabel("Label")).toHaveValue(label);
+  page.once("dialog", (d) => d.accept());
+  await button("References").click();
+  const refName = dialog.getByPlaceholder("Name", { exact: true });
+  await refName.fill("Keep reference");
+  page.once("dialog", (d) => d.dismiss());
+  await dialog.getByRole("button", { name: "Uploaded images" }).click();
+  await expect(refName).toHaveValue("Keep reference");
+  await refName.clear();
+  await dialog.getByRole("button", { name: "Uploaded images" }).click();
+  await expect(warning).toBeVisible();
+  await button("Close").click();
+  await button("Uploaded images").click();
+  await expect(warning).toBeVisible();
+  await button("Refresh images").click();
+  const card = dialog.locator("article").filter({ hasText: label });
+  await expect(card).toBeVisible();
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/assets/*/use", async (r) => {
+    const response = await r.fetch();
+    await wait;
+    await r.fulfill({ response });
+  });
+  const pending = page.waitForRequest((r) => r.url().endsWith("/use"));
+  await card.getByRole("button", { name: "Create pose" }).click();
+  await pending;
+  await page.goBack();
+  await page.locator("#main-prompt").fill("New draft");
+  const arrived = page.waitForResponse((r) => r.url().endsWith("/use"));
+  release();
+  await (await arrived).finished();
+  await button("Pose").click();
+  await expect(dialog.getByLabel("Pose photo")).toHaveValue("");
+  await button("Close").click();
+  await expect(page.locator("#main-prompt")).toHaveValue("New draft");
 });

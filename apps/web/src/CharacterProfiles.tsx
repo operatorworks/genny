@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api.js";
+import { api, ApiError } from "./api.js";
 import type { Library } from "./ReferenceLibrary.js";
 export function CharacterProfiles({
+  uncertain,
+  warn,
   seed,
   dirty,
   refresh,
@@ -9,6 +11,8 @@ export function CharacterProfiles({
   save,
   busy,
 }: {
+  uncertain: boolean;
+  warn: (value: boolean) => void;
   seed?: { id: string; name: string };
   dirty: (value: boolean) => void;
   refresh: () => Promise<void>;
@@ -18,6 +22,8 @@ export function CharacterProfiles({
 }) {
   const { assets, prompts, presets } = library;
   const panel = useRef<HTMLDetailsElement>(null);
+
+  const [profileName, setName] = useState(seed?.name ?? "");
   const [character, choose] = useState(seed?.id ?? "");
   useEffect(() => {
     if (seed) {
@@ -64,6 +70,13 @@ export function CharacterProfiles({
             : assets.some((a) => a.id === id)
               ? { kind: "image", assetId: id }
               : { kind: "text", promptId: id };
+          if (
+            uncertain &&
+            !confirm(
+              "Check existing profiles first. Save a possible duplicate?",
+            )
+          )
+            return;
           void save(async () => {
             await api("character-profiles", {
               name: data.get("name"),
@@ -71,20 +84,40 @@ export function CharacterProfiles({
               hairPromptId: data.get("hair") || undefined,
               bodyPromptId: data.get("body") || undefined,
               outfit,
+            }).catch((e) => {
+              if (!(e instanceof ApiError && e.status < 500)) {
+                warn(true);
+                void refresh().catch(() => {});
+              }
+              throw e;
             });
+            warn(false);
             form.reset();
+            setName("");
             choose("");
             dirty(false);
           });
         }}
       >
+        {uncertain && (
+          <p role="alert">
+            Profile save unconfirmed. Check the list before trying again.{" "}
+            <button
+              type="button"
+              onClick={() => void refresh().catch(() => {})}
+            >
+              Refresh profiles
+            </button>
+          </p>
+        )}
         <label>
           Profile name
           <input
             required
             maxLength={120}
             name="name"
-            defaultValue={seed?.name}
+            value={profileName}
+            onChange={(e) => setName(e.target.value)}
           />
         </label>
         <label>

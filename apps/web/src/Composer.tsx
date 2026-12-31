@@ -17,6 +17,7 @@ import type { Library } from "./ReferenceLibrary.js";
 import type { Generation, Editing } from "./useGeneration.js";
 import { modelName } from "./useGeneration.js";
 export function Composer({
+  canLeavePose,
   posePhoto,
   consumePhoto,
   edit,
@@ -31,6 +32,7 @@ export function Composer({
   back,
   field,
 }: {
+  canLeavePose: React.RefObject<(() => boolean) | null>;
   posePhoto?: string;
   consumePhoto: () => void;
   edit: Editing;
@@ -453,6 +455,7 @@ export function Composer({
       )}
       {(posing || posePhoto) && (
         <PoseEditor
+          canLeave={canLeavePose}
           initialPhoto={posePhoto}
           value={draft.mapped}
           assets={library.assets}
