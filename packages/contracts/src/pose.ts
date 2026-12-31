@@ -1,15 +1,9 @@
+import { FigureRig, ShotCamera, PhotoCrop, Samples } from "./rig.js";
 import { z } from "zod";
 const unit = z.number().min(0).max(1),
   side = z.int().positive().max(25000000),
   hash = z.string().regex(/^[a-f0-9]{64}$/),
   count = z.int().min(1).max(3);
-const joint = z.strictObject({
-  x: unit,
-  y: unit,
-  confidence: unit,
-  visible: z.boolean(),
-  edited: z.boolean(),
-});
 export const bones = [
   [0, 1],
   [1, 2],
@@ -50,12 +44,13 @@ export const bones = [
 const figure = z.strictObject({
   id: z.uuid(),
   label: z.enum(["A", "B", "C"]),
-  joints: z.array(joint.nullable()).length(33),
+  rig: FigureRig,
 });
-export const PoseScene = z
+export const DraftScene = z
   .strictObject({
-    version: z.literal(1),
-    fit: z.literal("contain"),
+    version: z.literal(2),
+    camera: ShotCamera,
+    photoCrop: PhotoCrop.optional(),
     width: side,
     height: side,
     origin: z.discriminatedUnion("kind", [
@@ -76,24 +71,23 @@ export const PoseScene = z
       .strictObject({ left: unit, right: unit, top: unit, bottom: unit })
       .refine((r) => r.left < r.right && r.top < r.bottom)
       .optional(),
-    figures: z.array(figure).min(1).max(3),
-    order: z.array(z.uuid()).min(1).max(3),
+    figures: z.array(figure).max(3),
   })
   .refine(
-    ({ width, height, figures, order, expectedCount }) =>
+    ({ width, height, figures, camera, origin, photoCrop: c }) =>
       width * height <= 25000000 &&
-      (!expectedCount || expectedCount === figures.length) &&
-      order.length === figures.length &&
-      new Set(order).size === order.length &&
       new Set(figures.map((f) => f.id)).size === figures.length &&
       new Set(figures.map((f) => f.label)).size === figures.length &&
-      figures.every(
-        (f) =>
-          order.includes(f.id) &&
-          [11, 12, 23, 24].every((i) => f.joints[i]?.visible),
-      ),
-    "Check torso joints, figure identities and depth order.",
+      (origin.kind === "photo"
+        ? !!c && c.left + c.size <= width && c.top + c.size <= height
+        : camera.mode === "custom" && c === undefined),
+    "Check figure identities and photo crop.",
   );
+export const PoseScene = DraftScene.refine(
+  ({ figures, expectedCount }) =>
+    figures.length > 0 && (!expectedCount || figures.length === expectedCount),
+  "Check the number of figures.",
+);
 export type PoseScene = z.infer<typeof PoseScene>;
 const direction = z
   .string()
@@ -102,9 +96,9 @@ const direction = z
   .max(120)
   .regex(/^[^\r\n]+$/)
   .optional();
-export const Mapped = z
+export const PoseDraft = z
   .strictObject({
-    scene: PoseScene,
+    scene: DraftScene,
     bindings: z
       .array(
         z.strictObject({
@@ -120,15 +114,18 @@ export const Mapped = z
             .optional(),
         }),
       )
-      .min(1)
       .max(3),
   })
   .refine(
     ({ scene, bindings: b }) =>
-      b.length === scene.figures.length &&
+      new Set(b.map((x) => x.figureId)).size === b.length &&
       new Set(b.map((x) => x.characterAssetId)).size === b.length &&
-      scene.figures.every((f) => b.some((x) => x.figureId === f.id)),
+      b.every((x) => scene.figures.some((f) => f.id === x.figureId)),
   );
+export type PoseDraft = z.infer<typeof PoseDraft>;
+export const Mapped = PoseDraft.safeExtend({ scene: PoseScene }).refine(
+  ({ scene, bindings }) => scene.figures.length === bindings.length,
+);
 export type Mapped = z.infer<typeof Mapped>;
 const rect = z.strictObject({
   left: z.int().nonnegative(),
@@ -136,52 +133,139 @@ const rect = z.strictObject({
   width: side,
   height: side,
 });
-export const BOARD_RENDERER = "composition-v8";
-export const Board = z.strictObject({
-  kind: z.literal("board"),
-  preparedHash: hash,
-  width: side,
-  height: side,
-  renderer: z.literal(BOARD_RENDERER),
-  geometryHash: hash,
-  guide: rect,
-  scale: z.number().positive(),
-  offsetX: z.number(),
-  offsetY: z.number(),
-  k: z.number().positive(),
-  cells: z.array(rect).min(1).max(3),
-  targets: z
-    .array(
-      z.strictObject({
-        figureId: z.uuid(),
-        points: z
-          .array(z.tuple([z.number(), z.number()]).nullable())
-          .length(33),
-      }),
-    )
-    .min(1)
-    .max(3),
+export const BOARD_RENDERER = "composition-v9";
+const endpoint = z.strictObject({
+  figureId: z.uuid(),
+  joint: z.union([z.literal(11), z.literal(12), z.literal(15), z.literal(16)]),
 });
+export const Board = z
+  .strictObject({
+    kind: z.literal("board"),
+    preparedHash: hash,
+    width: side,
+    height: side,
+    renderer: z.literal(BOARD_RENDERER),
+    geometryHash: hash,
+    guide: rect,
+    scale: z.number().positive(),
+    offsetX: z.number(),
+    offsetY: z.number(),
+    k: z.number().positive(),
+    cells: z.array(rect).min(1).max(3),
+    contacts: z
+      .array(
+        z.strictObject({
+          kind: z.enum(["clasp", "shoulder"]),
+          a: endpoint,
+          b: endpoint,
+          visible: endpoint,
+        }),
+      )
+      .max(36),
+    targets: z
+      .array(
+        z.strictObject({
+          figureId: z.uuid(),
+          depth: z.array(z.number().nullable()).length(33),
+          visibility: z
+            .array(z.enum(["visible", "occluded", "outside", "hidden"]))
+            .length(33),
+          segments: z
+            .array(z.tuple([z.number(), z.number(), z.number(), z.number()]))
+            .max(bones.length),
+          shirt: z.boolean(),
+          trousers: z.boolean(),
+          points: z
+            .array(z.tuple([z.number(), z.number()]).nullable())
+            .length(33),
+        }),
+      )
+      .min(1)
+      .max(3),
+  })
+  .refine((b) => {
+    const { width, height, k, targets, cells, guide } = b,
+      side = width / k;
+    if (
+      !Number.isFinite(side) ||
+      side <= 0 ||
+      width !== height ||
+      width * height > 25000000 ||
+      guide.left ||
+      guide.top ||
+      guide.width !== width ||
+      guide.height !== height ||
+      cells.length !== targets.length ||
+      new Set(targets.map((t) => t.figureId)).size !== targets.length
+    )
+      return false;
+    if (
+      !cells.every(
+        (c) => c.left + c.width <= width && c.top + c.height <= height,
+      )
+    )
+      return false;
+    if (
+      !targets.every(
+        (t) =>
+          t.points.every((p, i) =>
+            p
+              ? (t.visibility[i] === "visible" ||
+                  t.visibility[i] === "occluded") &&
+                p.every((x) => x >= 0 && x < side) &&
+                t.depth[i] != null &&
+                t.depth[i]! >= 0.01 &&
+                t.depth[i]! <= 100
+              : (t.visibility[i] === "outside" ||
+                  t.visibility[i] === "hidden") &&
+                t.depth[i] === null,
+          ) &&
+          t.segments.every((s) =>
+            s.every((n) => n >= -1e-6 && n <= side + 1e-6),
+          ),
+      )
+    )
+      return false;
+    return b.contacts.every(
+      ({ a, b, kind, visible }) =>
+        a.figureId !== b.figureId &&
+        a.joint >= 15 &&
+        visible.joint >= 15 &&
+        (kind === "clasp" ? b.joint >= 15 : b.joint <= 12) &&
+        [a, b].every(
+          (e) =>
+            targets.find((t) => t.figureId === e.figureId)?.points[e.joint],
+        ) &&
+        [a, b].some(
+          (e) => e.joint === visible.joint && e.figureId === visible.figureId,
+        ),
+    );
+  });
 export type Board = z.infer<typeof Board>;
 
 export const PoseRequest = z.strictObject({
   assetId: z.uuid(),
   expectedCount: count.optional(),
 });
-export const Candidates = z.array(z.array(joint.nullable()).length(33)).max(4);
-export const Extraction = z.strictObject({
-  width: side,
-  height: side,
-  origin: z.strictObject({
-    kind: z.literal("photo"),
-    assetId: z.uuid(),
-    hash,
-    detectorRevision: z.string(),
-  }),
-  candidates: z
-    .array(figure.pick({ id: true, joints: true }))
-    .min(1)
-    .max(4),
-  warnings: z.array(z.string()),
-});
+export const Candidates = z.array(Samples).max(4);
+export const Extraction = z
+  .strictObject({
+    width: side,
+    height: side,
+    origin: z.strictObject({
+      kind: z.literal("photo"),
+      assetId: z.uuid(),
+      hash,
+      detectorRevision: z.string(),
+    }),
+    candidates: z
+      .array(z.strictObject({ id: z.uuid(), joints: Samples }))
+      .max(4),
+    warnings: z.array(z.string()),
+  })
+  .refine(
+    (e) =>
+      e.width * e.height <= 25000000 &&
+      new Set(e.candidates.map((c) => c.id)).size === e.candidates.length,
+  );
 export type Extraction = z.infer<typeof Extraction>;

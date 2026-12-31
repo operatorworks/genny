@@ -1,9 +1,16 @@
+import { projectScene, landmarks, distance } from "@genny/pose3d";
 import { expect, test } from "vitest";
 import {
   scratch,
   template,
   assign,
   move,
+  layer,
+  detected,
+  equivalent,
+  resizeRig,
+  separatedHands,
+  turn,
   transition,
   type History,
 } from "../../apps/web/src/poseDraft.js";
@@ -14,9 +21,8 @@ test.each([2, 3])("binding and approval profile for %i people", (n) => {
   for (const label of (["B", "C"] as const).slice(0, n - 1)) {
     const f = template(label);
     m.scene.figures.push(f);
-    m.scene.order.push(f.id);
   }
-  for (const id of m.scene.order) m = assign(m, id, crypto.randomUUID());
+  for (const { id } of m.scene.figures) m = assign(m, id, crypto.randomUUID());
   const [first, other] = m.bindings;
   first.overrides = { hair: "silver" };
   const swapped = assign(m, other.figureId, first.characterAssetId);
@@ -24,6 +30,9 @@ test.each([2, 3])("binding and approval profile for %i people", (n) => {
     swapped.bindings.find((b) => b.figureId === other.figureId)?.overrides
       ?.hair,
   ).toBe("silver");
+  expect(equivalent(m, swapped)).toBe(false);
+  const restored = assign(swapped, first.figureId, first.characterAssetId);
+  expect(equivalent(m, restored)).toBe(true);
   const draft = {
     model: turbo as typeof turbo,
     character: [],
@@ -55,12 +64,63 @@ test.each([2, 3])("binding and approval profile for %i people", (n) => {
     expect(!!g.command).toBe(model === turbo && count === 1 && available);
   }
 });
-test("whole figure stops at the edge and history stays bounded", () => {
+test("drag beyond the shot, layer along the shot ray, and undo empty drafts", () => {
   let h: History = { now: scratch(), past: [] };
-  const f = h.now.scene.figures[0];
-  const moved = move(f, -1, 1, 0);
-  expect(Math.max(...moved.joints.map((p) => p?.x ?? 0))).toBe(1);
-  expect(moved.id).toBe(f.id);
+  const { scene } = h.now,
+    f = scene.figures[0],
+    rig = f.rig;
+  const before = projectScene(scene)[0].points;
+  const moved = move(rig, -1, scene, 512, 0);
+  f.rig = moved.rig;
+  expect(projectScene(scene)[0].points.every((p) => p.outside)).toBe(true);
+  f.rig = layer(rig, scene.camera, 0.75);
+  for (const [i, p] of projectScene(scene)[0].points.entries()) {
+    expect(p.x).toBeCloseTo(before[i].x, 6);
+    expect(p.y).toBeCloseTo(before[i].y, 6);
+    expect(p.depth).toBeLessThan(before[i].depth);
+  }
+  const empty = detected({
+    width: 200,
+    height: 300,
+    candidates: [],
+    warnings: [],
+    origin: {
+      kind: "photo",
+      assetId: crypto.randomUUID(),
+      hash: "0".repeat(64),
+      detectorRevision: "fixture",
+    },
+  });
+  h = transition(transition(h, empty), scratch());
+  expect(h.past.at(-1)?.scene.figures).toHaveLength(0);
   for (let i = 0; i < 50; i++) h = transition(h, scratch());
   expect(h.past).toHaveLength(40);
+});
+test("limb bends preserve endpoints and head attachments stay rigid", () => {
+  const { scene } = scratch(),
+    rig = scene.figures[0].rig,
+    p = landmarks(rig);
+  const q = landmarks(move(rig, 13, scene, 100, -10).rig);
+  expect(distance(q[15], p[15])).toBeLessThan(0.00001);
+  expect(distance(q[13], p[13])).toBeGreaterThan(0.01);
+  const rotated = landmarks(turn(rig, "Head", Math.PI / 3));
+  expect(distance(rotated[0], p[0])).toBeGreaterThan(0.05);
+  expect(distance(rotated[0], rotated[9])).toBeCloseTo(distance(p[0], p[9]), 6);
+});
+test("anchor and layer corrections keep their reference points and distinguish a false clasp", () => {
+  const { scene } = scratch();
+  const [a] = scene.figures;
+  const resized = resizeRig(a.rig, 0, 1.75);
+  expect(distance(landmarks(resized)[0], landmarks(a.rig)[0])).toBeLessThan(
+    1e-8,
+  );
+  expect(layer(a.rig, scene.camera, 0.001).scale).toBe(0.1);
+  expect(layer(a.rig, scene.camera, 100).scale).toBe(5);
+  const b = template("B");
+  scene.figures.push(b);
+  expect(separatedHands(scene)).toBe(false);
+  b.rig = layer(b.rig, scene.camera, 1.3);
+  expect(separatedHands(scene)).toBe(true);
+  for (const i of [15, 16]) b.rig.slots[i].hidden = true;
+  expect(separatedHands(scene)).toBe(false);
 });

@@ -1,7 +1,9 @@
 import { origin } from "../fixtureOrigin.js";
 import { expect, test } from "@playwright/test";
 import { Batch, type Asset } from "@genny/contracts";
-import { portraits, scene } from "../fixtures/scene.js";
+import { createHash } from "node:crypto";
+import { projectScene } from "@genny/pose3d";
+import { portraits } from "../fixtures/scene.js";
 test.use({ extraHTTPHeaders: { "x-genny-owner": "fixture" } });
 test("pose assignments, review invalidation, approved frame and Repeat", async ({
   request,
@@ -50,13 +52,36 @@ test("pose assignments, review invalidation, approved frame and Repeat", async (
   expect(
     await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
   ).toBeLessThanOrEqual(1);
+  const position = await dialog.getByLabel("Shot position").innerText();
   await click("Use pose");
+  const prepared = page.waitForResponse((r) => r.url().endsWith("/preview"));
   await click("Review pose");
+  const response = await prepared;
+  expect(response.ok()).toBeTruthy();
+  const command = response.request().postDataJSON();
+  const projections = projectScene(command.draft.mapped.scene);
+  const { x, y } = projections[2].points[15];
+  expect(position).toContain("X " + x.toFixed(2) + " · Y " + y.toFixed(2));
+  const { mapped } = await response.json();
+  expect(mapped.targets[2].points[15]).toEqual([
+    expect.closeTo(x, 1),
+    expect.closeTo(y, 1),
+  ]);
+
   await expect(page.getByAltText("Prepared pose frame")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Generate pose (1)" }),
   ).toBeDisabled();
   await page.getByLabel("Approve this frame and prompt").check();
+  await click("Edit pose");
+  await dialog.getByText("Inspection controls").click();
+  await click("Orbit left");
+  await click("Pan right");
+  await click("Zoom in");
+  await click("Front / back");
+  await dialog.getByLabel("Mannequin", { exact: true }).uncheck();
+  await click("Use pose");
+  await expect(page.getByLabel("Approve this frame and prompt")).toBeChecked();
   await page.getByRole("link", { name: "Library", exact: true }).click();
   const apply = page.getByRole("button", { name: new RegExp(title) });
   page.once("dialog", (d) => d.dismiss());
@@ -95,24 +120,20 @@ test("detector failure keeps scratch, count correction, keyboard and touch", asy
   await click("Pose");
   await click("Add figure");
   const dialog = page.getByRole("dialog");
-  const canvas = dialog.locator("svg");
-  const viewport = dialog.locator(".pose-scroll");
-  await expect(viewport).toBeInViewport({ ratio: 0.98 });
-  expect(
-    await viewport.evaluate((el) => el.scrollHeight - el.clientHeight),
-  ).toBeLessThanOrEqual(1);
-  await dialog.getByRole("slider", { name: "Zoom" }).fill("2");
-  expect(
-    await viewport.evaluate((el) => el.scrollHeight - el.clientHeight),
-  ).toBeGreaterThan(0);
-  await dialog.getByRole("slider", { name: "Zoom" }).fill("1");
-  const joint = canvas.locator("g").last().locator("circle").first();
-  const before = Number(await joint.getAttribute("cx"));
+  const shot = dialog.getByRole("group", { name: "Shot", exact: true }),
+    inspect = dialog.getByRole("group", { name: "Inspect", exact: true });
+  await shot.scrollIntoViewIfNeeded();
+  await expect(shot).toBeInViewport();
+  await expect(inspect).toBeInViewport();
+  const joint = shot.getByRole("button", { name: /B · Left shoulder/ });
   await dialog
     .getByRole("combobox", { name: "Move", exact: true })
-    .selectOption("0");
+    .selectOption("11");
+  const pos = dialog.getByLabel("Shot position");
+  const xValue = async () => Number((await pos.innerText()).split(" ")[1]);
+  const before = await xValue();
   await page.getByRole("button", { name: "Nudge ←" }).press("Enter");
-  await expect(joint).toHaveAttribute("cx", String(before - 1));
+  await expect.poll(xValue).toBeCloseTo(before - 1, 1);
   await joint.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const box = (await joint.boundingBox())!,
     x = box.x + box.width / 2,
@@ -134,10 +155,10 @@ test("detector failure keeps scratch, count correction, keyboard and touch", asy
     await page.mouse.move(x - 25, y);
     await page.mouse.up();
   }
-  await expect
-    .poll(async () => Number(await joint.getAttribute("cx")))
-    .toBeLessThan(before - 10);
-  const after = await joint.getAttribute("cx");
+  await expect.poll(xValue).toBeLessThan(before - 10);
+  await click("Undo");
+  expect(await xValue()).toBeCloseTo(before - 1, 1);
+  const after = await pos.innerText();
   let attempts = 0;
   await page.route("**/api/v1/pose/extract", async (route) => {
     attempts++;
@@ -153,7 +174,7 @@ test("detector failure keeps scratch, count correction, keyboard and touch", asy
     buffer: (await portraits())[0],
   });
   await expect(dialog.getByText("Try another photo")).toBeVisible();
-  await expect(joint).toHaveAttribute("cx", after!);
+  await expect(pos).toHaveText(after);
   expect(attempts).toBe(1);
 });
 test("Undo and Reset sync the pose photo, warnings and availability", async ({
@@ -179,7 +200,9 @@ test("Undo and Reset sync the pose photo, warnings and availability", async ({
   await page.route("**/api/v1/pose/extract", async (route) => {
     const { assetId } = route.request().postDataJSON();
     attempts.push(assetId);
-    const { id, joints } = scene(48, 64, 1).figures[0];
+    const id = crypto.randomUUID(),
+      joints = Array(33).fill(null);
+    joints[0] = { x: 0.5, y: 0.4, confidence: 0.95 };
     await route.fulfill({
       json: {
         width: 48,
@@ -202,7 +225,9 @@ test("Undo and Reset sync the pose photo, warnings and availability", async ({
   await click("Pose");
   const dialog = page.getByRole("dialog");
   const source = dialog.getByRole("combobox", { name: "Pose photo" });
-  const canvas = dialog.locator("svg image");
+  const canvas = dialog
+    .getByRole("group", { name: "Shot", exact: true })
+    .locator("image");
   const extract = async (asset: Asset) => {
     await source.selectOption(asset.id);
     await click("Extract pose");
@@ -268,4 +293,225 @@ test("choosing the comparison tile as the primary result resets Compare", async 
   await expect(dialog.getByAltText("Full result")).toHaveAttribute("src", src);
   await expect(compare).toHaveValue("");
   await expect(dialog.getByAltText("Comparison")).toHaveCount(0);
+});
+
+test("photo-first recovery, crop, offscreen edits and custom framing survive review", async ({
+  page,
+  request,
+}, info) => {
+  const refs: Asset[] = [];
+  const files = await portraits();
+  for (const [i, role] of ["pose", "character"].entries()) {
+    const res = await request.post("/api/v1/assets", {
+      headers: { origin },
+      multipart: {
+        role,
+        name: "Framing " + info.project.name + " " + role,
+        file: { name: "image.png", mimeType: "image/png", buffer: files[i] },
+      },
+    });
+    expect(res.ok()).toBeTruthy();
+    refs.push(await res.json());
+  }
+  const [source, person] = refs;
+  const hash = createHash("sha256")
+    .update(await (await request.get(source.imageUrl)).body())
+    .digest("hex");
+  const joints = Array(33).fill(null);
+  joints[0] = { x: 0.5, y: 0.5, confidence: 0.99 };
+  let attempts = 0;
+  await page.route("**/api/v1/pose/extract", async (r) => {
+    attempts++;
+    if (attempts === 1)
+      return r.fulfill({ status: 503, json: { message: "Try again" } });
+    await r.fulfill({
+      json: {
+        width: 48,
+        height: 64,
+        origin: {
+          kind: "photo",
+          hash,
+          assetId: source.id,
+          detectorRevision: "fixture",
+        },
+        candidates: attempts === 2 ? [] : [{ id: crypto.randomUUID(), joints }],
+        warnings: [],
+      },
+    });
+  });
+  page.on("dialog", (d) => d.accept());
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const shot = dialog.getByRole("group", { name: "Shot", exact: true }),
+    inspect = dialog.getByRole("group", { name: "Inspect", exact: true });
+  const photo = shot.locator("image");
+  await click("Pose");
+  await dialog
+    .getByRole("combobox", { name: "Pose photo", exact: true })
+    .selectOption(source.id);
+  await click("Extract pose");
+  await click("Retry");
+  await expect(photo).toHaveAttribute("href", source.imageUrl);
+  await expect(dialog.getByRole("button", { name: "Use pose" })).toBeDisabled();
+  await click("Add mannequin to this photo");
+  await expect(dialog.getByLabel("Shot position")).toContainText(
+    "X 256.00 · Y 256.00",
+  );
+  await click("Undo");
+  await expect(
+    dialog.getByRole("button", { name: "Add mannequin to this photo" }),
+  ).toBeVisible();
+  await click("Extract pose");
+  await expect(
+    shot.getByRole("button", { name: "A · Nose", exact: true }),
+  ).toBeVisible();
+  await click("Crop photo");
+  await dialog.getByLabel("Crop size").fill("16");
+  await dialog.getByLabel("Crop left").fill("16");
+  await dialog.getByLabel("Crop top").fill("24");
+  await click("Done cropping");
+  await dialog
+    .getByRole("combobox", { name: "Move", exact: true })
+    .selectOption("15");
+  await expect(dialog.getByLabel("Shot position")).toContainText(
+    "Outside shot",
+  );
+  await click("Focus");
+  await expect(
+    inspect.getByRole("button", { name: /A · Left wrist/ }),
+  ).toBeVisible();
+  await click("Bend right");
+  await click("Depth nearer");
+  await click("Flip bend");
+  await click("Undo");
+  await click("Fit all");
+  const checkbox = (name: string) =>
+    dialog.getByRole("checkbox", { name, exact: true });
+  await checkbox("Skeleton").uncheck();
+  await expect(shot.getByRole("button")).toHaveCount(0);
+  await expect(checkbox("Mannequin")).toBeChecked();
+  await checkbox("Photo").uncheck();
+  await expect(photo).toHaveCount(0);
+  await checkbox("Photo").check();
+  await checkbox("Skeleton").check();
+  await click("Use custom shot");
+  await expect(photo).toHaveCount(0);
+  await click("Undo");
+  await expect(photo).toHaveCount(1);
+  await click("Use custom shot");
+  await click(person.name);
+  await click("Use pose");
+  await click("Edit pose");
+  await expect(photo).toHaveCount(0);
+  await click("Match photo");
+  await click("Crop photo");
+  for (const [label, n] of [
+    ["size", 16],
+    ["left", 16],
+    ["top", 24],
+  ] as const)
+    await expect(dialog.getByLabel("Crop " + label)).toHaveValue(String(n));
+  await click("Done cropping");
+  await click("Undo");
+  await click("Use pose");
+  const wait = page.waitForResponse((r) => r.url().endsWith("/preview"));
+  await click("Review pose");
+  const preview = await wait;
+  expect(preview.ok()).toBeTruthy();
+  const mapped = preview.request().postDataJSON().draft.mapped;
+  expect(mapped.scene.camera.mode).toBe("custom");
+  expect(mapped.scene.photoCrop).toEqual({ left: 16, top: 24, size: 16 });
+  await page.getByLabel("Approve this frame and prompt").check();
+  await click("Generate pose (1)");
+  await expect(page.locator(".photo")).toHaveCount(1, { timeout: 15000 });
+  await click("Result options");
+  await page.getByLabel("Compare", { exact: true }).selectOption("overlay");
+  await expect(page.locator(".comparison svg line").first()).toBeVisible();
+  await expect(page.locator(".comparison svg image")).toHaveCount(0);
+});
+
+test("inspection gestures stay local, and cancelling a joint gesture preserves the draft", async ({
+  page,
+}, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Pose");
+  const dialog = page.getByRole("dialog");
+  const inspect = dialog.getByRole("group", { name: "Inspect", exact: true });
+  const position = dialog.getByLabel("Shot position");
+  await expect(
+    dialog.getByRole("button", { name: "Use custom shot" }),
+  ).toBeEnabled();
+  await inspect.scrollIntoViewIfNeeded();
+  const wrist = inspect.getByRole("button", { name: /A · Left wrist/ });
+  const x = async () => (await wrist.boundingBox())!.x;
+  const initial = await position.innerText(),
+    before = await x(),
+    viewport = (await inspect.boundingBox())!;
+  const sx = viewport.x + viewport.width * 0.18,
+    sy = viewport.y + viewport.height * 0.18;
+  if (info.project.name === "phone") {
+    const c = await page.context().newCDPSession(page);
+    const touch = (
+      type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel",
+      points: number[][],
+    ) =>
+      c.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+      });
+    const box = (await wrist.boundingBox())!,
+      wx = box.x + box.width / 2,
+      wy = box.y + box.height / 2;
+    await touch("touchStart", [[wx, wy]]);
+    await touch("touchMove", [[wx - 25, wy]]);
+    await touch("touchCancel", []);
+    await expect.poll(x).toBeCloseTo(before, 1);
+    await touch("touchStart", [[wx, wy]]);
+    await touch("touchMove", [[wx - 10, wy]]);
+    await touch("touchStart", [
+      [wx - 10, wy],
+      [sx, sy],
+    ]);
+    await touch("touchMove", [
+      [wx + 10, wy],
+      [sx - 10, sy - 10],
+    ]);
+    await touch("touchEnd", []);
+  } else {
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx + 30, sy + 15, { steps: 3 });
+    await page.mouse.up();
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(sx + 55, sy + 22);
+    await page.mouse.up({ button: "right" });
+    await page.mouse.wheel(0, -60);
+  }
+  await expect
+    .poll(async () => Math.abs((await x()) - before))
+    .toBeGreaterThan(1);
+  await expect(position).toHaveText(initial);
+  await expect(
+    dialog.getByRole("button", { name: "Undo", exact: true }),
+  ).toBeDisabled();
+  await click("Use custom shot");
+  await expect(position).not.toHaveText(initial);
+  await click("Undo");
+  await expect(position).toHaveText(initial);
+  await dialog.locator("canvas").dispatchEvent("webglcontextlost");
+  await expect(dialog.getByText(/Shading unavailable/)).toBeVisible();
+  await click("Nudge ←");
+  await expect(position).not.toHaveText(initial);
+  await click("Retry shading");
+  await expect(
+    dialog.getByRole("button", { name: "Use custom shot" }),
+  ).toBeEnabled();
+  await expect(dialog.getByText(/Shading unavailable/)).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

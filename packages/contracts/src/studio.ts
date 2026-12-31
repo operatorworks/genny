@@ -204,6 +204,9 @@ export const RecipeSnapshot = z
     )
       return false;
     if (!m) return !s.characters && s.inputs.every((i) => i.kind === "asset");
+    const crop =
+      m.scene.camera.mode === "photo" ? m.scene.photoCrop : undefined;
+    if (m.scene.camera.mode === "photo" && !crop) return false;
     return (
       s.inputs.length === 1 &&
       b.kind === "board" &&
@@ -212,14 +215,20 @@ export const RecipeSnapshot = z
       s.instruction === undefined &&
       !!s.text.trim() &&
       s.characters?.length === m.bindings.length &&
+      b.width / b.k === s.settings.width &&
+      s.settings.height === s.settings.width &&
+      b.scale === (crop ? s.settings.width / crop.size : 1) &&
+      b.offsetX === (crop ? -crop.left * b.scale : 0) &&
+      b.offsetY === (crop ? -crop.top * b.scale : 0) &&
       b.cells.length === m.bindings.length &&
       b.targets.length === m.bindings.length &&
       new Set(s.characters.map((c) => c.hash)).size === m.bindings.length &&
       s.characters.every(
         ({ asset }, i) =>
           asset.role === "character" &&
-          asset.id === m.bindings[i].characterAssetId &&
-          b.targets[i].figureId === m.bindings[i].figureId,
+          asset.id === m.bindings[i]?.characterAssetId &&
+          b.targets[i]?.figureId === m.bindings[i]?.figureId &&
+          m.scene.figures[i]?.id === b.targets[i]?.figureId,
       )
     );
   });
@@ -287,7 +296,7 @@ export const StudioEvent = z.union([
 export type StudioEvent = z.infer<typeof StudioEvent>;
 export const Preview = z.strictObject({
   directives: RecipeSnapshot.shape.directives,
-  mapped: Board.extend({ png: z.base64() }).optional(),
+  mapped: Board.safeExtend({ png: z.base64() }).optional(),
   effectivePrompts: z.array(z.string()),
   remainingBytes: z.array(z.int().nonnegative()),
   revision: hash,
@@ -357,3 +366,4 @@ export const JobDetail = z.discriminatedUnion("kind", [
   }),
 ]);
 export type JobDetail = z.infer<typeof JobDetail>;
+export * from "./rig.js";

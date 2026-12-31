@@ -44,7 +44,7 @@ export class Store {
       const existing = new DatabaseSync(path, { readOnly: true });
       try {
         if (
-          ![0, 4].includes(
+          ![0, 5].includes(
             Number(existing.prepare("PRAGMA user_version").get()?.user_version),
           )
         )
@@ -67,7 +67,7 @@ export class Store {
       this.tx(() => {
         const version = this.db.prepare("PRAGMA user_version").get()!
           .user_version;
-        if (![0, 4].includes(Number(version)))
+        if (![0, 5].includes(Number(version)))
           throw new Error("Unsupported Genny database version");
         const migrate = (file: string) =>
           this.db.exec(
@@ -81,6 +81,7 @@ export class Store {
           migrate("002-prompt-reference.sql");
           migrate("003-reference-roles.sql");
           migrate("004-board.sql");
+          migrate("005-pose3d.sql");
         }
         if (this.db.prepare("PRAGMA foreign_key_check").get())
           throw Error("Inconsistent library references");

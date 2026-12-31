@@ -1,3 +1,4 @@
+import { projectScene } from "@genny/pose3d";
 import sharp from "sharp";
 import {
   BOARD_RENDERER,
@@ -19,10 +20,16 @@ import {
 
 type Point = [number, number];
 
-type Wrist = { figureId: string; joint: number; elbow: Point; wrist: Point };
+type Wrist = {
+  figureId: string;
+  joint: number;
+  elbow: Point;
+  wrist: Point;
+  depth: number;
+};
 const fail = () =>
   new Problem(422, "grip", "Review the grip positions and original portraits.");
-const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
 const brightness = ([r, g, b]: Color) => 0.299 * r + 0.587 * g + 0.114 * b;
 
 // Use a cheek on either side to avoid nose highlights and facial hair.
@@ -103,13 +110,43 @@ export async function planGripEdits(
     .raw()
     .toBuffer({ resolveWithObject: true });
   if (info.width !== 512 || info.height !== 512) throw fail();
+  const projected = projectScene(draft.mapped.scene, 512);
   const wrists: Wrist[] = [];
-  for (const { figureId, points } of board.targets)
+  for (const { figureId, points, depth, visibility } of board.targets) {
+    const signed = projected.find((p) => p.figureId === figureId)!.points;
     for (const joint of [15, 16]) {
       const wrist = points[joint],
-        elbow = points[joint - 2];
-      if (wrist && elbow) wrists.push({ figureId, joint, wrist, elbow });
+        d = depth[joint];
+      if (
+        !wrist ||
+        d === null ||
+        visibility[joint] === "hidden" ||
+        visibility[joint] === "outside"
+      )
+        continue;
+      const guide = [signed[joint - 2], signed[joint - 4]].find(
+        (p) => !p.clipped,
+      );
+      wrists.push({
+        figureId,
+        joint,
+        wrist,
+        depth: d,
+        elbow: guide ? [guide.x, guide.y] : wrist,
+      });
     }
+  }
+  type Endpoint = { figureId: string; joint: number };
+  const same = (a: Endpoint, b: Endpoint) =>
+    a.figureId === b.figureId && a.joint === b.joint;
+  const contact = (kind: "clasp" | "shoulder", a: Endpoint, b: Endpoint) =>
+    board.contacts.some(
+      (c) =>
+        c.kind === kind &&
+        ((same(a, c.a) && same(b, c.b)) || (same(a, c.b) && same(b, c.a))),
+    );
+  const fits = ([x, y]: Point) =>
+    [x, y].every((n) => n >= gripCropSize / 2 && n <= 512 - gripCropSize / 2);
   const describe = async <T extends { figureId: string; joint: number }>(
     w: T,
   ) => {
@@ -172,27 +209,32 @@ export async function planGripEdits(
   const used = new Set<Wrist>();
   for (const [i, a] of wrists.entries())
     for (const b of wrists.slice(i + 1)) {
-      if (a.figureId === b.figureId || distance(a.wrist, b.wrist) > 12)
-        continue;
+      if (!contact("clasp", a, b)) continue;
       if (used.has(a) || used.has(b)) throw fail();
       used.add(a);
       used.add(b);
       const center = locate(data, a.wrist, b.wrist);
+      if (!fits(center)) continue;
       const [left, right] = (
         await Promise.all([describe(a), describe(b)])
       ).sort((l, r) => l.elbow[0] - r.elbow[0]);
-      if (left.elbow[0] === right.elbow[0]) throw fail();
+      if (left.elbow[0] === right.elbow[0]) continue;
       // Match the visible knuckles to a portrait only when tones are
-      // distinct. Keep the board depth order for ambiguous matches.
-      const order = draft.mapped.scene.order;
+      // distinct. Use wrist depth for ambiguous matches.
+
       const visible = knuckles(data, ...center);
       const nearerLeft =
         visible !== undefined &&
         Math.abs(visible - left.level) < Math.abs(visible - right.level);
+      if (
+        (visible === undefined || Math.abs(left.level - right.level) <= 35) &&
+        left.depth === right.depth
+      )
+        continue;
       const front = (
         visible !== undefined && Math.abs(left.level - right.level) > 35
           ? nearerLeft
-          : order.indexOf(left.figureId) > order.indexOf(right.figureId)
+          : left.depth < right.depth
       )
         ? left
         : right;
@@ -237,7 +279,7 @@ export async function planGripEdits(
         .flatMap(({ figureId, points }) =>
           [11, 12].flatMap((joint) => {
             const point = points[joint];
-            return point && distance(w.wrist, point) <= 36
+            return point && contact("shoulder", w, { figureId, joint })
               ? [{ figureId, joint, point }]
               : [];
           }),
@@ -250,6 +292,7 @@ export async function planGripEdits(
         Math.round((w.wrist[0] + shoulder.point[0]) / 2),
         Math.round((w.wrist[1] + shoulder.point[1]) / 2),
       ];
+      if (!fits(center) || shoulder.point[0] === w.elbow[0]) continue;
       const direction = shoulder.point[0] < w.elbow[0] ? "left" : "right";
       const owners = [hand, shoulder].map(
         ({ figureId, joint, skin, sleeve }) => ({

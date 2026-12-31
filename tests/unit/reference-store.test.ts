@@ -25,14 +25,19 @@ function legacy(version: number) {
   return db;
 }
 
-test.each([1, 3])("leaves schema %i untouched", (version) => {
+test.each([1, 3, 4])("leaves schema %i untouched", (version) => {
   const db = legacy(Math.min(version, 2));
-  if (version === 3)
+  if (version >= 3)
     db.exec(
       readFileSync("apps/server/migrations/003-reference-roles.sql", "utf8"),
     );
+  if (version === 4)
+    db.exec(readFileSync("apps/server/migrations/004-board.sql", "utf8"));
   db.close();
+  const path = join(root, "genny.sqlite"),
+    before = readFileSync(path);
   expect(() => new Store(root)).toThrow(/fresh data root/);
+  expect(readFileSync(path)).toEqual(before);
   const reopened = legacy(0);
   try {
     expect(reopened.prepare("PRAGMA user_version").get()?.user_version).toBe(

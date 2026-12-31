@@ -73,7 +73,7 @@ describe("draft choices", () => {
   });
   it("copies general text into the mapped prompt and preserves pose assignments", () => {
     const m = scratch();
-    const mapped = assign(m, m.scene.order[0], person.id);
+    const mapped = assign(m, m.scene.figures[0].id, person.id);
     const pose: RecipeDraft = {
       model: turbo,
       character: [],

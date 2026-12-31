@@ -114,12 +114,11 @@ export async function prepare(
   return bytes;
 }
 
-function shoulderPositions(board: Board) {
-  return board.targets.map(({ figureId, points }) => {
-    const a = points[11]!,
-      b = points[12]!;
-    const x = ((a[0] + b[0]) * board.k) / 2;
-    const y = ((a[1] + b[1]) * board.k) / 2;
+function cellPositions(board: Board) {
+  return board.targets.map(({ figureId }, i) => {
+    const cell = board.cells[i];
+    const x = cell.left + cell.width / 2,
+      y = cell.top + cell.height / 2;
     const fraction = x / board.width;
     return {
       figureId,
@@ -130,7 +129,7 @@ function shoulderPositions(board: Board) {
   });
 }
 
-type Shoulder = ReturnType<typeof shoulderPositions>[number];
+type CellPosition = ReturnType<typeof cellPositions>[number];
 
 function relativePosition(
   values: number[],
@@ -145,27 +144,27 @@ function relativePosition(
 }
 
 function describePosition(
-  target: Shoulder,
-  positions: Shoulder[],
+  target: CellPosition,
+  positions: CellPosition[],
   colors: ReadonlyMap<string, string>,
-  hasChanges: boolean,
 ) {
   const { x, y, position, figureId } = target;
   const group = positions.filter((p) => p.position === position);
   const column = group.filter((p) => p.x === x);
   if (
-    hasChanges &&
     column.some(
       (p) =>
         p.y === y &&
         p.figureId !== figureId &&
-        colors.get(p.figureId) === colors.get(figureId),
+        (!colors.has(p.figureId) ||
+          !colors.has(figureId) ||
+          colors.get(p.figureId) === colors.get(figureId)),
     )
   )
     throw new Problem(
       422,
       "ambiguous_position",
-      "Separate overlapping shoulders before directing individual changes.",
+      "Separate overlapping figures before directing individual changes.",
     );
   const area = position === "center" ? "in the center" : "on the " + position;
   const horizontal = relativePosition(
@@ -188,39 +187,48 @@ export function compileMapped(
   profile: Pick<Profile, "maxPromptBytes">,
   { board, colors }: { board: Board; colors: ReadonlyMap<string, string> },
 ) {
-  const lines = [
-    "Retouch this rough photo composite into a seamless realistic photograph. Redraw touching hands as a relaxed natural grip with fingers curling around the other palm. Give the trousers realistic folds from the hips through the thighs. Blend the sleeves and shadows. Keep every person's exact face, hairstyle, body shape, clothing, position and pose. Keep the same framing and scale. Apply only the following changes.",
+  const instructions = [
+    "Retouch this rough photo composite into a seamless realistic photograph.",
   ];
+  if (board.contacts.some((c) => c.kind === "clasp"))
+    instructions.push(
+      "Redraw touching hands as a relaxed natural grip with fingers curling around the other palm.",
+    );
+  if (board.contacts.some((c) => c.kind === "shoulder"))
+    instructions.push(
+      "Keep the hand resting gently on the other person's shoulder.",
+    );
+  if (board.targets.some((t) => t.trousers))
+    instructions.push("Give the visible trousers realistic folds.");
+  instructions.push(
+    "Preserve each visible face, hairstyle, body shape, position and pose. Keep the same framing, scale, cropped limbs and overlap. Apply only the following changes.",
+  );
+  const lines = [instructions.join(" ")];
+  const garments = new Map<string, string>();
+  for (const { figureId, shirt } of board.targets) {
+    const color = colors.get(figureId);
+    if (shirt && color) garments.set(figureId, color);
+  }
   const directed = bindings.some(
     (b) => Object.keys(b.overrides ?? {}).length > 0,
   );
   if (directed) lines.push(freeText);
-  const positions = shoulderPositions(board);
+  const positions = cellPositions(board);
   for (const f of scene.figures) {
     const target = positions.find((p) => p.figureId === f.id)!;
     if (!directed) {
       lines.push(f.label + " (" + target.position + ")");
       continue;
     }
-    const color = colors.get(f.id);
-    if (!color)
-      throw new Problem(422, "portrait", "Review the missing portrait.");
+    const color = garments.get(f.id);
     const changes = Object.entries(
       bindings.find((b) => b.figureId === f.id)!.overrides ?? {},
     );
-    const location = describePosition(
-      target,
-      positions,
-      colors,
-      changes.length > 0,
-    );
-    const person = f.label + " (the " + location + " wearing " + color + ")";
+    const location = describePosition(target, positions, garments);
+    const person =
+      f.label + " (the " + location + (color ? " wearing " + color : "") + ")";
     if (changes.length === 0)
-      lines.push(
-        "Keep " +
-          person +
-          " exactly as shown, including their original face, hair, build and clothing.",
-      );
+      lines.push("Keep " + person + " exactly as shown.");
     else
       lines.push(
         "Change ONLY " +

@@ -1,3 +1,4 @@
+import { projectScene } from "@genny/pose3d";
 import assert from "node:assert/strict";
 import { createHash, randomUUID, randomInt } from "node:crypto";
 import {
@@ -39,14 +40,20 @@ export function arms({ scenes, changes }) {
       n = bindings.length;
     assert.equal(n, index < 3 ? 2 : 3);
     assert(bindings.every((b) => !b.overrides));
-    layouts.add(JSON.stringify(scene.figures.map((f) => f.joints)));
+    const projected = projectScene(scene);
+    layouts.add(
+      JSON.stringify(
+        scene.figures.map(({ rig: { slots, ...transforms } }) => transforms),
+      ),
+    );
     assert(Array.isArray(contacts) && contacts.length >= 2);
     for (const [i, f] of scene.figures.entries()) {
       assert(f.id === bindings[i].figureId && f.label === "ABC"[i]);
       assert(
-        f.joints.filter(
+        projected[i].points.filter(
           (j, k) =>
-            j?.visible &&
+            !j.hidden &&
+            !j.outside &&
             [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].includes(k),
         ).length >= 6,
       );
@@ -56,7 +63,9 @@ export function arms({ scenes, changes }) {
       assert(
         Number.isInteger(i) &&
           Number.isInteger(j) &&
-          scene.figures[i]?.joints[j]?.visible,
+          projected[i]?.points[j] &&
+          !projected[i].points[j].hidden &&
+          !projected[i].points[j].outside,
       );
     function add(name, swap = false, edits = []) {
       const c = structuredClone(command),
@@ -102,7 +111,7 @@ export function gradeArm(arm, board, side, row) {
         (k) => typeof row[k] === "boolean",
       ),
   );
-  const scores = board.targets.map(({ figureId, points }, i) => {
+  const scores = board.targets.map(({ figureId, points, visibility }, i) => {
     const person = row.people[i],
       b = arm.command.draft.mapped.bindings[i];
     assert.equal(figureId, b.figureId);
@@ -111,18 +120,23 @@ export function gradeArm(arm, board, side, row) {
       typeof person.characterAssetId === "string" &&
         traits.every((t) => typeof person[t] === "string" && person[t].trim()),
     );
-    const visible = points.flatMap((p, j) => (p ? [j] : []));
+    const visible = points.flatMap((p, j) =>
+      p && visibility[j] === "visible" ? [j] : [],
+    );
     const hit = (j) => {
       const q = person.points[j],
         p = points[j];
       return (
+        p !== null &&
         Array.isArray(q) &&
         q.length === 2 &&
-        q.every((v) => Number.isFinite(v) && v >= 0 && v <= side) &&
+        q.every((v) => Number.isFinite(v) && v >= 0 && v < side) &&
         Math.hypot(q[0] - p[0], q[1] - p[1]) <= tolerance
       );
     };
-    const fraction = visible.filter(hit).length / visible.length;
+    const fraction = visible.length
+      ? visible.filter(hit).length / visible.length
+      : 0;
     const contact = arm.contacts.every(([person, j]) => person !== i || hit(j));
     const identity = person.characterAssetId === b.characterAssetId;
     const features = traits.every(
@@ -331,7 +345,7 @@ export async function runAssignments(session, cases, dir) {
   pin(dir + "/profile", profile);
   const records = [];
   // Freeze every arm before admitting any generation, including on resume.
-  for (const { command } of cases) {
+  for (const { command, contacts } of cases) {
     const p = Preview.parse(await api("preview", JSON.stringify(command)));
     assert(
       p.mapped &&
@@ -348,6 +362,17 @@ export async function runAssignments(session, cases, dir) {
         bytes.length <= profile.maxBytes &&
         profile.maxBytes === spec.maxBytes,
     );
+    for (const [i, j] of contacts)
+      assert(board.targets[i].points[j], "Missing required contact endpoint");
+    for (const target of board.targets)
+      assert(
+        target.visibility.filter(
+          (s, k) =>
+            s === "visible" &&
+            [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].includes(k),
+        ).length >= 6,
+        "Fewer than six visible major landmarks",
+      );
     records.push({
       payload: {
         command,

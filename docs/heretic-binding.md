@@ -1,6 +1,6 @@
 # Private Heretic assignment proof
 
-This is a candidate for a disposable Spark installation only. Schema 4 refuses version 1–3 databases. Keep the deployed data, socket, proxy route and installation untouched. Stop before editor integration or release until the owner grades every arm successfully.
+This is a candidate for a disposable Spark installation only. Schema 5 refuses version 1–4 databases. Keep the deployed data, socket, proxy route and installation untouched. Stop before editor integration or release until the owner grades every arm successfully.
 
 Use the [private benchmark window](reference-benchmark.md) and [accepted Turbo edit configuration](profiles.md). Require the operator's independently accepted edit cold report, matching discovery and revision, separate count-zero regression, masked inactive text service, current worker pin, shared lock, reserve and systemd containment. Record the absolute paths of the private data root, socket, profile configuration and executable and the disposable HTTPS origin privately. Verify the routes and isolation before starting. Upload individual licensed portraits of synthetic or consenting adults and any pose originals to the disposable library. Use the normalized hash and oriented dimensions for each photo origin. Never commit fixtures, prompts, images, monitor records or journals.
 
@@ -22,7 +22,15 @@ Run `node tests/heretic-binding.mjs score` with GENNY_ROLE_FIXTURES still set. I
 
 The initial board reproduced labels and the portrait strip and transferred identity between figures. The subsequent experiment replaces the strip with a full-size composition. It uses a front-facing, centered studio portrait of each adult, cropped from head to mid-thigh, with hands at the sides against a plain background. Shoulder height is about 36% of the frame and waist height about 80%. Use square character photos and a square qualified edit profile. Review the preview carefully. Arbitrary library framing, rotated bodies, missing hands and busy backgrounds have not been qualified.
 
-The renderer estimates build from sleeve width, projects head, torso and wrist texture onto the specified joints and supplies approximate clothed limbs. Heretic must turn the entire composition into a coherent image in one edit. The optional seat rectangle specifies normalized left, right, top of seat and floor height on the oriented canvas. It is drawn behind the figures. In these snapshots cells describe joint bounds in the physical frame. Never mix results from different renderer revisions or modify an active fixture. Keep the expected identities hidden while grading.
+Composition v9 rasterizes the same 3D surfaces shown in the editor. Facial and shirt texture comes from frontal portrait patches. Other surfaces use sampled colors. A guide for a seat sits behind the figures. A foreground guide covers them. Both use normalized coordinates in the final square. Cells bound the pixels each person owns. Visibility excludes covered points from scoring but preserves in-frame contact coordinates. The model receives one RGB image, without the pose source or editor controls. This guidance cannot guarantee accurate anatomy or identity.
+
+### Crop trial
+
+Use a separate private directory and the same disposable profile and isolation controls as the assignment proof. Before generating, freeze the approved commands, prepared bytes, prompt intent, ordered portrait hashes and seed. Keep the schema 4 baseline separate. Compare representable scenes with their v8 boards and original outputs. Document why a missing baseline cannot represent the shot. Record attempted and corrected detector fits separately.
+
+Use a private JSON array in order `face`, `waist`, `side`, `reach`, `cross`, `seated`, `trio`. Each record contains name, command, board, intent, seed, portraits (ordered SHA-256 hashes), output (SHA-256), attemptedFit, correctedFit and either baseline (board, intent, seed, portraits, output) or unsupportedReason. Place NAME.prepared.png, NAME.output.png and NAME.observed beside it. Keep these files owner-only outside the repository. Grade independently before inspecting projected targets. Include output hash, count, booleans crop, edgeExits, overlap, clean and noSwaps, and people in figure order. Each person has identityVisible, identity (portrait hash or null if unseen), and 33 points (output-pixel pairs or null). A person with no scorable landmarks requires explicit ownerSilhouetteAndEdges approval.
+
+Run `node tests/pose-crops.mjs /absolute/private/study.json`. Review the sibling .scores report, including pixel deltas against v8. Require every scene to pass, with at least 90% of each person's visible landmarks within 5% of the diagonal. Hold rollout on any failure. Keep full-body results separate.
 
 ## Offline detector feasibility
 

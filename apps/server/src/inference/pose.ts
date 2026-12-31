@@ -51,13 +51,11 @@ export async function extractPose(store: Store, body: unknown) {
       child.stdin?.on("error", () => {}).end(bytes);
     });
     const people = Candidates.parse(JSON.parse(raw));
-    if (!people.some((j) => j.some(Boolean)))
-      throw new Problem(
-        422,
-        "pose",
-        "No usable person found. Try another photo or start blank.",
-      );
     const warnings: string[] = [];
+    if (!people.length)
+      warnings.push(
+        "No person detected. Add a mannequin and place its head on the photo, or retry.",
+      );
     if (people.length > 3)
       warnings.push(
         "Four or more people detected. Remove extra candidates before assigning portraits.",
@@ -68,14 +66,10 @@ export async function extractPose(store: Store, body: unknown) {
           people.length +
           " people. Adjust figures or change the target.",
       );
-    if (
-      people.some((j) =>
-        [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].some(
-          (i) => (j[i]?.confidence ?? 0) < 0.75,
-        ),
-      )
-    )
+    if (people.some((joints) => joints.some((p) => !p || p.confidence < 0.75)))
       warnings.push("Check missing or low-confidence joints.");
+    if (people.some((joints) => joints.some((p) => p && !p.world)))
+      warnings.push("Some depth estimates use the mannequin template.");
     return Extraction.parse({
       width: asset.width,
       height: asset.height,
@@ -83,7 +77,7 @@ export async function extractPose(store: Store, body: unknown) {
         kind: "photo",
         assetId,
         hash,
-        detectorRevision: "mediapipe-0.10.18-full-f16-v1-5134a3aa",
+        detectorRevision: "mediapipe-0.10.18-full-f16-v1-5134a3aa-3d-v2",
       },
       candidates: people.map((joints) => ({ id: randomUUID(), joints })),
       warnings,

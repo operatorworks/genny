@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, vi } from "vitest";
@@ -10,7 +10,7 @@ import { routes } from "../../apps/server/src/routes.js";
 import { events } from "../../apps/server/src/events.js";
 import { saveAsset } from "../../apps/server/src/assets.js";
 import { EditProfiles, makeConfig } from "../fixtures/profiles.js";
-import { scene, portraits } from "../fixtures/scene.js";
+import { scene, portraits, clasp } from "../fixtures/scene.js";
 
 test.each([2, 3])(
   "approved scratch board reaches one real protocol request for %i people",
@@ -36,10 +36,10 @@ test.each([2, 3])(
     const post = (path: string, payload: object) =>
       app.inject({ method: "POST", url: "/api/v1/" + path, headers, payload });
     try {
+      writeFileSync(join(root, "mode"), "grip");
       const layout = scene(512, 512, count),
         photos = await portraits();
-      for (const [i, f] of layout.figures.entries())
-        f.joints[15]!.x = [0.5, 0.77, 0.29][i];
+      clasp(layout, 0, count === 2 ? 256 : 171, 206);
       const bindings: import("@genny/contracts").Mapped["bindings"] = [];
       for (const [i, f] of layout.figures.entries())
         bindings.push({
@@ -88,6 +88,8 @@ test.each([2, 3])(
         expect([asset.width, asset.height]).toEqual([64, 48]);
         const photoScene = {
           ...layout,
+          camera: { mode: "photo" as const },
+          photoCrop: { left: 8, top: 0, size: 48 },
           width: 64,
           height: 48,
           origin: {
@@ -107,10 +109,10 @@ test.each([2, 3])(
           });
         const result = Preview.parse((await preview()).json());
         expect(result.mapped?.targets[0].points[15]).toEqual([
-          256,
-          64 + 0.45 * 384,
+          expect.closeTo(256),
+          expect.closeTo(206),
         ]);
-        photoScene.width = 48;
+        photoScene.width = 60;
         expect((await preview()).statusCode).toBe(409);
       }
       const profile = await profiles.select(turbo, 1);

@@ -15,7 +15,7 @@ import { events } from "../../apps/server/src/events.js";
 import { routes } from "../../apps/server/src/routes.js";
 import { saveAsset } from "../../apps/server/src/assets.js";
 import { EditProfiles, makeConfig } from "../fixtures/profiles.js";
-import { scene, portraits } from "../fixtures/scene.js";
+import { scene, portraits, clasp } from "../fixtures/scene.js";
 // @ts-expect-error standalone Node harness
 import { run, score } from "../heretic-binding.mjs";
 // @ts-expect-error shared private journal
@@ -54,15 +54,18 @@ async function exerciseTrial(mode: "qualification" | "grip") {
       editReport = "a".repeat(64);
     const scenes = Array.from({ length: 6 }, (_, i) => {
       const layout = scene(512, 512, i < 3 ? 2 : 3);
-      layout.figures[0].joints[13]!.x = 0.2 + i * 0.05;
-      if (mode === "grip") {
-        if (i === 1) layout.figures[1].joints[15]!.x = 0.85;
-        if (i >= 3) layout.figures[2].joints[15]!.x = 0.9;
-      }
+      // Change the stance without moving the two required contact endpoints.
+      layout.figures[0].rig.rotations[25] = [
+        Math.sin(i * 0.025),
+        0,
+        0,
+        Math.cos(i * 0.025),
+      ];
+      clasp(layout, 0, i < 3 ? 256 : 171, 206);
       return {
         contacts: [
           [0, 15],
-          [1, 15],
+          [1, 16],
         ],
         command: {
           kind: "grid",
@@ -162,7 +165,7 @@ async function exerciseTrial(mode: "qualification" | "grip") {
       await trial();
       expect(
         readFileSync(join(root, "jobs.jsonl"), "utf8").trim().split("\n"),
-      ).toHaveLength(18);
+      ).toHaveLength(20);
       const base = file + ".grips",
         dir = base + "/details",
         scores: Record<string, { handIdentity: boolean }> = {};

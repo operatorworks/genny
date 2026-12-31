@@ -1,74 +1,107 @@
-import type { Mapped, PoseScene, Extraction } from "@genny/contracts";
+import {
+  Mapped,
+  type PoseScene,
+  type PoseDraft,
+  type Extraction,
+  chest,
+  neck,
+  type FigureRig,
+  type Quat,
+  type ShotCamera,
+} from "@genny/contracts";
+import {
+  wristRadius,
+  neutralRig,
+  square,
+  fitRig,
+  solveLimb,
+  axis,
+  compose,
+  projection,
+  add,
+  sub,
+  mul,
+  clamp,
+  landmarks,
+  type View,
+  type V,
+  projectScene,
+  distance,
+} from "@genny/pose3d";
+
 export type Figure = PoseScene["figures"][number];
 export const labels = ["A", "B", "C"] as const;
 export const names =
   "Nose|Left inner eye|Left eye|Left outer eye|Right inner eye|Right eye|Right outer eye|Left ear|Right ear|Left mouth|Right mouth|Left shoulder|Right shoulder|Left elbow|Right elbow|Left wrist|Right wrist|Left little finger|Right little finger|Left index|Right index|Left thumb|Right thumb|Left hip|Right hip|Left knee|Right knee|Left ankle|Right ankle|Left heel|Right heel|Left foot|Right foot".split(
     "|",
   );
-export function template(label: Figure["label"], x = 0.5): Figure {
-  const positions: Record<number, number[]> = {
-    0: [0, 0.13],
-    11: [0.08, 0.25],
-    12: [-0.08, 0.25],
-    13: [0.12, 0.39],
-    14: [-0.12, 0.39],
-    15: [0.14, 0.53],
-    16: [-0.14, 0.53],
-    23: [0.06, 0.53],
-    24: [-0.06, 0.53],
-    25: [0.07, 0.72],
-    26: [-0.07, 0.72],
-    27: [0.08, 0.91],
-    28: [-0.08, 0.91],
-  };
-  return {
-    id: crypto.randomUUID(),
-    label,
-    joints: names.map((_, i) =>
-      positions[i]
-        ? {
-            x: x + positions[i][0],
-            y: positions[i][1],
-            confidence: 1,
-            visible: true,
-            edited: true,
-          }
-        : null,
-    ),
-  };
+
+export type CustomCamera = Extract<ShotCamera, { mode: "custom" }>;
+export const initialCamera = (): CustomCamera => ({
+  mode: "custom",
+  position: [0, 0, 0],
+  orientation: [0, 0, 0, 1],
+  fov: 45,
+});
+export function template(
+  label: Figure["label"],
+  view: View = { camera: initialCamera(), width: 512, height: 512 },
+  x = 0.5,
+  anchor = -1,
+): Figure {
+  const rig = neutralRig();
+  const lens = projection(view, 512);
+  const point = pivot(rig, anchor);
+  rig.root = add(
+    rig.root,
+    sub(lens.world(x * 512, anchor < 0 ? 240 : 256, 2.4), point),
+  );
+  return { id: crypto.randomUUID(), label, rig };
 }
-export function scratch(): Mapped {
-  const f = template("A");
+export function scratch(): PoseDraft {
   return {
     scene: {
-      version: 1,
-      fit: "contain",
+      version: 2,
       width: 512,
       height: 512,
       origin: { kind: "manual" },
-      figures: [f],
-      order: [f.id],
+      camera: initialCamera(),
+      figures: [template("A")],
     },
     bindings: [],
   };
 }
-export function detected(e: Extraction, expectedCount?: number): Mapped {
+export function detected(
+  e: Extraction,
+  expectedCount?: number,
+  warnings: string[] = [],
+): PoseDraft {
   if (e.candidates.length > 3) throw Error("Remove extra candidates first.");
+  const { width, height, origin } = e;
   return {
     scene: {
-      version: 1,
-      fit: "contain",
-      width: e.width,
-      height: e.height,
-      origin: e.origin,
+      version: 2,
+      width,
+      height,
+      origin,
       expectedCount,
-      figures: e.candidates.map((f, i) => ({ ...f, label: labels[i] })),
-      order: e.candidates.map((f) => f.id),
+      photoCrop: square(width, height),
+      camera: { mode: "photo" },
+      figures: e.candidates.map(({ id, joints }, i) => {
+        const { rig, residual } = fitRig(joints, width, height);
+        if (residual > 12)
+          warnings.push(
+            "Check figure " +
+              labels[i] +
+              " against the photo. The estimated pose differs from detected joints.",
+          );
+        return { id, label: labels[i], rig };
+      }),
     },
     bindings: [],
   };
 }
-export function assign(m: Mapped, id: string, asset?: string): Mapped {
+export function assign(m: PoseDraft, id: string, asset?: string): PoseDraft {
   const current = m.bindings.find((b) => b.figureId === id),
     other = m.bindings.find((b) => b.characterAssetId === asset);
   if (current && current === other) return m;
@@ -77,25 +110,111 @@ export function assign(m: Mapped, id: string, asset?: string): Mapped {
   if (current && other) bindings.push({ ...current, figureId: other.figureId });
   return { ...m, bindings };
 }
-export function move(f: Figure, index: number, dx: number, dy: number): Figure {
-  const affected = f.joints.filter(
-    (p, i) => p && (index === -1 || i === index),
-  );
-  for (const p of affected)
-    if (p) {
-      dx = Math.max(-p.x, Math.min(1 - p.x, dx));
-      dy = Math.max(-p.y, Math.min(1 - p.y, dy));
-    }
-  return {
-    ...f,
-    joints: f.joints.map((p, i) =>
-      p && (index === -1 || i === index)
-        ? { ...p, x: p.x + dx, y: p.y + dy, edited: true }
-        : p,
-    ),
-  };
+
+export function limbEnd(index: number) {
+  if (index >= 13 && index <= 22) return index % 2 ? 15 : 16;
+  if (index >= 25 && index <= 32) return index % 2 ? 27 : 28;
 }
-export type History = { now: Mapped; past: Mapped[] };
-export function transition(h: History, next: Mapped, record = true): History {
-  return { now: next, past: record ? [...h.past.slice(-39), h.now] : h.past };
+export function pivot(rig: FigureRig, index: number) {
+  return index < 0 ? rig.root : landmarks(rig)[index];
+}
+export function move(
+  rig: FigureRig,
+  index: number,
+  view: View,
+  dx: number,
+  dy: number,
+  dz = 0,
+) {
+  const lens = projection(view, 512),
+    origin = pivot(rig, index),
+    p = lens.screen(lens.camera(origin));
+  if (p.clipped) return { rig, unreachable: true };
+  const target = lens.world(p.x + dx, p.y + dy, clamp(p.depth + dz, 0.01, 100)),
+    delta = sub(target, origin);
+  const end = limbEnd(index);
+  if (end !== undefined) {
+    const wrist = pivot(rig, end);
+    return index === end - 2
+      ? solveLimb(rig, end, wrist, 0, target)
+      : solveLimb(rig, end, add(wrist, delta));
+  }
+  const next = structuredClone(rig);
+  next.root = add(rig.root, delta);
+  if (next.root.some((v) => Math.abs(v) > 100))
+    return { rig, unreachable: true };
+  if (index >= 0) next.slots[index].provenance = "edited";
+  return { rig: next, unreachable: false };
+}
+// Change distance and physical scale by the same factor to preserve the shot.
+export function layer(rig: FigureRig, camera: ShotCamera, factor: number) {
+  const eye: V = camera.mode === "photo" ? [0, 0, 0] : camera.position;
+  return scaledAround(rig, eye, factor);
+}
+export function turn(
+  rig: FigureRig,
+  part: "Facing" | "Chest" | "Head",
+  angle: number,
+  vertical = false,
+) {
+  const next = structuredClone(rig);
+  const rotation: Quat = axis(vertical ? [1, 0, 0] : [0, 1, 0], angle);
+  if (part === "Facing") next.orientation = compose(rotation, next.orientation);
+  else {
+    const i = part === "Chest" ? chest : neck;
+    next.rotations[i] = compose(next.rotations[i], rotation);
+  }
+  return next;
+}
+export function separatedHands(scene: PoseScene) {
+  const projections = projectScene(scene);
+  const wrists = scene.figures
+    .flatMap(({ rig }, i) =>
+      [15, 16].map((index) => ({
+        i,
+        scale: rig.scale,
+        point: pivot(rig, index),
+        p: projections[i].points[index],
+      })),
+    )
+    .filter(({ p }) => !p.hidden && !p.outside);
+  return wrists.some((a, i) =>
+    wrists
+      .slice(i + 1)
+      .some(
+        (b) =>
+          a.i !== b.i &&
+          Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y) <= 12 &&
+          distance(a.point, b.point) > wristRadius * (a.scale + b.scale) + 0.02,
+      ),
+  );
+}
+export type History = { now: PoseDraft; past: PoseDraft[] };
+export function transition(h: History, next: PoseDraft): History {
+  if (next === h.now) return h;
+  return { now: next, past: [...h.past.slice(-39), h.now] };
+}
+
+// Binding order follows the last swap in the editor, but assignment identity is by figure.
+export function equivalent(a: Mapped, b: Mapped) {
+  function key(m: Mapped) {
+    const parsed = Mapped.parse(m);
+    parsed.bindings.sort((a, b) => a.figureId.localeCompare(b.figureId));
+    for (const binding of parsed.bindings)
+      if (!Object.values(binding.overrides ?? {}).some(Boolean))
+        delete binding.overrides;
+    return JSON.stringify(parsed);
+  }
+  return key(a) === key(b);
+}
+
+export function resizeRig(rig: FigureRig, index: number, factor: number) {
+  return scaledAround(rig, pivot(rig, index), factor);
+}
+function scaledAround(rig: FigureRig, point: V, factor: number) {
+  const scale = clamp(rig.scale * factor, 0.1, 5);
+  const root = add(point, mul(sub(rig.root, point), scale / rig.scale));
+  return root.some((n) => Math.abs(n) > 100) || rig.scale === scale
+    ? rig
+    : { ...rig, scale, root };
 }

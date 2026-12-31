@@ -1,25 +1,45 @@
 """Extract oriented, normalized joints with the offline CPU model."""
 import hashlib
 import json
+import math
 from pathlib import Path
 import sys
-
-import cv2
-import mediapipe as mp
-from mediapipe.tasks.python import vision
-import numpy as np
 
 MODEL_SHA256 = "5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1"
 
 
-def point(p):
-    confidence = min(p.visibility, p.presence)
-    if not (0 <= p.x <= 1 and 0 <= p.y <= 1 and .5 <= confidence <= 1):
+def point(p, world):
+    if not all(
+        v is not None and math.isfinite(v)
+        for v in (p.x, p.y, p.visibility, p.presence)
+    ):
         return None
-    return dict(x=p.x, y=p.y, confidence=confidence, visible=True, edited=False)
+    sample = dict(x=p.x, y=p.y, confidence=min(p.visibility, p.presence))
+    if world is not None and all(math.isfinite(v) for v in (world.x, world.y, world.z)):
+        sample["world"] = [world.x, world.y, world.z]
+    return sample
+
+
+def candidates(result):
+    poses = result.pose_landmarks
+    worlds = result.pose_world_landmarks or []
+    if len(poses) > 4 or (worlds and len(worlds) != len(poses)):
+        raise ValueError("Unexpected pose count")
+    people = []
+    for i, pose in enumerate(poses):
+        world = worlds[i] if worlds else None
+        if len(pose) != 33 or (world is not None and len(world) != 33):
+            raise ValueError("Unexpected landmark count")
+        people.append([point(p, world[j] if world else None) for j, p in enumerate(pose)])
+    return people
 
 
 def main(model):
+    import cv2
+    import mediapipe as mp
+    from mediapipe.tasks.python import vision
+    import numpy as np
+
     data = model.read_bytes()
     if mp.__version__ != "0.10.18" or hashlib.sha256(data).hexdigest() != MODEL_SHA256:
         raise RuntimeError("Unexpected MediaPipe installation or model")
@@ -34,8 +54,7 @@ def main(model):
         num_poses=4,
     )
     with vision.PoseLandmarker.create_from_options(options) as detector:
-        print(json.dumps([[point(p) for p in pose] for pose in detector.detect(image).pose_landmarks],
-                         allow_nan=False))
+        print(json.dumps(candidates(detector.detect(image)), allow_nan=False))
 
 
 if __name__ == "__main__":

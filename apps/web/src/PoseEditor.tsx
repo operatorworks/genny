@@ -1,21 +1,27 @@
-import { Mapped, Extraction, type Asset } from "@genny/contracts";
+import {
+  Mapped,
+  type PoseDraft,
+  Extraction,
+  type Asset,
+} from "@genny/contracts";
 import { useState, useRef, useEffect } from "react";
 import { api } from "./api.js";
 import { Dialog } from "./Dialog.js";
-import { PoseCanvas, colors } from "./PoseCanvas.js";
+import { PoseViews, colors } from "./PoseViews.js";
+import { FigureControls } from "./FigureControls.js";
+
 import {
   assign,
   detected,
   labels,
-  move,
+  equivalent,
   names,
   scratch,
   template,
   transition,
-  type Figure,
   type History,
 } from "./poseDraft.js";
-function sourceId({ scene: { origin } }: Mapped) {
+function sourceId({ scene: { origin } }: PoseDraft) {
   return origin.kind === "photo" ? origin.assetId : "";
 }
 export function PoseEditor({
@@ -31,11 +37,19 @@ export function PoseEditor({
   close: () => void;
   reload: () => void;
 }) {
+  const [unreachable, limit] = useState(false),
+    [anchor, place] = useState(0);
   const [collapsed, collapse] = useState(false);
   const [initial] = useState(() => value ?? scratch());
   const [history, set] = useState<History>({ now: initial, past: [] });
-  const [selection, select] = useState(initial.scene.figures[0].id),
+  const [selection, setSelection] = useState(
+      initial.scene.figures[0]?.id ?? "",
+    ),
     [joint, choose] = useState(15);
+  function select(id: string) {
+    setSelection(id);
+    limit(false);
+  }
   const [selectedPhoto, pick] = useState(sourceId(initial));
   const sources = assets.filter((a) => a.role === "pose" && !a.archived);
   const available = (assetId: string) => sources.some((a) => a.id === assetId);
@@ -54,48 +68,55 @@ export function PoseEditor({
   const { now: m, past } = history,
     { scene: s, bindings } = m;
   const f = s.figures.find((x) => x.id === selection) ?? s.figures[0],
-    id = f.id,
-    b = bindings.find((x) => x.figureId === id),
-    p = f.joints[joint];
+    id = f?.id ?? "",
+    b = bindings.find((x) => x.figureId === id);
   const photos = assets.filter((a) => !a.archived && a.role === "character");
   const get = (key: string) =>
     photos.find(
       (a) =>
         a.id === bindings.find((x) => x.figureId === key)?.characterAssetId,
     );
-  function change(next: Mapped, record = true) {
+  function change(next: PoseDraft) {
     if (busy || extra) return;
-    set((h) => transition(h, next, record));
+    set((h) => transition(h, next));
   }
   function update(patch: Partial<typeof s>) {
     change({ ...m, scene: { ...s, ...patch } });
   }
-  function figure(next: Figure, record = true) {
-    change(
-      {
-        ...m,
-        scene: {
-          ...s,
-          figures: s.figures.map((x) => (x.id === next.id ? next : x)),
-        },
-      },
-      record,
-    );
-  }
-  function syncSource(next: Mapped) {
+  function syncSource(next: PoseDraft) {
+    limit(false);
     pick(sourceId(next));
     report("");
     warn("");
     resolve(undefined);
   }
-  function replace(next: Mapped) {
+  function replace(next: PoseDraft) {
     syncSource(next);
-    select(next.scene.figures[0].id);
+    select(next.scene.figures[0]?.id ?? "");
     set((h) => transition(h, next));
+  }
+  function importPhoto(result: Extraction) {
+    const warnings = [...result.warnings];
+    const next = detected(result, s.expectedCount, warnings);
+    if (
+      s.origin.kind === "photo" &&
+      s.origin.assetId === result.origin.assetId &&
+      s.origin.hash === result.origin.hash &&
+      s.width === result.width &&
+      s.height === result.height
+    )
+      next.scene.photoCrop = s.photoCrop;
+    replace(next);
+    warn(warnings.join(" "));
   }
   function undo() {
     const previous = past[past.length - 1];
     syncSource(previous);
+    select(
+      previous.scene.figures.find((x) => x.id === id)?.id ??
+        previous.scene.figures[0]?.id ??
+        "",
+    );
     set({ now: previous, past: past.slice(0, -1) });
   }
   function discard() {
@@ -128,9 +149,10 @@ export function PoseEditor({
         await api("pose/extract", { assetId, expectedCount: s.expectedCount }),
       );
       if (token !== version.current) return;
-      if (result.candidates.length > 3) resolve(result);
-      else replace(detected(result, s.expectedCount));
-      warn(result.warnings.join(" "));
+      if (result.candidates.length > 3) {
+        resolve(result);
+        warn(result.warnings.join(" "));
+      } else importPhoto(result);
     } catch (e) {
       if (token === version.current) report((e as Error).message);
     } finally {
@@ -147,13 +169,15 @@ export function PoseEditor({
   const issue =
     s.origin.kind === "photo" && !available(s.origin.assetId)
       ? "Restore the original pose photo or extract a replacement."
-      : mismatch
-        ? "Match the requested count or choose Auto."
-        : s.figures.some((x) => !get(x.id))
-          ? "Assign a different portrait to each figure."
-          : !Mapped.safeParse(m).success
-            ? "Restore shoulders and hips and check directions."
-            : "";
+      : !s.figures.length
+        ? "Add a mannequin to start posing."
+        : mismatch
+          ? "Match the requested count or choose Auto."
+          : s.figures.some((x) => !get(x.id))
+            ? "Assign a different portrait to each figure."
+            : !Mapped.safeParse(m).success
+              ? "Check the camera, pose and directions."
+              : "";
   return (
     <Dialog
       className="pose-editor"
@@ -241,20 +265,21 @@ export function PoseEditor({
             <button
               key={c.id}
               onClick={() =>
-                replace(
-                  detected(
-                    {
-                      ...extra,
-                      candidates: extra.candidates.filter((x) => x !== c),
-                    },
-                    s.expectedCount,
-                  ),
-                )
+                importPhoto({
+                  ...extra,
+                  warnings: [],
+                  candidates: extra.candidates.filter((x) => x !== c),
+                })
               }
             >
               Remove candidate {i + 1} ·{" "}
-              {Math.round(100 * (c.joints[0]?.x ?? c.joints[11]?.x ?? 0))}%
-              across
+              {Math.round(
+                100 *
+                  (c.joints.find((x) => x && x.confidence >= 0.5)?.x ??
+                    c.joints.find(Boolean)?.x ??
+                    0),
+              )}
+              % across
             </button>
           ))}
         </div>
@@ -266,13 +291,14 @@ export function PoseEditor({
         className={collapsed ? "pose-layout collapsed" : "pose-layout"}
         disabled={busy || !!extra}
       >
-        <PoseCanvas
+        <PoseViews
           scene={s}
           selected={id}
           select={select}
           joint={joint}
           choose={choose}
-          change={figure}
+          update={update}
+          limit={limit}
           drop={bind}
         />
         <div className="pose-tray">
@@ -281,21 +307,38 @@ export function PoseEditor({
               Undo
             </button>
             <button onClick={() => replace(initial)}>Reset</button>
+            {s.origin.kind === "photo" && !s.figures.length && (
+              <label>
+                Place by
+                <select value={anchor} onChange={(e) => place(+e.target.value)}>
+                  {names.map((name, i) => (
+                    <option key={i} value={i}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button
               disabled={s.figures.length === 3}
               onClick={() => {
+                const empty = !s.figures.length,
+                  photoStart = empty && s.camera.mode === "photo";
                 const t = template(
                   labels.find((l) => !s.figures.some((x) => x.label === l))!,
-                  s.figures.length === 1 ? 0.77 : 0.23,
+                  s,
+                  empty ? 0.5 : s.figures.length === 1 ? 0.77 : 0.23,
+                  photoStart ? anchor : -1,
                 );
-                update({
-                  figures: [...s.figures, t],
-                  order: [...s.order, t.id],
-                });
+                update({ figures: [...s.figures, t] });
                 select(t.id);
+                choose(photoStart ? anchor : 15);
+                limit(false);
               }}
             >
-              Add figure
+              {!s.figures.length && s.origin.kind === "photo"
+                ? "Add mannequin to this photo"
+                : "Add figure"}
             </button>
           </div>
           {s.figures.map((x) => (
@@ -315,158 +358,111 @@ export function PoseEditor({
               {get(x.id)?.name ?? "Unassigned"}
             </button>
           ))}
-          <div className="row">
-            <button
-              onClick={() =>
-                update({ order: [...s.order.filter((k) => k !== id), id] })
-              }
-            >
-              Bring forward
-            </button>
-            <button
-              onClick={() =>
-                update({ order: [id, ...s.order.filter((k) => k !== id)] })
-              }
-            >
-              Send back
-            </button>
-            <button
-              disabled={s.figures.length < 2}
-              onClick={() =>
-                change({
-                  ...assign(m, id),
-                  scene: {
-                    ...s,
-                    figures: s.figures.filter((x) => x.id !== id),
-                    order: s.order.filter((k) => k !== id),
-                  },
-                })
-              }
-            >
-              Delete figure
-            </button>
-          </div>
-          <label>
-            Move
-            <select value={joint} onChange={(e) => choose(+e.target.value)}>
-              <option value="-1">Whole figure</option>
-              {names.map((n, i) => (
-                <option key={i} value={i}>
-                  {n}
-                  {!f.joints[i]?.visible ? " · hidden" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="row">
-            {["←", "↑", "↓", "→"].map((arrow, i) => (
-              <button
-                key={i}
-                disabled={joint !== -1 && !p?.visible}
-                aria-label={"Nudge " + arrow}
-                onClick={() =>
-                  figure(
-                    move(
-                      f,
-                      joint,
-                      [-1, 0, 0, 1][i] / s.width,
-                      [0, -1, 1, 0][i] / s.height,
-                    ),
-                  )
-                }
-              >
-                {arrow}
-              </button>
-            ))}
-            {joint >= 0 && (
-              <button
-                onClick={() =>
-                  figure({
-                    ...f,
-                    joints: f.joints.map((q, i) =>
-                      i !== joint
-                        ? q
-                        : {
-                            x: q?.x ?? 0.5,
-                            y: q?.y ?? 0.5,
-                            confidence: 1,
-                            visible: !q?.visible,
-                            edited: true,
-                          },
+          {f && (
+            <>
+              <div className="row">
+                <button
+                  onClick={() => {
+                    const figures = s.figures.filter((x) => x !== f);
+                    change({ ...assign(m, id), scene: { ...s, figures } });
+                    select(figures[0]?.id ?? "");
+                  }}
+                >
+                  Delete figure
+                </button>
+              </div>
+              <FigureControls
+                f={f}
+                scene={s}
+                joint={joint}
+                choose={choose}
+                limit={limit}
+                unreachable={unreachable}
+                changeRig={(rig) =>
+                  update({
+                    figures: s.figures.map((x) =>
+                      x === f ? { ...f, rig } : x,
                     ),
                   })
                 }
-              >
-                {p?.visible ? "Hide joint" : "Restore joint"}
-              </button>
-            )}
-          </div>
-          <h3>Portrait for {f.label}</h3>
-          <div className="row">
-            {photos.map((a) => (
-              <button
-                key={a.id}
-                draggable
-                onDragStart={(e) => e.dataTransfer.setData("text/plain", a.id)}
-                aria-pressed={a.id === b?.characterAssetId}
-                onClick={() => bind(id, a.id)}
-              >
-                <img alt="" src={a.imageUrl} />
-                {a.name}
-              </button>
-            ))}
-          </div>
-          {!photos.length && (
-            <small>Upload character photos in the library.</small>
-          )}
-          {b && (
-            <>
+              />
+              <h3>Portrait for {f.label}</h3>
               <div className="row">
-                <button onClick={() => change(assign(m, id))}>
-                  Remove portrait
-                </button>
-                {s.figures
-                  .filter((x) => x.id !== id && get(x.id))
-                  .map((x) => (
-                    <button key={x.id} onClick={() => bind(id, get(x.id)!.id)}>
-                      Swap with {x.label}
-                    </button>
-                  ))}
-              </div>
-              <small>Leave blank to preserve each trait.</small>
-              {(["face", "hair", "body", "outfit"] as const).map((t) => (
-                <label key={t}>
-                  {t}
-                  <input
-                    maxLength={120}
-                    value={b.overrides?.[t] ?? ""}
-                    placeholder="Preserve"
-                    onChange={(e) =>
-                      change({
-                        ...m,
-                        bindings: bindings.map((x) =>
-                          x === b
-                            ? {
-                                ...x,
-                                overrides: {
-                                  ...x.overrides,
-                                  [t]: e.target.value || undefined,
-                                },
-                              }
-                            : x,
-                        ),
-                      })
+                {photos.map((a) => (
+                  <button
+                    key={a.id}
+                    draggable
+                    onDragStart={(e) =>
+                      e.dataTransfer.setData("text/plain", a.id)
                     }
-                  />
-                </label>
-              ))}
+                    aria-pressed={a.id === b?.characterAssetId}
+                    onClick={() => bind(id, a.id)}
+                  >
+                    <img alt="" src={a.imageUrl} />
+                    {a.name}
+                  </button>
+                ))}
+              </div>
+              {!photos.length && (
+                <small>Upload character photos in the library.</small>
+              )}
+              {b && (
+                <>
+                  <div className="row">
+                    <button onClick={() => change(assign(m, id))}>
+                      Remove portrait
+                    </button>
+                    {s.figures
+                      .filter((x) => x.id !== id && get(x.id))
+                      .map((x) => (
+                        <button
+                          key={x.id}
+                          onClick={() => bind(id, get(x.id)!.id)}
+                        >
+                          Swap with {x.label}
+                        </button>
+                      ))}
+                  </div>
+                  <small>Leave blank to preserve each trait.</small>
+                  {(["face", "hair", "body", "outfit"] as const).map((t) => (
+                    <label key={t}>
+                      {t}
+                      <input
+                        maxLength={120}
+                        value={b.overrides?.[t] ?? ""}
+                        placeholder="Preserve"
+                        onChange={(e) =>
+                          change({
+                            ...m,
+                            bindings: bindings.map((x) =>
+                              x === b
+                                ? {
+                                    ...x,
+                                    overrides: {
+                                      ...x.overrides,
+                                      [t]: e.target.value || undefined,
+                                    },
+                                  }
+                                : x,
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                </>
+              )}
             </>
           )}
           {issue && <small role="status">{issue}</small>}
           <button
             className="primary"
             disabled={!!issue}
-            onClick={() => save(Mapped.parse(m))}
+            onClick={() => {
+              const next = Mapped.parse(m);
+              if (value && equivalent(value, next)) close();
+              else save(next);
+            }}
           >
             Use pose
           </button>

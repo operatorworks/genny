@@ -1,4 +1,4 @@
-import { bones, imageUrl, type Batch } from "@genny/contracts";
+import { imageUrl, type Batch } from "@genny/contracts";
 import { useRef, useState } from "react";
 export function Compare({
   batch,
@@ -88,37 +88,25 @@ export function Compare({
                 viewBox={`0 0 ${batch.snapshot.settings.width} ${batch.snapshot.settings.height}`}
                 style={{ transform }}
               >
-                {mapped.scene.origin.kind === "photo" && (
-                  <image
-                    href={imageUrl(mapped.scene.origin.assetId)}
-                    x={board.offsetX}
-                    y={board.offsetY}
-                    width={mapped.scene.width * board.scale}
-                    height={mapped.scene.height * board.scale}
-                  />
-                )}
+                {mapped.scene.camera.mode === "photo" &&
+                  mapped.scene.origin.kind === "photo" && (
+                    <image
+                      href={imageUrl(mapped.scene.origin.assetId)}
+                      x={board.offsetX}
+                      y={board.offsetY}
+                      width={mapped.scene.width * board.scale}
+                      height={mapped.scene.height * board.scale}
+                    />
+                  )}
                 {board.targets.map((t, i) => (
                   <g
                     key={t.figureId}
                     stroke={["#2aeeff", "#fdad26", "#c580ff"][i]}
                     strokeWidth="3"
                   >
-                    {bones.map(([a, b]) => {
-                      const p = t.points[a],
-                        q = t.points[b];
-                      return (
-                        p &&
-                        q && (
-                          <line
-                            key={a + "-" + b}
-                            x1={p[0]}
-                            y1={p[1]}
-                            x2={q[0]}
-                            y2={q[1]}
-                          />
-                        )
-                      );
-                    })}
+                    {t.segments.map(([x1, y1, x2, y2], j) => (
+                      <line key={j} x1={x1} y1={y1} x2={x2} y2={y2} />
+                    ))}
                   </g>
                 ))}
               </svg>

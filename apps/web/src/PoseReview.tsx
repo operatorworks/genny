@@ -18,6 +18,10 @@ export function PoseReview({ generation: g }: { generation: Generation }) {
   return (
     <div className="prompt-preview" ref={box}>
       <strong>Review prepared frame</strong>
+      <small>
+        Identity is approximate, especially where a face is turned away, covered
+        or outside the shot.
+      </small>
       {url && (
         <img style={{ width: "100%" }} alt="Prepared pose frame" src={url} />
       )}

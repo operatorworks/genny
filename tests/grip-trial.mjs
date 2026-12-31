@@ -161,6 +161,10 @@ export async function runGripTrial(env, base, transport = fetch) {
     if (i % 2) {
       assert.equal(records[i].prompt, records[i - 1].prompt);
       assert.deepEqual(records[i].board.targets, records[i - 1].board.targets);
+      assert.deepEqual(
+        records[i].board.contacts,
+        records[i - 1].board.contacts,
+      );
     }
     plans.push(
       await freezeShot(

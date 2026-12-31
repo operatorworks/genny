@@ -5,7 +5,7 @@ import { turbo, type RecipeSnapshot } from "@genny/contracts";
 import { digest } from "../../apps/server/src/common.js";
 import { planGripEdits } from "../../apps/server/src/inference/grips.js";
 import { renderBoard } from "../../apps/server/src/inference/board.js";
-import { scene } from "../fixtures/scene.js";
+import { scene, clasp } from "../fixtures/scene.js";
 
 async function frame(
   background: string,
@@ -33,17 +33,8 @@ async function frame(
 
 async function fixture(button = false) {
   const layout = scene(512, 512, 3);
-  for (const [i, f] of layout.figures.entries()) {
-    f.joints[13]!.x = (i + 0.75) / 3;
-    f.joints[14] = { ...f.joints[13]!, x: (i + 0.25) / 3 };
-    f.joints[15]!.x = (i + 0.95) / 3;
-    f.joints[16] = { ...f.joints[15]!, x: (i + 0.05) / 3 };
-  }
-  // Two contacts with independent wrist endpoints on the center figure.
-  for (const i of [0, 1]) {
-    layout.figures[i].joints[15]!.x = (i + 1) / 3;
-    layout.figures[i + 1].joints[16]!.x = (i + 1) / 3;
-  }
+  clasp(layout, 0, 171, 234);
+  clasp(layout, 1, 341, 234);
   const photos = await Promise.all(
     ["#2e75ac", "#ff6800", "#317949"].map((color, i) =>
       frame(i === 1 ? "#853e20" : "#eebc9d", [
@@ -56,7 +47,7 @@ async function fixture(button = false) {
   );
   const { board, colors } = await renderBoard(
     layout,
-    (id) => photos[layout.order.indexOf(id)],
+    (id) => photos[layout.figures.findIndex((f) => f.id === id)],
     { width: 512, height: 512 },
     512,
   );
@@ -145,6 +136,11 @@ test("separate wrists stay unchanged and ambiguous contacts fail closed", async 
   const { run, board } = await fixture();
   const [a, b, c] = board.targets;
   c.points[16] = a.points[15];
+  board.contacts.push({
+    ...board.contacts[0],
+    a: { figureId: a.figureId, joint: 15 },
+    b: { figureId: c.figureId, joint: 16 },
+  });
   await expect(run()).rejects.toMatchObject({ code: "grip" });
   a.points[15] = b.points[15] = c.points[16] = null;
   expect(await run()).toEqual([]);
@@ -154,6 +150,14 @@ test("a hand on a neighboring shoulder keeps the reaching person's cuff", async 
   const { run, board } = await fixture();
   const [a, b, c] = board.targets;
   for (const t of [a, b, c]) t.points[15] = t.points[16] = null;
+  board.contacts = [
+    {
+      kind: "shoulder",
+      a: { figureId: a.figureId, joint: 15 },
+      b: { figureId: b.figureId, joint: 12 },
+      visible: { figureId: a.figureId, joint: 15 },
+    },
+  ];
   a.points[15] = [227, 114];
   a.points[13] = [190, 165];
   b.points[12] = [250, 110];
@@ -170,6 +174,10 @@ test("a hand on a neighboring shoulder keeps the reaching person's cuff", async 
     instruction: expect.stringContaining("blue cuff"),
   });
   c.points[12] = [230, 110];
+  board.contacts.push({
+    ...board.contacts[0],
+    b: { figureId: c.figureId, joint: 12 },
+  });
   await expect(run(true)).rejects.toMatchObject({ code: "grip" });
 });
 

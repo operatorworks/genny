@@ -824,7 +824,7 @@ aside label[for="main-prompt"] {
   overflow-anchor: none;
 }
 .pose-editor {
-  width: min(1160px, 96vw);
+  width: min(1530px, 96vw);
   max-width: 96vw;
   max-height: 95dvh;
 }
@@ -843,25 +843,106 @@ aside label[for="main-prompt"] {
   grid-template-columns: auto 90px minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: end;
 }
+.pose-controls :is(select, input) {
+  margin-bottom: 0;
+}
+.pose-controls {
+  margin-bottom: 10px;
+}
 .pose-layout {
-  grid-template-columns: minmax(0, 1fr) minmax(270px, 32%);
+  grid-template-columns: minmax(0, 1fr) minmax(272px, 26%);
 }
-.pose-scroll {
-  overflow: auto;
-  --pose-height: 62dvh;
-  max-height: var(--pose-height);
-  background: #101822;
-  border-radius: 12px;
-}
-.pose-scroll svg {
-  display: block;
-  margin-inline: auto;
-  max-width: none;
+.pose-panes {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 12px;
+  background: var(--rail);
   user-select: none;
+  margin: 0 auto;
+  max-width: 98dvh;
 }
-.pose-scroll g > * {
+.pose-pane {
+  position: relative;
+  aspect-ratio: 1;
+  background: #171f2a;
+  border-radius: 8px;
   touch-action: none;
+  overflow: hidden;
+}
+.pose-panes :is(canvas, svg) {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.pose-panes .pose-foreground {
+  pointer-events: none;
+  z-index: 1;
+}
+.pose-panes canvas {
+  z-index: 1;
+  pointer-events: none;
+}
+.pose-panes .pose-handles {
+  z-index: 2;
   cursor: grab;
+}
+.pose-panes h3 {
+  margin: 6px 0;
+  color: #cbd5e1;
+}
+.pose-crop rect {
+  cursor: move;
+}
+.pose-crop circle {
+  cursor: nwse-resize;
+}
+.pose-layers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 10px 0;
+}
+.pose-layer label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.pose-layer input {
+  min-height: 22px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.pose-work details {
+  margin-block: 10px;
+}
+.pose-editor summary {
+  padding: 8px 0;
+  color: var(--accent);
+}
+.pose-editor button {
+  padding: 7px 10px;
+}
+.pose-tray select {
+  margin: 4px 0;
+}
+.pose-tray output {
+  font-size: 13px;
+  color: #caf5ff;
+}
+.pose-tray h3,
+.pose-tray small {
+  margin: 0;
+}
+.pose-tray [role="status"] {
+  color: #ffcc89;
+}
+.pose-editor > header {
+  z-index: 5;
 }
 .pose-tray {
   display: grid;
@@ -914,8 +995,40 @@ aside label[for="main-prompt"] {
     max-height: none;
     overflow: visible;
   }
-  .pose-scroll {
-    --pose-height: 49dvh;
+  .pose-work {
+    display: contents;
+  }
+  .pose-panes {
+    width: 100%;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 6px;
+    position: sticky;
+    top: 43px;
+    z-index: 3;
+    padding-bottom: 8px;
+  }
+  .pose-editor {
+    scroll-padding-top: calc(57vw + 80px);
+  }
+  .pose-layer label {
+    font-size: 12px;
+  }
+  .pose-layers {
+    margin: 0;
+    gap: 5px;
+  }
+  .pose-controls label:last-child {
+    grid-column: 1/-1;
+  }
+  .pose-controls {
+    gap: 6px;
+  }
+  .pose-controls select,
+  .pose-controls input {
+    margin: 3px 0;
+  }
+  .pose-editor .pose-layout {
+    gap: 6px;
   }
 }
 .comparison {

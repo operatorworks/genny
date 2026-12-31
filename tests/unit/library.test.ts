@@ -75,10 +75,10 @@ test("two roles can share one normalized and rotated file across restarts", asyn
 });
 
 test("refuses newer schema versions without rewriting them", () => {
-  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(4);
-  store.db.exec("PRAGMA user_version=5");
-  expect(() => new Store(root)).toThrow(/Unsupported/);
   expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(5);
+  store.db.exec("PRAGMA user_version=6");
+  expect(() => new Store(root)).toThrow(/Unsupported/);
+  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
 });
 
 test("failed database commit leaves an orphan that a later upload safely reuses", async () => {
