@@ -111,22 +111,101 @@ test("empty library, keyboard, preview, frozen result and branches", async ({
   await click(page, "Use without main prompt");
   await expect(prompt).toHaveValue("");
   await expect(style(page)).toContainText("brushstrokes");
-  for (const action of ["Edit as draft", "Vary 4", "Edit", "↻ Reroll 4"]) {
-    await click(page, "Result options");
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: action, exact: true })
-      .click();
+  for (const action of ["Edit as draft", "Vary 4", "↻ Reroll 4"]) {
+    await options(page, action);
     await expect(style(page)).toContainText("brushstrokes");
-    if (action === "Edit" || action === "Vary 4") {
-      await click(page, "HD anime");
-      await expect(page.locator(".chip").first()).toContainText("Parent");
-      if (action === "Edit")
-        await expect(page.getByLabel("Change instruction")).toHaveValue("");
-      page.once("dialog", (d) => d.accept());
-    }
   }
   await expect(button(page, "Clear style")).toHaveCount(0);
+});
+
+async function options(page: Page, action: string) {
+  await click(page, "Result options");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: action, exact: true })
+    .click();
+}
+
+test("each photo edit sends only the style chosen for that edit", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const prompt = page.locator("#main-prompt");
+  await prompt.fill("Lighthouse");
+  await click(page, stylePresets[1].name);
+  await page.getByText("More", { exact: true }).click();
+  async function generate(label: string) {
+    const response = page.waitForResponse(
+      (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
+    );
+    await click(page, label);
+    const { id } = Batch.parse(await (await response).json());
+    await expect
+      .poll(async () => (await getBatch(id)).status, { timeout: 15000 })
+      .toBe("complete");
+    const saved = await getBatch(id);
+    await expect(page.locator(".photo").first()).toHaveAttribute(
+      "src",
+      new RegExp(saved.slots[0].outputId!),
+    );
+    return saved;
+  }
+  function expectStyle(text: string, selected?: string) {
+    expect(
+      text.split("\n").filter((line) => line.startsWith("Artistic style:")),
+    ).toEqual(selected ? ["Artistic style: " + selected] : []);
+  }
+  async function getBatch(id: string) {
+    const response = await page.request.get("/api/v1/batches/" + id);
+    return Batch.parse(await response.json());
+  }
+  async function startEdit(parent: string, instruction: string) {
+    await click(page, "Edit");
+    await expect(style(page)).toContainText("None");
+    await expect(page.locator(".chip img").first()).toHaveAttribute(
+      "src",
+      new RegExp(parent),
+    );
+    await expect(prompt).toHaveValue("Lighthouse");
+    const field = page.getByLabel("Change instruction");
+    await expect(field).toHaveValue("");
+    await expect(button(page, "Generate edit (1)")).toBeDisabled();
+    await field.fill(instruction);
+  }
+  async function preview(selected?: string) {
+    await click(page, "Preview prompts");
+    const text = await page.locator(".prompt-preview p").innerText();
+    expectStyle(text, selected);
+  }
+  async function submit(parent: string, selected?: string) {
+    const saved = await generate("Generate edit (1)");
+    expect(saved.parentOutputId).toBe(parent);
+    expect(saved.snapshot.draft.style?.text).toBe(selected);
+    expectStyle(saved.slots[0].attempts[0].effectivePrompt, selected);
+    return saved.slots[0].outputId!;
+  }
+  const original = await generate("Generate 4");
+  let parent = original.slots[0].outputId!;
+  await startEdit(parent, "Add a boat");
+  await preview();
+  parent = await submit(parent);
+  await startEdit(parent, "Make the boat red");
+  await preview();
+  for (const preset of [stylePresets[1], stylePresets[0]]) {
+    await click(page, preset.name);
+    await preview(preset.text);
+  }
+  await click(page, "Clear style");
+  await preview();
+  parent = await submit(parent);
+  await click(page, "Back");
+  await expect(style(page)).toContainText("brushstrokes");
+  await options(page, "Edit as draft");
+  await expect(style(page)).toContainText("None");
+  await startEdit(parent, "Add a sail");
+  await click(page, stylePresets[1].name);
+  parent = await submit(parent, stylePresets[1].text);
+  await startEdit(parent, "Make the sail blue");
 });
 test("custom save, edit, reselect and archive keep the draft independent", async ({
   page,

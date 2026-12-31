@@ -258,7 +258,8 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
   if (!lines.length) {
     if (!inputs.length)
       throw new Problem(422, "empty", "Add a prompt or a reference.");
-    lines.push("Compose one coherent image using the numbered references.");
+    if (command.kind !== "refine")
+      lines.push("Compose one coherent image using the numbered references.");
   }
   inputs.forEach(({ asset }, i) => {
     if (asset.role === "pose" || asset.role === "prompt-reference")

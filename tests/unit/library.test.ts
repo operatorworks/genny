@@ -260,6 +260,52 @@ test("archived inputs outlive a grid, variation and refinement", async () => {
 
     scene.id,
   ]);
+  const style = { name: "Crisp", text: "Sharpen every contour" };
+  const original = await generate({ kind: "grid", draft: { ...empty, style } });
+  const parent = original.slots[2].outputId!;
+  const fallback = "Compose one coherent image using the numbered references.";
+  expect(
+    resolveRecipe(store, {
+      kind: "vary",
+      parentOutputId: parent,
+      draft: empty,
+    }).text,
+  ).toContain(fallback);
+
+  async function edit(parentOutputId: string, instruction: string) {
+    const command = {
+      kind: "refine" as const,
+      parentOutputId,
+      draft: empty,
+      instruction,
+    };
+    const preview = await queue.preview(command);
+    const child = await generate(command);
+    expect(child.snapshot.draft.style).toBeUndefined();
+    expect(child.snapshot.inputs[0]).toMatchObject({
+      kind: "asset",
+      asset: { id: parentOutputId },
+    });
+    for (const text of [
+      ...preview.effectivePrompts,
+      child.snapshot.text,
+      child.slots[0].attempts[0].effectivePrompt,
+    ]) {
+      expect(text).not.toContain(style.text);
+      expect(text).not.toContain("Artistic style:");
+      expect(text).not.toContain(fallback);
+      expect(text).toContain("preserve unchanged details from image 1");
+      expect(text.split(instruction)).toHaveLength(2);
+    }
+    return child;
+  }
+  const child = await edit(parent, "Add a pin");
+  await edit(child.slots[0].outputId!, "Make the pin gold");
+  const repeat = await generate({ kind: "reroll", batchId: child.id });
+  expect(repeat.snapshot.text).toBe(child.snapshot.text);
+  for (const slot of repeat.slots)
+    expect(slot.attempts[0].effectivePrompt).toContain(child.snapshot.text);
+  expect(store.batch(original.id).snapshot.draft.style).toEqual(style);
   store.close();
   store = new Store(root);
   expect(store.batch(refined.id).sourceBatchId).toBe(variation.id);
