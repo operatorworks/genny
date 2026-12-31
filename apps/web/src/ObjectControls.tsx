@@ -39,6 +39,7 @@ export function ObjectControls({
     candidate?: SceneObject;
   }>();
   useEffect(() => {
+    report("");
     edit(undefined);
     check((ids) => ids.filter((i) => scene.objects?.some((o) => o.id === i)));
     name(undefined);

@@ -164,7 +164,13 @@ function triangle(
         B = wb * b.inv,
         C = wc * c.inv,
         d = A + B + C;
-      if (d <= invDepth[i]) continue;
+      // Coplanar solids can differ by a few ulps after interpolation.
+      // Keep the original comparison for the figure-only render.
+      if (
+        d <= invDepth[i] ||
+        (entry.kind === "solid" && d - invDepth[i] <= Number.EPSILON * 16 * d)
+      )
+        continue;
       invDepth[i] = d;
       owner[i] = token;
       if (entry.kind === "solid") {

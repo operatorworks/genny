@@ -548,3 +548,34 @@ test("max solid budget renders within worker and PNG limits", async () => {
   expect(f.bounds.size).toBe(12);
   expect(f.bytes.length).toBeLessThan(1024 * 1024);
 });
+test("earlier coplanar surfaces own all ties until the small box moves in front", async () => {
+  const s = scene(512, 512, 1),
+    big = solid(),
+    small = solid();
+  big.parts[0].size = [0.7, 0.7, 0.2];
+  s.objects = [big, small];
+  await expect(draw(s)).rejects.toMatchObject({ code: "coverage" });
+  small.parts[0].position[2] += 0.001;
+  expect((await draw(s)).bounds.size).toBe(2);
+});
+test("cropped photo hand masks a sphere behind it and yields to one in front", async () => {
+  const s = photoScene(640, 512, 55, 20, 470),
+    lens = projection(s, 512);
+  const hand = projectScene(s)[0].points[15];
+  const o = solid("sphere", lens.world(hand.x, hand.y, hand.depth + 0.5));
+  o.parts[0].size = [0.15, 0.2, 0.1];
+  s.objects = [o];
+  const rear = await draw(s);
+  expect(rear.board.targets[0].visibility[15]).toBe("visible");
+  o.parts[0].position = lens.world(hand.x, hand.y, hand.depth - 0.5);
+  const front = await draw(s);
+  expect(front.board.targets[0].visibility[15]).toBe("occluded");
+  expect(front.board.preparedHash).not.toBe(rear.board.preparedHash);
+  expect(() =>
+    compileMapped(
+      { scene: s, bindings: [], freeText: "Daylight" },
+      { maxPromptBytes: 300 },
+      front,
+    ),
+  ).toThrow(/byte limit/);
+});

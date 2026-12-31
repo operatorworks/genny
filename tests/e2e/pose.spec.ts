@@ -578,7 +578,7 @@ test("edit, drag, assemble and approve a named pose object", async ({
   page,
   request,
 }, info) => {
-  const name = "Model " + info.project.name;
+  const name = "Juniper " + info.project.name;
   const response = await request.post("/api/v1/assets", {
     headers: { origin },
     multipart: {
@@ -605,6 +605,14 @@ test("edit, drag, assemble and approve a named pose object", async ({
   };
   await click(name);
   await click("Add cube");
+  await set("Width", "0");
+  await click("Shot closer");
+  await expect(input("Width")).toHaveValue("0");
+  await expect(fields.getByRole("alert")).toBeVisible();
+  await click("Nudge ←");
+  await expect(fields.getByRole("alert")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Use pose" })).toBeEnabled();
+  await click("Undo");
   await click("Add cylinder");
   await set("Height", "0.4");
   await set("Rotate Z", "90");

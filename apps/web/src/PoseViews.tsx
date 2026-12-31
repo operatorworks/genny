@@ -166,7 +166,10 @@ export function PoseViews({
     stage?.enable(true);
     show(undefined);
     if (commit && d?.next) update(d.next);
-    else if (d) limit(false);
+    else if (d) {
+      limit(false);
+      if (!commit) objectReport("");
+    }
   }
   function begin(e: ReactPointer, apply: Drag["apply"], source = scene) {
     e.stopPropagation();
@@ -358,16 +361,26 @@ export function PoseViews({
   }
   function dragCrop(e: ReactPointer<SVGGraphicsElement>, resize: boolean) {
     if (!crop || !e.isPrimary || drag.current) return;
+    const source = flush();
+    if (!source) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const unit = 1 / e.currentTarget.getScreenCTM()!.a;
-    begin(e, (x, y) => {
-      const dx = (x - e.clientX) * unit,
-        dy = (y - e.clientY) * unit;
-      return {
-        photoCrop: resize
-          ? adjust(crop, 0, 0, Math.abs(dx) > Math.abs(dy) ? dx : dy)
-          : adjust(crop, dx, dy),
-      };
-    });
+    begin(
+      e,
+      (x, y) => {
+        const dx = (x - e.clientX) * unit,
+          dy = (y - e.clientY) * unit;
+        return {
+          photoCrop: resize
+            ? adjust(crop, 0, 0, Math.abs(dx) > Math.abs(dy) ? dx : dy)
+            : adjust(crop, dx, dy),
+        };
+      },
+      source,
+    );
   }
   function layer(
     label: string,
@@ -555,7 +568,15 @@ export function PoseViews({
                   <button
                     key={i + "-" + sign}
                     onClick={() => {
-                      const objects = slide(view, objectId, 0, 0, 0.05 * sign);
+                      const source = flush();
+                      if (!source) return;
+                      const objects = slide(
+                        { ...view, objects: source.objects },
+                        objectId,
+                        0,
+                        0,
+                        0.05 * sign,
+                      );
                       objectReport(objects ? "" : objectLimit);
                       if (objects) update({ objects });
                     }}

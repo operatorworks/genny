@@ -21,43 +21,59 @@ import {
 export function placeObject(s: PoseScene, shape: SolidPart["shape"]) {
   const lens = projection(s, 512),
     objects = s.objects ?? [];
-  const occupied = [
-    ...projectScene(s).map((f) => f.points.filter((p) => !p.hidden)),
-    ...objects.flatMap((o) =>
-      o.parts.map((p) =>
-        buildSolid(p).vertices.map((v) => lens.screen(lens.camera(v.position))),
-      ),
-    ),
-  ];
+  const joints = projectScene(s).flatMap((f) =>
+    f.points.filter((p) => !p.hidden && !p.clipped),
+  );
+  const boxes = objects.flatMap((o) =>
+    o.parts.map((part) => {
+      const points = buildSolid(part)
+        .vertices.map((v) => lens.screen(lens.camera(v.position)))
+        .filter((p) => !p.clipped);
+      const xs = points.map((p) => p.x),
+        ys = points.map((p) => p.y);
+      return {
+        left: Math.min(...xs),
+        right: Math.max(...xs),
+        top: Math.min(...ys),
+        bottom: Math.max(...ys),
+      };
+    }),
+  );
   const eye = lens.world(256, 256, 0);
-  const candidates: V[] = [];
-  for (const x of [384, 128, 256]) {
-    const dir = sub(lens.world(x, 256, 1), eye);
-    let depth = far;
-    dir.forEach((v, i) => {
-      if (v) depth = Math.min(depth, (Math.sign(v) * 100 - eye[i]) / v);
-    });
-    if (depth < near) continue;
-    const pos = lens.world(x, 256, Math.min(2.4, depth));
-    if (pos.some((v) => Math.abs(v) > 100)) continue;
-    const margin = (0.1 * lens.f) / Math.min(2.4, depth);
-    if (
-      occupied.some((points) =>
-        points.some(
-          (p) =>
-            !p.clipped &&
-            Math.abs(p.x - x) < margin + 35 &&
-            Math.abs(p.y - 256) < margin + 35,
-        ),
-      )
-    )
-      candidates.push(pos);
-    else {
-      candidates.unshift(pos);
-      break;
+  let best = Infinity,
+    position: V | undefined;
+  // Try the three central slots first, then the rows above and below them.
+  for (const y of [256, 128, 384])
+    for (const x of [384, 128, 256]) {
+      const dir = sub(lens.world(x, y, 1), eye);
+      let depth = far;
+      dir.forEach((v, i) => {
+        if (v) depth = Math.min(depth, (Math.sign(v) * 100 - eye[i]) / v);
+      });
+      if (depth < near) continue;
+      // Stay inside the box when recomputing a ray at its rounded exit depth.
+      depth = clamp(depth * (1 - 1e-12), near, 2.4);
+      const pos = lens.world(x, y, depth);
+      if (pos.some((v) => Math.abs(v) > 100)) continue;
+      const radius = (0.1 * lens.f) / Math.max(near, depth - 0.1);
+      const overlaps = boxes.filter(
+        (b) =>
+          b.left < x + radius &&
+          b.right > x - radius &&
+          b.top < y + radius &&
+          b.bottom > y - radius,
+      ).length;
+      const hits = joints.filter(
+        (p) =>
+          Math.abs(p.x - x) < radius + 14 && Math.abs(p.y - y) < radius + 14,
+      ).length;
+      const score = overlaps * (joints.length + 1) + hits;
+      if (score < best) {
+        best = score;
+        position = pos;
+      }
     }
-  }
-  if (!candidates.length) return;
+  if (!position) return;
   const names = new Set(
     objects.flatMap((o) => [o.label, ...o.parts.map((p) => p.name)]),
   );
@@ -73,7 +89,7 @@ export function placeObject(s: PoseScene, shape: SolidPart["shape"]) {
         id: crypto.randomUUID(),
         name: label,
         shape,
-        position: candidates[0],
+        position,
         orientation: identity(),
         size: [0.2, 0.2, 0.2],
       },

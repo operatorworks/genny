@@ -48,6 +48,11 @@ export function mountStage(
   light.position.set(-2, 3, 4);
   world.add(new THREE.HemisphereLight(0xfefefe, 0x907a6a, 1.4), light);
   const material = new THREE.MeshStandardMaterial({
+    // Write only the nearest surface's premultiplied color and alpha.
+    // Blending each triangle would make overlapping limbs more opaque.
+    transparent: true,
+    premultipliedAlpha: true,
+    blending: THREE.NoBlending,
     color: 0xd4cec3,
     roughness: 0.8,
   });
@@ -133,7 +138,7 @@ export function mountStage(
     opacity: number,
   ) {
     model.visible = visible && opacity > 0;
-    material.transparent = opacity < 1;
+
     material.opacity = opacity;
     if (scene.objects !== source?.objects) {
       const geometry = new THREE.BufferGeometry(),

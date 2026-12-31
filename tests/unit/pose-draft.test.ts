@@ -198,13 +198,14 @@ import {
   splitObject,
   slide,
 } from "../../apps/web/src/poseObjects.js";
-import { buildSolid, project } from "@genny/pose3d";
+import { buildSolid, project, axis, transformObject } from "@genny/pose3d";
 test("placement, group and split preserve world geometry, undo restores bindings", () => {
   const m = scratch(),
     s = m.scene;
   const a = placeObject(s, "cube")!;
   expect(project(s, a.parts[0].position, 512).x).toBeCloseTo(384);
   const b = placeObject({ ...s, objects: [a] }, "cylinder")!;
+  expect(project(s, b.parts[0].position, 512).x).toBeCloseTo(128);
   const objects = [a, b],
     ids = [b.id, a.id];
   expect(groupObjects(objects, ids, " ")).toBeUndefined();
@@ -233,5 +234,29 @@ test("placement, group and split preserve world geometry, undo restores bindings
       scene: { ...s, objects: [{ ...group, label: "other" }] },
     }),
   ).toBe(false);
-  expect(equivalent(h.now, h.now)).toBe(true);
+  const forward = transformObject(group, {
+    turn: axis([0, 1, 0], Math.PI / 12),
+  })!;
+  const restored = transformObject(forward, {
+    turn: axis([0, 1, 0], -Math.PI / 12),
+  })!;
+  expect(
+    equivalent(h.now, { ...h.now, scene: { ...s, objects: [restored] } }),
+  ).toBe(true);
+});
+import { compose } from "@genny/pose3d";
+test("rounded ray exit still places a shape inside the boundary", () => {
+  const s = scratch().scene;
+  s.camera = {
+    mode: "custom",
+    position: [98.02418719654582, -2.7809849129379316, 1.0646994443888091],
+    orientation: compose(
+      axis([0, 1, 0], -1.3341337093932393),
+      axis([1, 0, 0], -0.15199049724303748),
+    ),
+    fov: 45,
+  };
+  const p = placeObject(s, "cube")!.parts[0].position;
+  expect(p[0]).toBeLessThanOrEqual(100);
+  expect(project(s, p, 512).x).toBeCloseTo(384);
 });

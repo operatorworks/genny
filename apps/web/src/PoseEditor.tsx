@@ -491,9 +491,11 @@ export function PoseEditor({
           {issue && <small role="status">{issue}</small>}
           <button
             className="primary"
-            disabled={!!issue || !!objectError}
+            disabled={!!issue}
             onClick={() => {
-              const next = Mapped.parse(m);
+              const scene = flush.current?.();
+              if (!scene) return;
+              const next = Mapped.parse({ ...m, scene });
               if (value && equivalent(value, next)) close();
               else save(next);
             }}
