@@ -163,3 +163,21 @@ test("a clipped pelvis does not block dragging the visible part of a bone", () =
   expect(result.rig.root[0]).toBeLessThan(x);
   expect(result.rig.root[2]).toBe(rig.root[2]);
 });
+test("the clipped near endpoint stays draggable", () => {
+  const { scene } = scratch(),
+    rig = scene.figures[0].rig;
+  const [x, y, z] = landmarks(rig)[0];
+  scene.camera = {
+    mode: "custom",
+    position: [x + 0.0018, y + 0.0018, z + 0.009],
+    orientation: [0, 0, 0, 1],
+    fov: 45,
+  };
+  const { segments, segmentDepths } = projectScene(scene)[0];
+  const [u, v] = segments[0];
+  const depth = depthOnSegment(segments[0], segmentDepths[0], u, v);
+  expect(depth).toBeCloseTo(0.01, 8);
+  expect(move(rig, -1, scene, 8, 0, 0, depth).rig.root[0]).toBeGreaterThan(
+    rig.root[0],
+  );
+});

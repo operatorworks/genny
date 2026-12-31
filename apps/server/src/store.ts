@@ -1,5 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, chmodSync, mkdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import {
+  copyFileSync,
+  mkdtempSync,
+  rmSync,
+  existsSync,
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+} from "node:fs";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -47,25 +56,38 @@ function libraryVersion(db: DatabaseSync) {
   throw Error("Unsupported Genny database version. Use a fresh data root.");
 }
 
+// SQLite can create sidecars even in read-only mode. A checkpointed
+// database can be inspected directly. Replay a pending WAL only in a
+// private copy so recovery never touches an incompatible library.
+function preflightLibrary(path: string) {
+  const scratch = existsSync(path + "-wal")
+    ? mkdtempSync(join(tmpdir(), "genny-preflight-"))
+    : undefined;
+  try {
+    let source = pathToFileURL(path).href + "?immutable=1";
+    if (scratch) {
+      source = join(scratch, "genny.sqlite");
+      copyFileSync(path, source);
+      copyFileSync(path + "-wal", source + "-wal");
+    }
+    const existing = new DatabaseSync(source, { readOnly: true });
+    try {
+      libraryVersion(existing);
+    } finally {
+      existing.close();
+    }
+  } finally {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 export class Store {
   readonly db: DatabaseSync;
   readonly blobs: string;
 
   constructor(readonly root: string) {
     const path = join(root, "genny.sqlite");
-    if (existsSync(path)) {
-      // Even a read-only SQLite open can create WAL sidecars. Read a
-      // checkpointed file in isolation, but include any active WAL.
-      const source = existsSync(path + "-wal")
-        ? path
-        : pathToFileURL(path).href + "?immutable=1";
-      const existing = new DatabaseSync(source, { readOnly: true });
-      try {
-        libraryVersion(existing);
-      } finally {
-        existing.close();
-      }
-    }
+    if (existsSync(path)) preflightLibrary(path);
     mkdirSync(root, { recursive: true, mode: 0o700 });
     chmodSync(root, 0o700);
     this.blobs = join(root, "blobs");

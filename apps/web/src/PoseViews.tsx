@@ -70,6 +70,7 @@ export function PoseViews({
   const [photoAlpha, fadePhoto] = useState(0.85),
     [lineAlpha, fadeLines] = useState(0.95),
     [solidAlpha, fadeSolid] = useState(0.8);
+  const [field, edit] = useState<{ key: string; text: string }>();
   const drag = useRef<Drag | null>(null);
   const s = preview ?? scene,
     { width, height, origin, photoCrop: crop } = s;
@@ -111,7 +112,18 @@ export function PoseViews({
   }, [photoUrl]);
   // A replacement, reset or undo during a pointer capture supersedes that drag.
   useLayoutEffect(() => {
-    if (drag.current && drag.current.source !== scene) finish(false);
+    const d = drag.current;
+    if (!d || d.source === scene) return;
+    // A pointer press can start a drag on the preview just before blur
+    // commits that same crop. Continue from the newly committed scene.
+    if (
+      d.source.photoCrop &&
+      d.source.photoCrop === scene.photoCrop &&
+      d.source.figures === scene.figures &&
+      d.source.camera === scene.camera
+    )
+      d.source = scene;
+    else finish(false);
   }, [scene]);
   function finish(commit: boolean) {
     const d = drag.current;
@@ -126,7 +138,7 @@ export function PoseViews({
     e.currentTarget.setPointerCapture(e.pointerId);
     stage?.enable(false);
     drag.current = {
-      source: scene,
+      source: s,
       pointer: e.pointerId,
       last: e.nativeEvent,
       apply,
@@ -166,7 +178,7 @@ export function PoseViews({
       );
       limit(unreachable);
       return {
-        ...scene,
+        ...s,
         figures: scene.figures.map((a) => (a === f ? { ...a, rig } : a)),
       };
     });
@@ -496,8 +508,9 @@ export function PoseViews({
                       : (k === "left" ? width : height) - crop.size
                   }
                   step="any"
-                  value={crop[k]}
+                  value={field?.key === k ? field.text : crop[k]}
                   onBlur={() => {
+                    edit(undefined);
                     show(undefined);
                     if (
                       preview?.photoCrop &&
@@ -514,12 +527,18 @@ export function PoseViews({
                     if (e.key === "Escape") {
                       e.preventDefault();
                       e.stopPropagation();
+                      edit(undefined);
                       show(undefined);
                     }
                   }}
                   onChange={(e) => {
                     const initial = scene.photoCrop!;
-                    const delta = +e.target.value - initial[k];
+                    edit({ key: k, text: e.target.value });
+                    if (!Number.isFinite(e.target.valueAsNumber)) {
+                      show(undefined);
+                      return;
+                    }
+                    const delta = e.target.valueAsNumber - initial[k];
                     show({
                       ...scene,
                       photoCrop: adjust(

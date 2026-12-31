@@ -1,3 +1,4 @@
+import { mkdirSync, copyFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
@@ -329,4 +330,23 @@ test("an unversioned database with existing tables is not a fresh library", () =
     before = readFileSync(path);
   expect(() => new Store(root)).toThrow(/fresh data root/);
   expect(readFileSync(path)).toEqual(before);
+});
+test("preflight leaves a WAL without its shared memory file untouched", () => {
+  const db = legacy(0);
+  db.exec("PRAGMA journal_mode=WAL; PRAGMA user_version=4");
+  const snapshot = join(root, "snapshot");
+  mkdirSync(snapshot);
+  try {
+    for (const suffix of ["", "-wal"]) {
+      const name = "genny.sqlite" + suffix;
+      copyFileSync(join(root, name), join(snapshot, name));
+    }
+  } finally {
+    db.close();
+  }
+  expect(() => new Store(snapshot)).toThrow(/fresh data root/);
+  expect(readdirSync(snapshot).sort()).toEqual([
+    "genny.sqlite",
+    "genny.sqlite-wal",
+  ]);
 });

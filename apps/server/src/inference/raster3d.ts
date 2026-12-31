@@ -301,7 +301,7 @@ function summarize(
             : j === 11 || j === 12 || j === 23 || j === 24
               ? 0.2
               : 0.11) * scene.figures[i].rig.scale;
-        if (Math.abs(1 / invDepth[pixel] - target.depth[j]!) <= radius)
+        if (target.depth[j]! - 1 / invDepth[pixel] <= radius)
           target.visibility[j] = "visible";
       }
       return surface;

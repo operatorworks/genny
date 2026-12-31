@@ -7,7 +7,6 @@ import {
   type Quat,
 } from "@genny/contracts";
 import {
-  axis,
   add,
   align,
   compose,
@@ -242,24 +241,24 @@ export function buildMannequin({ id, rig }: { id: string; rig: FigureRig }) {
       // A single rigid hand. Round the fingertip silhouette and give the
       // thumb its own contour so the edit model can distinguish a palm.
       const side = i ? -1 : 1;
-      function digit(x: number, reach: number, r: number, angle: number) {
+      function digit(x: number, startY: number, endPoint: V, r: number) {
         const start = add(
           p[wrist],
-          rotate(
-            frame,
-            mul([side * x, -length * (x < -0.03 ? 0.28 : 0.5), 0], s),
-          ),
+          rotate(frame, mul([side * x, -length * startY, 0], s)),
         );
-        const orientation = compose(frame, axis([0, 0, 1], side * angle));
-        const end = -length * reach;
+        const orientation = compose(
+          align(rotate(frame, [0, -1, 0]), sub(endPoint, start)),
+          frame,
+        );
+        const end = -distance(start, endPoint) / s;
         section(
           "hand",
           hand,
           start,
           orientation,
           [
-            [end, 0, 0, 0.006],
-            [end + 0.006, r * 0.86, r * 0.86, 0.006],
+            [end - 0.006, 0, 0],
+            [end, r * 0.86, r * 0.86],
             [end * 0.45, r, r, 0.002],
             [0, r * 1.06, r * 1.06],
             [0.008, 0, 0],
@@ -267,11 +266,16 @@ export function buildMannequin({ id, rig }: { id: string; rig: FigureRig }) {
           6,
         );
       }
-      digit(-0.031, 0.39, 0.013, -0.38);
-      digit(-0.028, 0.51, 0.0095, -0.06);
-      digit(-0.009, 0.55, 0.01, 0);
-      digit(0.01, 0.5, 0.0095, 0.03);
-      digit(0.028, 0.39, 0.0085, 0.1);
+      const between = (t: number) =>
+        add(
+          add(p[tip], mul(sub(p[17 + i], p[tip]), t)),
+          rotate(frame, mul([0, -length * (t < 0.5 ? 0.1 : 0.07), 0], s)),
+        );
+      digit(-0.031, 0.28, p[21 + i], 0.013);
+      digit(-0.018, 0.5, p[tip], 0.0095);
+      digit(0, 0.5, between(1 / 3), 0.01);
+      digit(0.018, 0.5, between(2 / 3), 0.0095);
+      digit(0.035, 0.5, p[17 + i], 0.0085);
     }
     limb("trousers", pelvis, hip, 0.083, 0.075);
     joint("trousers", hip, 0.081);

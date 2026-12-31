@@ -128,11 +128,13 @@ export function move(
   grabDepth?: number,
 ) {
   const lens = projection(view, 512),
+    depth = index === -1 ? grabDepth : undefined,
     origin =
-      index === -1 && grabDepth !== undefined
-        ? lens.world(256, 256, grabDepth)
-        : pivot(rig, index),
-    p = lens.screen(lens.camera(origin));
+      depth === undefined ? pivot(rig, index) : lens.world(256, 256, depth),
+    p =
+      depth === undefined
+        ? lens.screen(lens.camera(origin))
+        : { x: 256, y: 256, depth, clipped: false };
   if (p.clipped) return { rig, unreachable: true };
   const target = lens.world(p.x + dx, p.y + dy, clamp(p.depth + dz, 0.01, 100)),
     delta = sub(target, origin);

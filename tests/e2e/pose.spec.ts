@@ -370,6 +370,25 @@ test("photo-first recovery, crop, offscreen edits and custom framing survive rev
   await click("Crop photo");
   const size = dialog.getByLabel("Crop size");
   const originalSize = await size.inputValue();
+  await size.clear();
+  await size.pressSequentially("20");
+  const rect = dialog.locator(".pose-crop rect");
+  const bounds = (await rect.boundingBox())!;
+  await page.mouse.move(
+    bounds.x + bounds.width / 2,
+    bounds.y + bounds.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    bounds.x + bounds.width / 2 + 12,
+    bounds.y + bounds.height / 2 + 12,
+  );
+  await page.mouse.up();
+  await expect(size).toHaveValue("20");
+  await expect(dialog.getByLabel("Crop left")).not.toHaveValue("0");
+  await click("Undo");
+  await click("Undo");
+  await expect(size).toHaveValue(originalSize);
   await size.selectText();
   await size.pressSequentially("16");
   await size.press("Enter");

@@ -465,3 +465,28 @@ test("facial anchors follow the visible side of the skull", async () => {
   for (const i of [0, 1, 2, 3, 4, 5, 6, 9, 10])
     expect(back[i]).toBe("occluded");
 });
+test("each exposed fingertip lies on its rendered hand", async () => {
+  const s = scene(512, 512, 1),
+    r = s.figures[0].rig;
+  for (const i of [0, 1]) {
+    const [x, y, z] = landmarks(r)[15 + i];
+    for (const depth of [0.6, 2.4]) {
+      s.camera = {
+        mode: "custom",
+        position: [x, y, z + depth],
+        orientation: [0, 0, 0, 1],
+        fov: 45,
+      };
+      const { visibility } = (await draw(s)).board.targets[0];
+      expect([15, 17, 19, 21].map((k) => visibility[k + i])).toEqual(
+        Array(4).fill("visible"),
+      );
+    }
+  }
+});
+
+test("a head surface behind a camera-facing ear cannot hide it", async () => {
+  const { board } = await draw(scene(512, 512, 3));
+  expect(board.targets[0].visibility[7]).toBe("visible");
+  expect(board.targets[2].visibility[8]).toBe("visible");
+});
