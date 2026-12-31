@@ -1,6 +1,6 @@
 import { slide, target } from "./poseObjects.js";
 import { SolidOverlay } from "./SolidOverlay.js";
-import { objectLimit, type Flush } from "./ObjectControls.js";
+import type { Flush } from "./ObjectControls.js";
 import {
   useEffect,
   useLayoutEffect,
@@ -24,6 +24,8 @@ import {
   pivot,
 } from "./poseDraft.js";
 import type { Stage } from "./poseStage.js";
+const moveLimit =
+  "Keep the center 0.01–100 m in front of the camera and each part within ±100 m on every world axis.";
 export const colors = { A: "#64e5ff", B: "#ffc068", C: "#ed9aff" };
 type Props = {
   scene: PoseScene;
@@ -208,7 +210,7 @@ export function PoseViews({
             (x - e.clientX) * unit,
             (y - e.clientY) * unit,
           );
-          objectReport(objects ? "" : objectLimit);
+          objectReport(objects ? "" : moveLimit);
           return objects ? { objects } : undefined;
         },
         source,
@@ -577,7 +579,7 @@ export function PoseViews({
                         0,
                         0.05 * sign,
                       );
-                      objectReport(objects ? "" : objectLimit);
+                      objectReport(objects ? "" : moveLimit);
                       if (objects) update({ objects });
                     }}
                   >

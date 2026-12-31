@@ -10,7 +10,7 @@ import {
 } from "./poseObjects.js";
 
 export type Flush = () => PoseScene | undefined;
-export const objectLimit =
+const objectLimit =
   "Check the name (1–60 characters), position (±100 m) and dimensions (0.01–10 m).";
 export function ObjectControls({
   scene,
@@ -290,7 +290,10 @@ export function ObjectControls({
                 onClick={() => {
                   const result = groupObjects(objects, checked, groupName);
                   if (result) save(result.objects, result.group.id);
-                  else report(objectLimit);
+                  else
+                    report(
+                      "Enter a group label of 1–60 characters on one line.",
+                    );
                 }}
               >
                 Confirm group

@@ -192,7 +192,7 @@ export function compileMapped(
     colors,
     bounds,
   }: {
-    bounds?: ReadonlyMap<string, ObjectBounds>;
+    bounds: ReadonlyMap<string, ObjectBounds>;
     board: Board;
     colors: ReadonlyMap<string, string>;
   },
@@ -219,7 +219,7 @@ export function compileMapped(
       "Keep object placement, scale, orientation and overlap. Replace placeholder colors with natural materials. Coordinates are from the left and top.",
     );
     scene.objects.forEach((o, i) => {
-      const anchor = bounds?.get(o.id);
+      const anchor = bounds.get(o.id);
       if (!anchor)
         throw new Problem(
           422,
