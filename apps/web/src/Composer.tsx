@@ -11,12 +11,14 @@ import {
   type RecipeDraft,
   type QualifiedProfile,
 } from "@genny/contracts";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import type { Library } from "./ReferenceLibrary.js";
 
 import type { Generation, Editing } from "./useGeneration.js";
 import { modelName } from "./useGeneration.js";
 export function Composer({
+  posePhoto,
+  consumePhoto,
   edit,
   styles,
   add,
@@ -29,6 +31,8 @@ export function Composer({
   back,
   field,
 }: {
+  posePhoto?: string;
+  consumePhoto: () => void;
   edit: Editing;
   styles: StyleControls;
   add: (entry: Asset | SavedPrompt) => string;
@@ -58,6 +62,12 @@ export function Composer({
     update({ ...edit, draft: { ...draft, ...patch } });
   };
   const [posing, pose] = useState(false);
+  useEffect(() => {
+    if (posePhoto) {
+      pose(true);
+      consumePhoto();
+    }
+  }, [posePhoto, consumePhoto]);
   const directions = draft.directives ?? ["", "", "", ""];
   let ordinal = parent ? 1 : 0;
   return (
@@ -441,8 +451,9 @@ export function Composer({
           <button onClick={generation.discard}>Discard pending request</button>
         </p>
       )}
-      {posing && (
+      {(posing || posePhoto) && (
         <PoseEditor
+          initialPhoto={posePhoto}
           value={draft.mapped}
           assets={library.assets}
           close={() => pose(false)}

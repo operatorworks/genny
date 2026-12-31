@@ -1,15 +1,36 @@
+import { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import type { Library } from "./ReferenceLibrary.js";
 export function CharacterProfiles({
+  seed,
+  dirty,
+  refresh,
   library,
   save,
   busy,
 }: {
+  seed?: { id: string; name: string };
+  dirty: (value: boolean) => void;
+  refresh: () => Promise<void>;
   library: Library;
   save: (action: () => Promise<unknown>) => Promise<void>;
   busy: boolean;
 }) {
   const { assets, prompts, presets } = library;
+  const panel = useRef<HTMLDetailsElement>(null);
+  const [character, choose] = useState(seed?.id ?? "");
+  useEffect(() => {
+    if (seed) {
+      panel.current!.open = true;
+      panel.current!.querySelector("input")?.focus();
+      dirty(true);
+    }
+  }, [seed, dirty]);
+  const missing =
+    character &&
+    !assets.some(
+      (a) => a.role === "character" && a.id === character && !a.archived,
+    );
   function images(role: string) {
     return assets
       .filter((a) => !a.archived && a.role === role)
@@ -29,9 +50,10 @@ export function CharacterProfiles({
       ));
   }
   return (
-    <details>
+    <details ref={panel}>
       <summary>Character profiles</summary>
       <form
+        onChange={() => dirty(true)}
         onSubmit={(e) => {
           e.preventDefault();
           const form = e.currentTarget,
@@ -51,16 +73,28 @@ export function CharacterProfiles({
               outfit,
             });
             form.reset();
+            choose("");
+            dirty(false);
           });
         }}
       >
         <label>
           Profile name
-          <input required maxLength={120} name="name" />
+          <input
+            required
+            maxLength={120}
+            name="name"
+            defaultValue={seed?.name}
+          />
         </label>
         <label>
           Character
-          <select name="character" required>
+          <select
+            name="character"
+            required
+            value={missing ? "" : character}
+            onChange={(e) => choose(e.target.value)}
+          >
             <option value="">Select…</option>
             {images("character")}
           </select>
@@ -87,7 +121,18 @@ export function CharacterProfiles({
             {texts("outfit")}
           </select>
         </label>
-        <button disabled={busy}>Save profile</button>
+        {missing && (
+          <p role="alert">
+            Character unavailable.{" "}
+            <button
+              type="button"
+              onClick={() => void refresh().catch(() => {})}
+            >
+              Refresh library
+            </button>
+          </p>
+        )}
+        <button disabled={busy || !!missing}>Save profile</button>
       </form>
       {presets
         .filter((p) => !p.archived)

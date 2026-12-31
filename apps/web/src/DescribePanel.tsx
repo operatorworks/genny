@@ -314,6 +314,14 @@ export function DescriptionWorkspace({
             ))}
           </select>
         </label>
+        {choice.assetId && !photo && (
+          <p role="alert">
+            Photo unavailable.{" "}
+            <button onClick={() => void state.refresh().catch(() => {})}>
+              Refresh library
+            </button>
+          </p>
+        )}
         {state.uncertain && (
           <>
             <p role="alert">

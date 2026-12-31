@@ -75,10 +75,10 @@ test("two roles can share one normalized and rotated file across restarts", asyn
 });
 
 test("refuses newer schema versions without rewriting them", () => {
-  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(5);
-  store.db.exec("PRAGMA user_version=6");
-  expect(() => new Store(root)).toThrow(/Unsupported/);
   expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
+  store.db.exec("PRAGMA user_version=7");
+  expect(() => new Store(root)).toThrow(/Unsupported/);
+  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(7);
 });
 
 test("failed database commit leaves an orphan that a later upload safely reuses", async () => {
@@ -525,4 +525,53 @@ test("editing scoped text invalidates previews but keeps old batches and rerolls
       p.includes("Dusk"),
     ),
   ).toBe(true);
+});
+
+test("image metadata belongs to the original and each destination reuses one reference", async () => {
+  const bytes = await image().png().toBuffer();
+  const a = await saveAsset(store, bytes, "First", "image", [
+    "  ＮIGHT ",
+    "wide   shot",
+    "night",
+  ]);
+  expect(a).toMatchObject({ tags: ["night", "wide shot"] });
+  for (const role of ["pose", "character", "prompt-reference"] as const) {
+    const ref = store.useImage(a.id, { role });
+    expect(store.useImage(a.id, { role })).toEqual(ref);
+    expect(store.image(ref.id)).toEqual(store.image(a.id));
+    expect(() => store.useImage(ref.id, { role })).toThrow();
+    store.patch("assets", ref.id, { name: "Independent", archived: true });
+    expect(() => store.useImage(a.id, { role })).toThrow(/Restore/);
+    expect(store.useImage(a.id, { role, restore: true })).toMatchObject({
+      id: ref.id,
+      archived: false,
+      name: "Independent",
+    });
+  }
+  expect(store.page("assets").items).toHaveLength(4);
+  expect(store.db.prepare("SELECT count(*) n FROM blobs").get()?.n).toBe(1);
+  const b = await saveAsset(store, bytes, "Second", "image");
+  expect(() =>
+    store.patchAsset(a.id, { name: "Invalid", tags: ["a,b"] }),
+  ).toThrow();
+  expect(store.input(a.id).asset).toEqual(a);
+  expect(store.patchAsset(a.id, { tags: [] })).toMatchObject({
+    name: "First",
+    tags: [],
+  });
+  store.patchAsset(a.id, { name: "Edited", tags: ["new"], archived: true });
+  expect(() => store.useImage(a.id, { role: "character" })).toThrow();
+  store.close();
+  store = new Store(root);
+  expect(store.input(a.id).asset).toMatchObject({
+    name: "Edited",
+    tags: ["new"],
+    archived: true,
+  });
+  expect(store.input(b.id).asset).toMatchObject({ name: "Second", tags: [] });
+  expect(
+    store
+      .page("assets")
+      .items.filter((x) => x.name === "Independent" && !x.archived),
+  ).toHaveLength(3);
 });

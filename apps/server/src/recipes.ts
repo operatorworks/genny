@@ -29,7 +29,11 @@ type RecipeInfo = {
 export type OrdinaryRecipe = RecipeInfo & {
   kind: "ordinary";
   draft: RecipeDraft & { mapped?: never };
-  inputs: { asset: Asset; hash: string; preparedHash?: string }[];
+  inputs: {
+    asset: Exclude<Asset, { role: "image" }>;
+    hash: string;
+    preparedHash?: string;
+  }[];
 };
 
 export type BoardRecipe = RecipeInfo & {
@@ -143,7 +147,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
         (origin.kind === "photo" && origin.hash === input.hash)
       )
         throw new Problem(422, "role", "Select character photos.");
-      return input;
+      return { ...input, asset: input.asset };
     });
     if (new Set(characters.map((c) => c.hash)).size !== characters.length)
       throw new Problem(422, "duplicate", "Select distinct portraits.");
@@ -185,7 +189,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
       );
     }
     source = store.batch(String(owner.batch));
-    inputs.push(parent);
+    inputs.push({ ...parent, asset: parent.asset });
   }
 
   if (command.kind === "refine" && command.region) {
@@ -214,7 +218,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
         );
       if (!source || !imageIds(source.snapshot.draft, role).includes(id))
         requireActive(input.asset);
-      inputs.push(input);
+      inputs.push({ ...input, asset: input.asset });
     }
   }
   const prompts = draft.savedPromptIds.map((id) => {

@@ -51,6 +51,7 @@ export function RecentRail({
   prompts,
   apply,
   manage,
+  uploads,
   blocked,
 }: {
   items: Batch[];
@@ -58,6 +59,7 @@ export function RecentRail({
   pick: (s: Selection) => void;
   prompts?: SavedPrompt[];
   apply?: (p: SavedPrompt) => void;
+  uploads?: () => void;
   manage?: () => void;
   blocked: boolean;
 }) {
@@ -97,6 +99,7 @@ export function RecentRail({
     <section className={prompts ? "library" : "recent"}>
       <header>
         <h2>{prompts ? "All work" : "Recent"}</h2>
+        {uploads && <button onClick={uploads}>Uploaded images</button>}
         {manage && <button onClick={manage}>Manage references</button>}
       </header>
       <input

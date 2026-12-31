@@ -69,11 +69,12 @@ function Studio() {
   }, []);
 
   const [modal, open] = useState<
-    | { kind: "references"; output?: string }
+    | { kind: "references"; images?: boolean; output?: string }
     | { kind: "result"; selection: Selection }
     | { kind: "activity" }
     | { kind: "styles"; view: StyleView }
   >();
+  const [posePhoto, requestPose] = useState<string>();
   const [page, setPage] = useState(currentPage);
   useEffect(() => {
     function changed() {
@@ -412,6 +413,8 @@ function Studio() {
           }}
         >
           <Composer
+            posePhoto={posePhoto}
+            consumePhoto={() => requestPose(undefined)}
             styles={{ show: showStyles, apply: applyStyle }}
             edit={edit}
             add={add}
@@ -479,6 +482,7 @@ function Studio() {
           <RecentRail
             items={items}
             prompts={library.prompts.filter((p) => p.role !== "style")}
+            uploads={() => open({ kind: "references", images: true })}
             manage={() => open({ kind: "references" })}
             blocked={generation.blocked}
             selection={selection}
@@ -504,6 +508,48 @@ function Studio() {
       {modal?.kind === "references" && (
         <ReferenceLibrary
           library={library}
+          images={modal.images}
+          actions={{
+            remember: rememberAsset,
+            prepare(role) {
+              if (role === "character") return true;
+              if (
+                generation.blocked ||
+                (role === "prompt-reference" &&
+                  (description.busy ||
+                    description.retrying ||
+                    Object.values(reviews.edits).some((e) => e.busy)))
+              ) {
+                alert("Resolve the pending request first.");
+                return false;
+              }
+              if (
+                role === "prompt-reference" &&
+                description.choice.task &&
+                reviews.edits[description.choice.task.id] &&
+                !confirm("Leave the current prompt review?")
+              )
+                return false;
+              if (
+                role === "pose" &&
+                (edit.kind !== "grid" || edit.draft.mapped)
+              )
+                return confirm(
+                  "Start a new draft for this photo? This replaces the current draft and pose assignments.",
+                );
+              return true;
+            },
+            pose(id) {
+              if (edit.kind !== "grid" || edit.draft.mapped) {
+                const next = empty();
+                clean.current = next;
+                restore(undefined);
+                update(next);
+              }
+              requestPose(id);
+              go("Create");
+            },
+          }}
           output={modal.output}
           refresh={refresh}
           close={() => open(undefined)}

@@ -350,3 +350,143 @@ test("preflight leaves a WAL without its shared memory file untouched", () => {
     "genny.sqlite-wal",
   ]);
 });
+
+test("schema 5 preserves assets, sequence, history and foreign keys through migration and reopen", () => {
+  const db = legacy(2);
+  for (const file of ["003-reference-roles", "004-board", "005-pose3d"])
+    db.exec(readFileSync("apps/server/migrations/" + file + ".sql", "utf8"));
+  const id = randomUUID(),
+    hash = "f".repeat(64),
+    output = randomUUID();
+  db.prepare("INSERT INTO blobs VALUES(?,2,3,42)").run(hash);
+  db.prepare(
+    "INSERT INTO assets VALUES(77,?,?,'character','Face',1),(79,?,?,'output','Result',0)",
+  ).run(id, hash, output, hash);
+  db.prepare(
+    "INSERT INTO character_profiles(id,name,character) VALUES(?,'Test',?)",
+  ).run(randomUUID(), id);
+  db.prepare(
+    "INSERT INTO batches(id,kind,snapshot,created_at) VALUES(?,'grid','{}','2026')",
+  ).run(randomUUID());
+  db.close();
+  for (let i = 0; i < 2; i++) {
+    const store = new Store(root);
+    try {
+      expect(
+        store.db.prepare("PRAGMA integrity_check").get()?.integrity_check,
+      ).toBe("ok");
+      expect(store.db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      expect(
+        store.db.prepare("SELECT seq,id FROM assets ORDER BY seq").all(),
+      ).toEqual([
+        { seq: 77, id },
+        { seq: 79, id: output },
+      ]);
+      expect(store.page("assets").items).toMatchObject([
+        { id, name: "Face", archived: true },
+      ]);
+      expect(
+        store.db.prepare("SELECT snapshot FROM batches").get()?.snapshot,
+      ).toBe("{}");
+    } finally {
+      store.close();
+    }
+  }
+});
+
+test("owner-only image API validates fields, limits, restore and role boundaries", async () => {
+  const store = new Store(root),
+    origin = "https://studio.test",
+    headers = { "x-genny-owner": "owner", origin };
+  const app = routes(
+    new Queue(
+      store,
+      new Profiles(makeConfig(root)),
+      () => {},
+      () => {},
+    ),
+    events(),
+    "owner",
+    origin,
+    false,
+  );
+  const url = "/api/v1/assets";
+  async function upload(tags: string, role = "image", duplicate = false) {
+    const form = new FormData();
+    form.set("name", "Photo");
+    form.set("role", role);
+    if (!duplicate) form.set("tags", tags);
+    if (duplicate) form.append("name", "Other");
+    const sharp = (await import("sharp")).default;
+    form.set(
+      "file",
+      new Blob([
+        new Uint8Array(
+          await sharp({
+            create: { width: 8, height: 8, channels: 3, background: "red" },
+          })
+            .png()
+            .toBuffer(),
+        ),
+      ]),
+      "test.png",
+    );
+    const r = new Response(form);
+    return app.inject({
+      method: "POST",
+      url,
+      headers: { ...headers, "content-type": r.headers.get("content-type")! },
+      payload: Buffer.from(await r.arrayBuffer()),
+    });
+  }
+  try {
+    for (const r of [
+      await upload("{"),
+      await upload("[]", "pose"),
+      await upload("[]", "image", true),
+    ])
+      expect(r.statusCode).toBe(422);
+    const saved = await upload('[" NIGHT "]');
+    expect(saved.statusCode).toBe(200);
+    const { id } = saved.json();
+    const use = {
+      method: "POST" as const,
+      url: url + "/" + id + "/use",
+      payload: { role: "pose" },
+    };
+    expect((await app.inject(use)).statusCode).toBe(401);
+    expect(
+      (
+        await app.inject({
+          ...use,
+          headers: { ...headers, origin: "https://other.test" },
+        })
+      ).statusCode,
+    ).toBe(403);
+    const send = async (payload: object) =>
+      app.inject({ ...use, headers, payload });
+    const patch = async (key: string, payload: object) =>
+      app.inject({ method: "PATCH", url: url + "/" + key, headers, payload });
+    for (const tags of [
+      ["a,b"],
+      [" "],
+      ["x".repeat(41)],
+      Array.from({ length: 21 }, (_, i) => String(i)),
+    ])
+      expect((await patch(id, { name: "bad", tags })).statusCode).toBe(422);
+    expect((await patch(id, { name: "Updated" })).json()).toMatchObject({
+      tags: ["night"],
+      name: "Updated",
+    });
+    expect((await send({ role: "scene" })).statusCode).toBe(422);
+    expect((await send({ role: "pose", hash: "bad" })).statusCode).toBe(422);
+    const ref = (await send(use.payload)).json();
+    expect((await patch(ref.id, { tags: [] })).statusCode).toBe(422);
+    await patch(ref.id, { archived: true });
+    expect((await send(use.payload)).statusCode).toBe(409);
+    expect((await send({ role: "pose", restore: true })).json()).toEqual(ref);
+  } finally {
+    await app.close();
+    store.close();
+  }
+});

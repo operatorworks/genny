@@ -1,3 +1,5 @@
+import { UploadedImages, type ImageActions } from "./UploadedImages.js";
+import type { ImageAsset } from "@genny/contracts";
 import { Dialog } from "./Dialog.js";
 import { TextCost } from "./Jobs.js";
 import { CharacterProfiles } from "./CharacterProfiles.js";
@@ -21,6 +23,8 @@ export type Library = {
   presets: CharacterProfile[];
 };
 export function ReferenceLibrary({
+  actions,
+  images,
   library,
   describe,
   add,
@@ -29,6 +33,8 @@ export function ReferenceLibrary({
 
   output,
 }: {
+  actions: ImageActions;
+  images?: boolean;
   library: Library;
   describe: (id: string, role: PromptRole) => void;
   add: (entry: Asset | SavedPrompt) => string;
@@ -37,6 +43,10 @@ export function ReferenceLibrary({
 
   output?: string;
 }) {
+  const [gallery, show] = useState(!!images),
+    [photo, editPhoto] = useState<ImageAsset>(),
+    [profile, seed] = useState<{ id: string; name: string; request: number }>(),
+    [dirty, mark] = useState(false);
   const [editing, edit] = useState<SavedPrompt>();
   const [manual, setManual] = useState("");
   const [target, choose] = useState<PromptRole>("general");
@@ -44,7 +54,7 @@ export function ReferenceLibrary({
 
   const [role, setRole] = useState<Role | "prompt">("character"),
     [query, search] = useState("");
-  const { save, busy, message, report } = useLibrarySave(refresh);
+  const { save, busy, message, report, run } = useLibrarySave(refresh);
   const choices =
     role === "prompt"
       ? library.prompts.filter((p) => p.role !== "style")
@@ -93,11 +103,13 @@ export function ReferenceLibrary({
               choose("general");
             }}
           >
-            {libraryRoles.map((r) => (
-              <option key={r} value={r}>
-                {r === "prompt-reference" ? "Prompt reference" : r}
-              </option>
-            ))}
+            {libraryRoles
+              .filter((r) => r !== "image")
+              .map((r) => (
+                <option key={r} value={r}>
+                  {r === "prompt-reference" ? "Prompt reference" : r}
+                </option>
+              ))}
             {!output && <option>prompt</option>}
           </select>
         </label>
@@ -150,10 +162,7 @@ export function ReferenceLibrary({
           </button>
         </p>
       )}
-      {!output && (
-        <CharacterProfiles library={library} save={save} busy={busy} />
-      )}
-      {message && <p role="alert">{message}</p>}
+
       {!output && (
         <>
           <input
@@ -256,10 +265,86 @@ export function ReferenceLibrary({
   return (
     <Dialog
       title={output ? "Save reference" : "Browse library"}
-      close={close}
+      close={() => {
+        if (
+          !busy &&
+          ((!photo && !dirty) || confirm("Discard unsaved changes?"))
+        )
+          close();
+      }}
       className="collection"
     >
-      {content}
+      {!output && (
+        <div className="row">
+          <button
+            disabled={busy || !!photo}
+            aria-pressed={!gallery}
+            onClick={() => show(false)}
+          >
+            References
+          </button>
+          <button
+            disabled={busy || !!editing}
+            aria-pressed={gallery}
+            onClick={() => show(true)}
+          >
+            Uploaded images
+          </button>
+        </div>
+      )}
+      {message && <p role="alert">{message}</p>}
+      {!output && (
+        <fieldset disabled={busy || !!photo}>
+          <CharacterProfiles
+            key={profile?.request}
+            seed={profile}
+            dirty={mark}
+            refresh={refresh}
+            library={library}
+            save={save}
+            busy={busy}
+          />
+        </fieldset>
+      )}
+      {!gallery && content}
+      {gallery && (
+        <div>
+          <fieldset disabled={busy}>
+            <UploadedImages
+              assets={library.assets}
+              editing={photo}
+              edit={editPhoto}
+              refresh={refresh}
+              run={run}
+              actions={{
+                ...actions,
+                prepare(role) {
+                  if (
+                    dirty &&
+                    !confirm(
+                      role === "character"
+                        ? "Replace the unsaved profile?"
+                        : "Discard the unsaved profile?",
+                    )
+                  )
+                    return false;
+                  return actions.prepare(role);
+                },
+              }}
+              launch={(asset, name) => {
+                if (asset.role === "character")
+                  seed({
+                    id: asset.id,
+                    name,
+                    request: (profile?.request ?? 0) + 1,
+                  });
+                else if (asset.role === "pose") actions.pose(asset.id);
+                else describe(asset.id, "general");
+              }}
+            />
+          </fieldset>
+        </div>
+      )}
     </Dialog>
   );
 }
@@ -267,19 +352,26 @@ export function ReferenceLibrary({
 export function useLibrarySave(refresh: () => Promise<void>) {
   const [message, report] = useState(""),
     [busy, setBusy] = useState(false);
-  async function save(action?: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>) {
     report("");
     setBusy(true);
     try {
-      await action?.();
-      await refresh();
+      await action();
+      return true;
     } catch (e) {
       report((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
   }
-  return { save, busy, message, report };
+  async function save(action?: () => Promise<unknown>) {
+    await run(async () => {
+      await action?.();
+      await refresh();
+    });
+  }
+  return { save, busy, message, report, run };
 }
 export function PromptEditor({
   editing,

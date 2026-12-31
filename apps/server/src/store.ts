@@ -14,6 +14,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   Asset,
+  ImageTags,
+  type ImageUse,
   Batch,
   CharacterProfile,
   CreateCharacterProfile,
@@ -24,6 +26,7 @@ import {
   imageUrl,
   type Page,
 } from "@genny/contracts";
+import { insertAsset } from "./assets.js";
 import { digest, Problem } from "./common.js";
 
 type Library = {
@@ -49,6 +52,7 @@ function missing(): never {
 function libraryVersion(db: DatabaseSync) {
   const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
   if (
+    version === 6 ||
     version === 5 ||
     (version === 0 && !db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get())
   )
@@ -113,6 +117,7 @@ export class Store {
           migrate("004-board.sql");
           migrate("005-pose3d.sql");
         }
+        if (version !== 6) migrate("006-library-images.sql");
         if (this.db.prepare("PRAGMA foreign_key_check").get())
           throw Error("Inconsistent library references");
       });
@@ -177,8 +182,58 @@ export class Store {
       ...fields,
       archived: !!fields.archived,
       imageUrl: imageUrl(id),
+      ...(fields.role === "image"
+        ? {
+            tags: this.db
+              .prepare("SELECT tag FROM asset_tags WHERE asset=? ORDER BY tag")
+              .all(id)
+              .map((row) => row.tag),
+          }
+        : {}),
     });
     return { asset, hash: String(hash) };
+  }
+
+  replaceTags(id: string, tags: string[]) {
+    if (this.input(id).asset.role !== "image")
+      throw new Problem(422, "role", "Only uploaded images have tags.");
+    this.db.prepare("DELETE FROM asset_tags WHERE asset=?").run(id);
+    const add = this.db.prepare(
+      "INSERT INTO asset_tags(asset,tag) VALUES(?,?)",
+    );
+    for (const tag of ImageTags.parse(tags)) add.run(id, tag);
+    return this.input(id).asset;
+  }
+  patchAsset(
+    id: string,
+    {
+      tags,
+      ...changes
+    }: { tags?: string[]; name?: string; archived?: boolean },
+  ) {
+    return this.tx(() => {
+      const asset = this.patch("assets", id, changes);
+      return tags ? this.replaceTags(id, tags) : asset;
+    });
+  }
+  useImage(id: string, { role, restore }: ImageUse) {
+    return this.tx(() => {
+      const { asset, hash } = this.input(id);
+      if (asset.role !== "image" || asset.archived)
+        throw new Problem(422, "role", "Choose an active uploaded image.");
+      const row = this.db
+        .prepare(
+          "SELECT id,archived FROM assets WHERE source_asset=? AND role=?",
+        )
+        .get(id, role);
+      if (!row) return insertAsset(this, hash, asset.name, role, id);
+      if (row.archived) {
+        if (!restore)
+          throw new Problem(409, "restore", "Restore the archived reference?");
+        this.patch("assets", String(row.id), { archived: false });
+      }
+      return this.input(String(row.id)).asset;
+    });
   }
 
   saved(id: string) {

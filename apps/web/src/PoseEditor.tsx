@@ -27,12 +27,14 @@ function sourceId({ scene: { origin } }: PoseDraft) {
   return origin.kind === "photo" ? origin.assetId : "";
 }
 export function PoseEditor({
+  initialPhoto,
   value,
   assets,
   save,
   close,
   reload,
 }: {
+  initialPhoto?: string;
   value?: Mapped;
   assets: Asset[];
   save: (m: Mapped) => void;
@@ -52,7 +54,7 @@ export function PoseEditor({
     setSelection(id);
     limit(false);
   }
-  const [selectedPhoto, pick] = useState(sourceId(initial));
+  const [selectedPhoto, pick] = useState(initialPhoto ?? sourceId(initial));
   const sources = assets.filter((a) => a.role === "pose" && !a.archived);
   const available = (assetId: string) => sources.some((a) => a.id === assetId);
   const photo = available(selectedPhoto) ? selectedPhoto : "";
@@ -189,6 +191,12 @@ export function PoseEditor({
         if (!past.length || confirm("Discard pose changes?")) close();
       }}
     >
+      {selectedPhoto && !photo && (
+        <p role="alert">
+          Pose photo unavailable.{" "}
+          <button onClick={reload}>Refresh library</button>
+        </p>
+      )}
       <fieldset disabled={busy}>
         <div className="pose-controls">
           <button

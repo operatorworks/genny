@@ -118,11 +118,14 @@ export function insertAsset(
   hash: string,
   label: string,
   role: Asset["role"],
+  source: string | null = null,
 ) {
   const id = randomUUID();
   store.db
-    .prepare("INSERT INTO assets(id,blob,name,role) VALUES(?,?,?,?)")
-    .run(id, hash, name.parse(label), role);
+    .prepare(
+      "INSERT INTO assets(id,blob,name,role,source_asset) VALUES(?,?,?,?,?)",
+    )
+    .run(id, hash, name.parse(label), role, source);
   return store.input(id).asset;
 }
 
@@ -131,12 +134,14 @@ export async function saveAsset(
   bytes: Buffer,
   label: string,
   role: Asset["role"],
+  tags?: string[],
 ) {
   const png = await normalize(bytes);
   const register = await publish(store, png);
   const hash = digest(png);
   return store.tx(() => {
     register();
-    return insertAsset(store, hash, label, role);
+    const asset = insertAsset(store, hash, label, role);
+    return tags ? store.replaceTags(asset.id, tags) : asset;
   });
 }

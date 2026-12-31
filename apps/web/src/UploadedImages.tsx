@@ -1,0 +1,345 @@
+import { useEffect, useState } from "react";
+import {
+  Asset,
+  ImageAsset,
+  ImageTags,
+  name,
+  normalizeSearch,
+  type ImageUse,
+} from "@genny/contracts";
+import { api, ApiError } from "./api.js";
+
+type Purpose = ImageUse["role"];
+export type ImageActions = {
+  remember: (asset: Asset) => void;
+  prepare: (role: Purpose) => boolean;
+  pose: (id: string) => void;
+};
+type Metadata = { name: string; tags: string[] };
+function ImageForm({
+  image,
+  save,
+  cancel,
+}: {
+  image?: ImageAsset;
+  save: (data: Metadata, file?: File) => Promise<boolean>;
+  cancel?: () => void;
+}) {
+  const [tags, setTags] = useState(image?.tags ?? []),
+    [pending, setPending] = useState(""),
+    [error, report] = useState("");
+  const [file, select] = useState<File>(),
+    [preview, show] = useState("");
+  useEffect(() => {
+    if (!file) {
+      show("");
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    show(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  function commit() {
+    const result = ImageTags.safeParse([
+      ...tags,
+      ...pending.split(",").filter((t) => t.trim()),
+    ]);
+    if (!result.success) {
+      report("Use up to 20 tags, 1–40 characters each, without commas.");
+      return;
+    }
+    report("");
+    setTags(result.data);
+    setPending("");
+    return result.data;
+  }
+  return (
+    <form
+      aria-label={image ? "Edit image" : "Upload image"}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const label = name.safeParse(new FormData(form).get("name"));
+        if (!label.success) {
+          report("Enter a label of 1–120 characters.");
+          return;
+        }
+        const values = commit();
+        if (values && (await save({ name: label.data, tags: values }, file))) {
+          form.reset();
+          setTags([]);
+          select(undefined);
+        }
+      }}
+    >
+      {!image && (
+        <label>
+          Photo
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            required
+            onChange={(e) => select(e.target.files?.[0])}
+          />
+        </label>
+      )}
+      {preview && <img src={preview} alt="Upload preview" />}
+      <label>
+        Label
+        <input
+          name="name"
+          required
+          defaultValue={image?.name}
+          maxLength={120}
+        />
+      </label>
+      <label>
+        Tags
+        <input
+          value={pending}
+          onChange={(e) => setPending(e.target.value)}
+          onKeyDown={(e) => {
+            if (
+              !e.nativeEvent.isComposing &&
+              (e.key === "Enter" || e.key === ",")
+            ) {
+              e.preventDefault();
+              commit();
+            }
+          }}
+        />
+      </label>
+      <small>
+        Enter or comma adds a tag. Up to 20 tags, 40 characters each.
+      </small>
+      <div className="row">
+        {tags.map((tag) => (
+          <button
+            key={tag}
+            type="button"
+            aria-label={"Remove " + tag}
+            onClick={() => setTags(tags.filter((t) => t !== tag))}
+          >
+            {tag} ×
+          </button>
+        ))}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <div className="row">
+        <button className="primary">
+          {image ? "Save changes" : "Save image"}
+        </button>
+        {cancel && (
+          <button type="button" onClick={cancel}>
+            Cancel
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+export function UploadedImages({
+  assets,
+  refresh,
+  actions,
+  launch,
+  run,
+  editing,
+  edit,
+}: {
+  assets: Asset[];
+  refresh: () => Promise<void>;
+  actions: ImageActions;
+  launch: (asset: Asset, label: string) => void;
+  run: (action: () => Promise<void>) => Promise<boolean>;
+  editing?: ImageAsset;
+  edit: (image?: ImageAsset) => void;
+}) {
+  const [query, search] = useState(""),
+    [filters, filter] = useState<string[]>([]),
+    [uncertain, warn] = useState(false);
+  const images = assets.filter(
+    (a): a is ImageAsset => a.role === "image" && !a.archived,
+  );
+  const tags = [...new Set(images.flatMap((a) => a.tags))].sort();
+  const selected = filters.filter((t) => tags.includes(t));
+  useEffect(() => {
+    if (selected.length !== filters.length) filter(selected);
+  }, [assets, filters]);
+  const words = normalizeSearch(query).split(" ");
+  const matches = images.filter(
+    (a) =>
+      selected.every((tag) => a.tags.includes(tag)) &&
+      words.every(
+        (word) =>
+          normalizeSearch(a.name).includes(word) ||
+          a.tags.some((t) => t.includes(word)),
+      ),
+  );
+  function clear() {
+    search("");
+    filter([]);
+  }
+  function chip(tag: string) {
+    const active = selected.includes(tag);
+    return (
+      <button
+        key={tag}
+        aria-pressed={active}
+        onClick={() =>
+          filter(
+            active ? selected.filter((t) => t !== tag) : [...selected, tag],
+          )
+        }
+      >
+        {tag}
+      </button>
+    );
+  }
+  async function write(
+    data: Metadata | { archived: true },
+    image?: ImageAsset,
+    file?: File,
+  ) {
+    if (
+      file &&
+      uncertain &&
+      !confirm(
+        "The previous upload may have succeeded. Upload a possible duplicate?",
+      )
+    )
+      return false;
+    let saved = false;
+    await run(async () => {
+      let result: ImageAsset;
+      if (image)
+        result = ImageAsset.parse(
+          await api("assets/" + image.id, data, undefined, "PATCH"),
+        );
+      else {
+        if (!file || !("name" in data)) throw Error("Choose a photo.");
+        const form = new FormData();
+        form.set("role", "image");
+        form.set("name", data.name);
+        form.set("tags", JSON.stringify(data.tags));
+        form.set("file", file);
+        try {
+          result = ImageAsset.parse(await api("assets", form));
+        } catch (e) {
+          if (!(e instanceof ApiError && e.status < 500)) warn(true);
+          throw e;
+        }
+        warn(false);
+        clear();
+      }
+      saved = true;
+      actions.remember(result);
+      edit();
+      try {
+        await refresh();
+      } catch {
+        throw Error("Image saved. Library refresh failed.");
+      }
+    });
+    return saved;
+  }
+  function use(image: ImageAsset, role: Purpose) {
+    if (!actions.prepare(role)) return;
+    void run(async () => {
+      const path = "assets/" + image.id + "/use";
+      let result;
+      try {
+        result = await api(path, { role });
+      } catch (e) {
+        if (!(
+          e instanceof ApiError &&
+          e.status === 409 &&
+          e.code === "restore"
+        ))
+          throw e;
+        if (!confirm(e.message)) return;
+        result = await api(path, { role, restore: true });
+      }
+      const asset = Asset.parse(result);
+      if (asset.role !== role || asset.archived)
+        throw Error("Reference unavailable. Refresh the library.");
+      actions.remember(asset);
+      launch(asset, image.name);
+    });
+  }
+  return (
+    <section className="uploads">
+      <fieldset disabled={!!editing}>
+        <ImageForm save={(data, file) => write(data, undefined, file)} />
+      </fieldset>
+      {uncertain && (
+        <p role="alert">
+          Upload unconfirmed. Refresh and inspect the thumbnails before trying
+          again.
+        </p>
+      )}
+      <button onClick={() => void run(refresh)}>Refresh images</button>
+      <label>
+        Search images
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          placeholder="Label or tags"
+        />
+      </label>
+      <div className="row" aria-label="Filter by tags">
+        {tags.map(chip)}
+      </div>
+      <div className="row">
+        <span role="status">
+          {matches.length} {matches.length === 1 ? "image" : "images"}
+        </span>
+        <button onClick={clear}>Clear filters</button>
+      </div>
+      {!matches.length && (
+        <p>
+          {images.length
+            ? "No matching images."
+            : "Upload a photo to get started."}
+        </p>
+      )}
+      <div className="results">
+        {(editing
+          ? [editing, ...matches.filter((a) => a.id !== editing.id)]
+          : matches
+        ).map((a) => (
+          <article key={a.id}>
+            <img loading="lazy" src={a.imageUrl} alt={a.name} />
+            {editing?.id === a.id ? (
+              <ImageForm
+                image={a}
+                save={(data) => write(data, a)}
+                cancel={() => edit()}
+              />
+            ) : (
+              <>
+                <strong>{a.name}</strong>
+                <div className="row">{a.tags.map(chip)}</div>
+                <fieldset disabled={!!editing} className="row">
+                  <button onClick={() => use(a, "pose")}>Create pose</button>
+                  <button onClick={() => use(a, "prompt-reference")}>
+                    Create prompt
+                  </button>
+                  <button onClick={() => use(a, "character")}>
+                    Create character
+                  </button>
+                  <button onClick={() => edit(a)}>Edit image</button>
+                  <button onClick={() => void write({ archived: true }, a)}>
+                    Archive
+                  </button>
+                </fieldset>
+              </>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
