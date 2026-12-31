@@ -1,4 +1,12 @@
-import { FigureRig, ShotCamera, PhotoCrop, Samples } from "./rig.js";
+import {
+  CustomCamera,
+  near,
+  far,
+  FigureRig,
+  ShotCamera,
+  PhotoCrop,
+  Samples,
+} from "./rig.js";
 import { z } from "zod";
 const unit = z.number().min(0).max(1),
   side = z.int().positive().max(25000000),
@@ -46,41 +54,47 @@ const figure = z.strictObject({
   label: z.enum(["A", "B", "C"]),
   rig: FigureRig,
 });
+const commonScene = {
+  version: z.literal(2),
+  width: side,
+  height: side,
+  expectedCount: count.optional(),
+  seat: z
+    .strictObject({ left: unit, right: unit, top: unit, floor: unit })
+    .refine((s) => s.left < s.right && s.top < s.floor)
+    .optional(),
+  foreground: z
+    .strictObject({ left: unit, right: unit, top: unit, bottom: unit })
+    .refine((r) => r.left < r.right && r.top < r.bottom)
+    .optional(),
+  figures: z.array(figure).max(3),
+};
 export const DraftScene = z
-  .strictObject({
-    version: z.literal(2),
-    camera: ShotCamera,
-    photoCrop: PhotoCrop.optional(),
-    width: side,
-    height: side,
-    origin: z.discriminatedUnion("kind", [
-      z.strictObject({ kind: z.literal("manual") }),
-      z.strictObject({
+  .union([
+    z.strictObject({
+      ...commonScene,
+      origin: z.strictObject({ kind: z.literal("manual") }),
+      camera: CustomCamera,
+      photoCrop: z.never().optional(),
+    }),
+    z.strictObject({
+      ...commonScene,
+      origin: z.strictObject({
         kind: z.literal("photo"),
         assetId: z.uuid(),
         hash,
         detectorRevision: z.string().trim().min(1).max(128),
       }),
-    ]),
-    expectedCount: count.optional(),
-    seat: z
-      .strictObject({ left: unit, right: unit, top: unit, floor: unit })
-      .refine((s) => s.left < s.right && s.top < s.floor)
-      .optional(),
-    foreground: z
-      .strictObject({ left: unit, right: unit, top: unit, bottom: unit })
-      .refine((r) => r.left < r.right && r.top < r.bottom)
-      .optional(),
-    figures: z.array(figure).max(3),
-  })
+      camera: ShotCamera,
+      photoCrop: PhotoCrop,
+    }),
+  ])
   .refine(
-    ({ width, height, figures, camera, origin, photoCrop: c }) =>
+    ({ width, height, figures, photoCrop: c }) =>
       width * height <= 25000000 &&
       new Set(figures.map((f) => f.id)).size === figures.length &&
       new Set(figures.map((f) => f.label)).size === figures.length &&
-      (origin.kind === "photo"
-        ? !!c && c.left + c.size <= width && c.top + c.size <= height
-        : camera.mode === "custom" && c === undefined),
+      (!c || (c.left + c.size <= width && c.top + c.size <= height)),
     "Check figure identities and photo crop.",
   );
 export const PoseScene = DraftScene.refine(
@@ -214,8 +228,8 @@ export const Board = z
                   t.visibility[i] === "occluded") &&
                 p.every((x) => x >= 0 && x < side) &&
                 t.depth[i] != null &&
-                t.depth[i]! >= 0.01 &&
-                t.depth[i]! <= 100
+                t.depth[i]! >= near &&
+                t.depth[i]! <= far
               : (t.visibility[i] === "outside" ||
                   t.visibility[i] === "hidden") &&
                 t.depth[i] === null,

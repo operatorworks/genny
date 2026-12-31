@@ -1,3 +1,4 @@
+import { photoTransform } from "./rig.js";
 import { Mapped, Board } from "./pose.js";
 export * from "./pose.js";
 import { z } from "zod";
@@ -207,6 +208,7 @@ export const RecipeSnapshot = z
     const crop =
       m.scene.camera.mode === "photo" ? m.scene.photoCrop : undefined;
     if (m.scene.camera.mode === "photo" && !crop) return false;
+    const transform = photoTransform(s.settings.width, crop);
     return (
       s.inputs.length === 1 &&
       b.kind === "board" &&
@@ -217,9 +219,9 @@ export const RecipeSnapshot = z
       s.characters?.length === m.bindings.length &&
       b.width / b.k === s.settings.width &&
       s.settings.height === s.settings.width &&
-      b.scale === (crop ? s.settings.width / crop.size : 1) &&
-      b.offsetX === (crop ? -crop.left * b.scale : 0) &&
-      b.offsetY === (crop ? -crop.top * b.scale : 0) &&
+      b.scale === transform.scale &&
+      b.offsetX === transform.offsetX &&
+      b.offsetY === transform.offsetY &&
       b.cells.length === m.bindings.length &&
       b.targets.length === m.bindings.length &&
       new Set(s.characters.map((c) => c.hash)).size === m.bindings.length &&

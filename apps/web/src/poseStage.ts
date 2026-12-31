@@ -1,8 +1,14 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { PoseScene } from "@genny/contracts";
-import { buildMannequin, near, far, landmarks, type V } from "@genny/pose3d";
-import type { CustomCamera } from "./poseDraft.js";
+import type { PoseScene, CustomCamera } from "@genny/contracts";
+import {
+  buildMannequin,
+  photoFov,
+  near,
+  far,
+  landmarks,
+  type V,
+} from "@genny/pose3d";
 
 export type Stage = ReturnType<typeof mountStage>;
 
@@ -149,7 +155,7 @@ export function mountStage(
     if (c.mode === "photo" && photoCrop) {
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
-      camera.fov = 45;
+      camera.fov = photoFov;
       camera.setViewOffset(
         width,
         height,

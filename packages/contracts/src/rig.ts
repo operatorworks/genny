@@ -53,14 +53,16 @@ export const FigureRig = z.strictObject({
     .refine((s) => anchors.every((i) => !s[i]?.hidden)),
 });
 export type FigureRig = z.infer<typeof FigureRig>;
+export const CustomCamera = z.strictObject({
+  mode: z.literal("custom"),
+  position,
+  orientation: rotation,
+  fov: z.number().min(10).max(100),
+});
+export type CustomCamera = z.infer<typeof CustomCamera>;
 export const ShotCamera = z.discriminatedUnion("mode", [
   z.strictObject({ mode: z.literal("photo") }),
-  z.strictObject({
-    mode: z.literal("custom"),
-    position,
-    orientation: rotation,
-    fov: z.number().min(10).max(100),
-  }),
+  CustomCamera,
 ]);
 export type ShotCamera = z.infer<typeof ShotCamera>;
 export const PhotoCrop = z.strictObject({
@@ -69,3 +71,13 @@ export const PhotoCrop = z.strictObject({
   size: z.number().min(1),
 });
 export type PhotoCrop = z.infer<typeof PhotoCrop>;
+
+export const near = 0.01,
+  far = 100,
+  photoFov = 45;
+
+export function photoTransform(side: number, crop?: PhotoCrop) {
+  if (!crop) return { scale: 1, offsetX: 0, offsetY: 0 };
+  const scale = side / crop.size;
+  return { scale, offsetX: -crop.left * scale, offsetY: -crop.top * scale };
+}

@@ -12,7 +12,14 @@ import {
   type PoseScene,
 } from "@genny/contracts";
 import { depthOnSegment, projectScene, guides, clamp } from "@genny/pose3d";
-import { initialCamera, move, names, pivot } from "./poseDraft.js";
+import {
+  editScene,
+  type SceneEdit,
+  initialCamera,
+  move,
+  names,
+  pivot,
+} from "./poseDraft.js";
 import type { Stage } from "./poseStage.js";
 export const colors = { A: "#64e5ff", B: "#ffc068", C: "#ed9aff" };
 type Props = {
@@ -21,16 +28,18 @@ type Props = {
   joint: number;
   select: (id: string) => void;
   choose: (index: number) => void;
-  update: (patch: Partial<PoseScene>) => void;
+  update: (patch: SceneEdit) => void;
   drop: (id: string, asset: string) => void;
   limit: (v: boolean) => void;
 };
+type DragPatch = Pick<PoseScene, "figures"> | { photoCrop: PhotoCrop };
 type Drag = {
+  pendingCrop?: PhotoCrop;
   source: PoseScene;
   pointer: number;
   last: PointerEvent;
-  apply: (x: number, y: number) => PoseScene;
-  next?: PoseScene;
+  apply: (x: number, y: number) => DragPatch;
+  next?: DragPatch;
 };
 const nav = [
   ["Orbit left", -0.2],
@@ -63,16 +72,24 @@ export function PoseViews({
   const [stage, setStage] = useState<Stage>();
   const [camera, setCamera] = useState(initialCamera);
   const [framing, frame] = useState(false),
-    [preview, show] = useState<PoseScene>();
+    [preview, show] = useState<DragPatch>();
   const [photo, togglePhoto] = useState(true),
     [lines, toggleLines] = useState(true),
     [solid, toggleSolid] = useState(true);
   const [photoAlpha, fadePhoto] = useState(0.85),
     [lineAlpha, fadeLines] = useState(0.95),
     [solidAlpha, fadeSolid] = useState(0.8);
-  const [field, edit] = useState<{ key: string; text: string }>();
+  const [field, edit] = useState<{
+    key: keyof PhotoCrop;
+    text: string;
+    crop?: PhotoCrop;
+  }>();
   const drag = useRef<Drag | null>(null);
-  const s = preview ?? scene,
+  const s = preview
+      ? editScene(scene, preview)
+      : field?.crop
+        ? editScene(scene, { photoCrop: field.crop })
+        : scene,
     { width, height, origin, photoCrop: crop } = s;
   const inspecting = { ...s, camera };
   const photoUrl =
@@ -114,16 +131,11 @@ export function PoseViews({
   useLayoutEffect(() => {
     const d = drag.current;
     if (!d || d.source === scene) return;
-    // A pointer press can start a drag on the preview just before blur
-    // commits that same crop. Continue from the newly committed scene.
-    if (
-      d.source.photoCrop &&
-      d.source.photoCrop === scene.photoCrop &&
-      d.source.figures === scene.figures &&
-      d.source.camera === scene.camera
-    )
+    // Only the pending field commit can continue across a scene replacement.
+    if (d.pendingCrop && d.pendingCrop === scene.photoCrop) {
+      d.pendingCrop = undefined;
       d.source = scene;
-    else finish(false);
+    } else finish(false);
   }, [scene]);
   function finish(commit: boolean) {
     const d = drag.current;
@@ -138,7 +150,8 @@ export function PoseViews({
     e.currentTarget.setPointerCapture(e.pointerId);
     stage?.enable(false);
     drag.current = {
-      source: s,
+      source: scene,
+      pendingCrop: field?.crop,
       pointer: e.pointerId,
       last: e.nativeEvent,
       apply,
@@ -181,7 +194,6 @@ export function PoseViews({
       );
       limit(unreachable);
       return {
-        ...s,
         figures: scene.figures.map((a) => (a === f ? { ...a, rig } : a)),
       };
     });
@@ -296,7 +308,6 @@ export function PoseViews({
       const dx = (x - e.clientX) * unit,
         dy = (y - e.clientY) * unit;
       return {
-        ...scene,
         photoCrop: resize
           ? adjust(crop, 0, 0, Math.abs(dx) > Math.abs(dy) ? dx : dy)
           : adjust(crop, dx, dy),
@@ -514,13 +525,12 @@ export function PoseViews({
                   value={field?.key === k ? field.text : crop[k]}
                   onBlur={() => {
                     edit(undefined);
-                    show(undefined);
                     if (
-                      preview?.photoCrop &&
+                      field?.crop &&
                       scene.photoCrop &&
-                      preview.photoCrop[k] !== scene.photoCrop[k]
+                      field.crop[k] !== scene.photoCrop[k]
                     )
-                      update({ photoCrop: preview.photoCrop });
+                      update({ photoCrop: field.crop });
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
@@ -531,20 +541,21 @@ export function PoseViews({
                       e.preventDefault();
                       e.stopPropagation();
                       edit(undefined);
-                      show(undefined);
                     }
                   }}
                   onChange={(e) => {
-                    const initial = scene.photoCrop!;
-                    edit({ key: k, text: e.target.value });
+                    const initial = scene.photoCrop;
+                    if (!initial) return;
+                    const text = e.target.value;
                     if (!Number.isFinite(e.target.valueAsNumber)) {
-                      show(undefined);
+                      edit({ key: k, text });
                       return;
                     }
                     const delta = e.target.valueAsNumber - initial[k];
-                    show({
-                      ...scene,
-                      photoCrop: adjust(
+                    edit({
+                      key: k,
+                      text,
+                      crop: adjust(
                         initial,
                         k === "left" ? delta : 0,
                         k === "top" ? delta : 0,

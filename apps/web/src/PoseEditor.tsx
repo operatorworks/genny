@@ -12,6 +12,8 @@ import { FigureControls } from "./FigureControls.js";
 
 import {
   assign,
+  editScene,
+  type SceneEdit,
   detected,
   labels,
   equivalent,
@@ -80,8 +82,8 @@ export function PoseEditor({
     if (busy || extra) return;
     set((h) => transition(h, next));
   }
-  function update(patch: Partial<typeof s>) {
-    change({ ...m, scene: { ...s, ...patch } });
+  function update(patch: SceneEdit) {
+    change({ ...m, scene: editScene(s, patch) });
   }
   function syncSource(next: PoseDraft) {
     limit(false);

@@ -2,8 +2,7 @@ import type { Board, PoseScene } from "@genny/contracts";
 import {
   distance,
   landmarks,
-  wristRadius,
-  shoulderRadius,
+  contactLimits,
   type Surface,
 } from "@genny/pose3d";
 
@@ -25,17 +24,13 @@ export function contacts(
           const clasp = joint >= 15;
           if (i === j || (clasp && j < i)) continue;
           const q = b.points[joint];
-          if (
-            !q ||
-            Math.hypot(p[0] - q[0], p[1] - q[1]) >
-              ((clasp ? 12 : 36) * side) / 512
-          )
-            continue;
-          const reach =
-            wristRadius * scene.figures[i].rig.scale +
-            (clasp ? wristRadius : shoulderRadius) *
-              scene.figures[j].rig.scale +
-            0.02;
+          const { pixels, reach } = contactLimits(
+            clasp ? "clasp" : "shoulder",
+            side,
+            scene.figures[i].rig.scale,
+            scene.figures[j].rig.scale,
+          );
+          if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > pixels) continue;
           if (distance(world[i][wrist], world[j][joint]) > reach) continue;
           const first = { figureId: a.figureId, joint: wrist },
             second = { figureId: b.figureId, joint };

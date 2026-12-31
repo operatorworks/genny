@@ -7,6 +7,7 @@ import {
 import { expect, test } from "vitest";
 import {
   scratch,
+  editScene,
   template,
   assign,
   move,
@@ -179,5 +180,12 @@ test("the clipped near endpoint stays draggable", () => {
   expect(depth).toBeCloseTo(0.01, 8);
   expect(move(rig, -1, scene, 8, 0, 0, depth).rig.root[0]).toBeGreaterThan(
     rig.root[0],
+  );
+});
+
+test("a pending crop cannot reattach to a manual scene after Undo", () => {
+  const { scene } = scratch();
+  expect(editScene(scene, { photoCrop: { left: 2, top: 1, size: 32 } })).toBe(
+    scene,
   );
 });

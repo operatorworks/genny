@@ -37,6 +37,24 @@ const face = Array.from({ length: 11 }, (_, i) => i);
 export const wristRadius = 0.039,
   shoulderRadius = 0.069;
 
+// Screen proximity alone is insufficient. Permit two centimetres of
+// separation beyond the scaled surfaces to account for fitting error.
+export function contactLimits(
+  kind: "clasp" | "shoulder",
+  side: number,
+  wristScale: number,
+  otherScale: number,
+) {
+  const clasp = kind === "clasp";
+  return {
+    pixels: ((clasp ? 12 : 36) * side) / 512,
+    reach:
+      wristRadius * wristScale +
+      (clasp ? wristRadius : shoulderRadius) * otherScale +
+      0.02,
+  };
+}
+
 export function buildMannequin({ id, rig }: { id: string; rig: FigureRig }) {
   const { p, q } = skeleton(rig);
   const vertices: MeshVertex[] = [],

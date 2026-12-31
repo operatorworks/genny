@@ -49,12 +49,10 @@ export async function portraitSamples(source: Buffer) {
 
   const x = 256,
     y = 275;
-  const swatch = pixel(pixels, x, y);
-  // Paint the exact sleeve swatch. Both prompts use a neighborhood median
+  // Both prompts use a neighborhood median
   // so a button or seam at the sampling point cannot change the garment name.
   return {
     pixels,
-    shirt: "#" + Buffer.from(swatch).toString("hex"),
     sleeve: clothingColor(...sample(pixels, x, y)),
   };
 }

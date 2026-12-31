@@ -1,7 +1,12 @@
 import {
+  near,
+  far,
+  photoFov,
+  photoTransform,
   bones,
   type FigureRig,
   type ShotCamera,
+  type CustomCamera,
   type PhotoCrop,
 } from "@genny/contracts";
 import {
@@ -14,14 +19,11 @@ import {
   landmarks,
   type V,
 } from "./rig.js";
-export type View = {
-  camera: ShotCamera;
-  width: number;
-  height: number;
-  photoCrop?: PhotoCrop;
-};
-export const near = 0.01,
-  far = 100;
+export type View = { width: number; height: number } & (
+  | { camera: ShotCamera; photoCrop: PhotoCrop }
+  | { camera: CustomCamera; photoCrop?: PhotoCrop }
+);
+export { near, far, photoFov };
 export function square(width: number, height: number) {
   const size = Math.min(width, height);
   return { size, left: (width - size) / 2, top: (height - size) / 2 };
@@ -29,17 +31,15 @@ export function square(width: number, height: number) {
 export function projection(s: View, side: number) {
   const c = s.camera,
     photo = c.mode === "photo";
-  const { left, top, size } = photo
-    ? s.photoCrop!
-    : { left: 0, top: 0, size: side };
-  const scale = side / size,
-    offsetX = -left * scale,
-    offsetY = -top * scale;
+  const { scale, offsetX, offsetY } = photoTransform(
+    side,
+    photo ? s.photoCrop : undefined,
+  );
   const cx = photo ? (s.width * scale) / 2 + offsetX : side / 2,
     cy = photo ? (s.height * scale) / 2 + offsetY : side / 2;
   const f =
     (photo ? s.height * scale : side) /
-    (2 * Math.tan(((photo ? 45 : c.fov) * Math.PI) / 360));
+    (2 * Math.tan(((photo ? photoFov : c.fov) * Math.PI) / 360));
   function camera(v: V) {
     return photo ? v : rotate(inverse(c.orientation), sub(v, c.position));
   }

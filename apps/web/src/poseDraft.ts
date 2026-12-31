@@ -8,9 +8,12 @@ import {
   type FigureRig,
   type Quat,
   type ShotCamera,
+  type CustomCamera,
 } from "@genny/contracts";
 import {
-  wristRadius,
+  near,
+  far,
+  contactLimits,
   neutralRig,
   square,
   fitRig,
@@ -36,7 +39,22 @@ export const names =
     "|",
   );
 
-export type CustomCamera = Extract<ShotCamera, { mode: "custom" }>;
+export type SceneEdit = Partial<
+  Pick<PoseScene, "camera" | "figures" | "expectedCount" | "photoCrop">
+>;
+export function editScene(scene: PoseScene, patch: SceneEdit): PoseScene {
+  const { camera, photoCrop, ...common } = patch;
+  if (scene.photoCrop)
+    return {
+      ...scene,
+      ...common,
+      camera: camera ?? scene.camera,
+      photoCrop: photoCrop ?? scene.photoCrop,
+    };
+  // Undo can replace the photo before a pending gesture is cancelled.
+  if (photoCrop || camera?.mode === "photo") return scene;
+  return { ...scene, ...common, camera: camera ?? scene.camera };
+}
 export const initialCamera = (): CustomCamera => ({
   mode: "custom",
   position: [0, 0, 0],
@@ -136,7 +154,7 @@ export function move(
         ? lens.screen(lens.camera(origin))
         : { x: 256, y: 256, depth, clipped: false };
   if (p.clipped) return { rig, unreachable: true };
-  const target = lens.world(p.x + dx, p.y + dy, clamp(p.depth + dz, 0.01, 100)),
+  const target = lens.world(p.x + dx, p.y + dy, clamp(p.depth + dz, near, far)),
     delta = sub(target, origin);
   const end = limbEnd(index);
   if (end !== undefined) {
@@ -185,14 +203,14 @@ export function separatedHands(scene: PoseScene) {
     )
     .filter(({ p }) => !p.hidden && !p.outside);
   return wrists.some((a, i) =>
-    wrists
-      .slice(i + 1)
-      .some(
-        (b) =>
-          a.i !== b.i &&
-          Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y) <= 12 &&
-          distance(a.point, b.point) > wristRadius * (a.scale + b.scale) + 0.02,
-      ),
+    wrists.slice(i + 1).some((b) => {
+      if (a.i === b.i) return false;
+      const { pixels, reach } = contactLimits("clasp", 512, a.scale, b.scale);
+      return (
+        Math.hypot(a.p.x - b.p.x, a.p.y - b.p.y) <= pixels &&
+        distance(a.point, b.point) > reach
+      );
+    }),
   );
 }
 export type History = { now: PoseDraft; past: PoseDraft[] };
