@@ -130,7 +130,6 @@ test("each photo edit sends only the style chosen for that edit", async ({
   page,
 }) => {
   await page.goto("/");
-  await click(page, "New");
   const prompt = page.locator("#main-prompt");
   await prompt.fill("Lighthouse");
   await click(page, stylePresets[1].name);
