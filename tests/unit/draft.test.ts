@@ -17,7 +17,7 @@ import {
 
 import { assign, scratch } from "../../apps/web/src/poseDraft.js";
 
-function image(role: Asset["role"]): Asset {
+function image(role: Exclude<Asset["role"], "image">): Asset {
   return {
     role,
     id: crypto.randomUUID(),
@@ -54,6 +54,15 @@ const draft: RecipeDraft = {
   savedPromptIds: [sun.id],
 };
 describe("draft choices", () => {
+  it("keeps neutral photos out of generation slots", () => {
+    const result = selectEntry(
+      draft,
+      { ...person, role: "image", tags: [] },
+      library,
+    );
+    expect(result.error).toBeTruthy();
+    expect(result.draft).toBe(draft);
+  });
   it("copies style at capacity and drops obsolete IDs from editable branches", () => {
     const look = prompt("style", "Glazes");
     const full = selectEntry(draft, jacket, library).draft;

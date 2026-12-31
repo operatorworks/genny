@@ -14,6 +14,12 @@ Under **Prompt**, choose **HD anime**, either Magic: The Gathering look (Painter
 
 **Clear style** leaves the subject and references in place. **Clear prompt** and replacing a general prompt keep the style. **New** starts over. **Vary** inherits the style. **Edit** starts with Art style set to **None** because the photo already has its look. Describe what to change, such as “Make the pin gold”. Choose the original style to apply it again or pick another to restyle the photo. Mapped poses use realistic photography and cannot take a style.
 
+### Upload once and reuse a photo
+
+Open **Library → Uploaded images**, choose a photo, and enter a label such as “Rooftop rehearsal”. Add “night” and “wide shot” with Enter or a comma, then choose **Save image**. Search for “rehear night” or select both tags. Each selected tag must match exactly. **Edit image** changes the original label and tags.
+
+Choose **Create pose** to select the photo in the pose editor, **Create prompt** to open Describe, or **Create character** to fill a new profile. You decide when to extract, review and save. Each action reuses its own reference, which keeps its own name when you rename or archive the original. If you archive a reference, Genny asks before restoring it.
+
 ### Extract a style
 
 Select **Extract from image**, upload a JPEG, PNG or WebP or choose a prompt reference, then select **Extract style**. The photo stays in the library and takes no generation slot. Remove subject details or mistakes. **Save review** records corrections before you apply them. **Apply style** leaves the review in **Activity** until you choose **Save to My styles**. Only acknowledged review changes survive a browser restart. Edit or archive saved styles in **My styles**. Select an edited style again to replace the draft copy.

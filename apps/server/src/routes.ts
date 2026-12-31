@@ -11,6 +11,8 @@ import {
   JobKind,
   JobView,
   Role,
+  ImageTags,
+  ImageUse,
   SavedPrompt,
   Command,
   Submit,
@@ -62,6 +64,13 @@ const promptEdit = z.strictObject({
   expectedName: z.string().min(1).max(120),
   expectedText: z.string().min(1).max(2048),
 });
+const assetChange = z
+  .strictObject({
+    name: name.optional(),
+    archived: z.boolean().optional(),
+    tags: ImageTags.optional(),
+  })
+  .refine((c) => Object.keys(c).length > 0);
 const change = z
   .strictObject({ name: name.optional(), archived: z.boolean().optional() })
   .refine((c) => Object.keys(c).length > 0);
@@ -122,7 +131,7 @@ export function routes(
   );
   if (serveWeb) app.register(files, { root: webRoot, cacheControl: false });
   app.register(multipart, {
-    limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 2, parts: 4 },
+    limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 3, parts: 4 },
   });
   const api = "/api/v1/";
   app.get(api + "vision", async () => {
@@ -155,6 +164,8 @@ export function routes(
         const { id } = params.parse(req.params);
         if (table === "prompts" && !change.safeParse(req.body).success)
           return store.editPrompt(id, promptEdit.parse(req.body));
+        if (table === "assets")
+          return store.patchAsset(id, assetChange.parse(req.body));
         return store.patch(table, id, change.parse(req.body));
       });
   }
@@ -162,13 +173,41 @@ export function routes(
     const fields: Record<string, unknown> = Object.create(null);
     let bytes: Buffer | undefined;
     for await (const part of req.parts()) {
-      if (part.type === "file") bytes = await part.toBuffer();
-      else fields[part.fieldname] = part.value;
+      if (part.type === "file") {
+        if (part.fieldname !== "file" || bytes)
+          throw new Problem(422, "file", "Choose one file");
+        bytes = await part.toBuffer();
+      } else {
+        if (
+          Object.hasOwn(fields, part.fieldname) ||
+          part.valueTruncated ||
+          part.fieldnameTruncated
+        )
+          throw new Problem(422, "field", "Invalid upload fields");
+        fields[part.fieldname] = part.value;
+      }
     }
-    const input = z.strictObject({ role: Role, name }).parse(fields);
+    const input = z
+      .strictObject({ role: Role, name, tags: z.string().optional() })
+      .parse(fields);
+    let tags: string[] | undefined;
+    if (input.tags !== undefined) {
+      if (input.role !== "image")
+        throw new Problem(422, "role", "Only uploaded images have tags.");
+      let raw: unknown;
+      try {
+        raw = JSON.parse(input.tags);
+      } catch {
+        throw new Problem(422, "tags", "Invalid tags");
+      }
+      tags = ImageTags.parse(raw);
+    }
     if (!bytes) throw new Problem(422, "file", "Choose a photo");
-    return saveAsset(store, bytes, input.name, input.role);
+    return saveAsset(store, bytes, input.name, input.role, tags);
   });
+  app.post(api + "assets/:id/use", async (req) =>
+    store.useImage(params.parse(req.params).id, ImageUse.parse(req.body)),
+  );
   app.get(api + "assets/:id/image", async (req, reply) =>
     reply.type("image/png").send(store.image(params.parse(req.params).id)),
   );

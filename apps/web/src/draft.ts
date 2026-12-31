@@ -66,7 +66,12 @@ function applyEntry(
   const next = { ...draft };
   if (role === "style")
     return { draft, conflicts, error: "Choose a style in Art style." };
-  if (entry.archived || role === "output" || role === "prompt-reference")
+  if (
+    entry.archived ||
+    role === "image" ||
+    role === "output" ||
+    role === "prompt-reference"
+  )
     return { draft, conflicts, error: "Reference unavailable." };
   if ((draft.mapped && role !== "general") || role === "pose")
     return {

@@ -4,7 +4,7 @@ import {
   Extraction,
   type Asset,
 } from "@genny/contracts";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useImperativeHandle } from "react";
 import { api } from "./api.js";
 import { Dialog } from "./Dialog.js";
 import { PoseViews, colors } from "./PoseViews.js";
@@ -27,12 +27,16 @@ function sourceId({ scene: { origin } }: PoseDraft) {
   return origin.kind === "photo" ? origin.assetId : "";
 }
 export function PoseEditor({
+  canLeave,
+  initialPhoto,
   value,
   assets,
   save,
   close,
   reload,
 }: {
+  canLeave: React.RefObject<(() => boolean) | null>;
+  initialPhoto?: string;
   value?: Mapped;
   assets: Asset[];
   save: (m: Mapped) => void;
@@ -52,7 +56,7 @@ export function PoseEditor({
     setSelection(id);
     limit(false);
   }
-  const [selectedPhoto, pick] = useState(sourceId(initial));
+  const [selectedPhoto, pick] = useState(initialPhoto ?? sourceId(initial));
   const sources = assets.filter((a) => a.role === "pose" && !a.archived);
   const available = (assetId: string) => sources.some((a) => a.id === assetId);
   const photo = available(selectedPhoto) ? selectedPhoto : "";
@@ -78,6 +82,10 @@ export function PoseEditor({
       (a) =>
         a.id === bindings.find((x) => x.figureId === key)?.characterAssetId,
     );
+  function canDiscard() {
+    return !past.length || confirm("Discard pose changes?");
+  }
+  useImperativeHandle(canLeave, () => canDiscard);
   function change(next: PoseDraft) {
     if (busy || extra) return;
     set((h) => transition(h, next));
@@ -186,9 +194,15 @@ export function PoseEditor({
       className="pose-editor"
       title="Direct the pose"
       close={() => {
-        if (!past.length || confirm("Discard pose changes?")) close();
+        if (canDiscard()) close();
       }}
     >
+      {selectedPhoto && !photo && (
+        <p role="alert">
+          Pose photo unavailable.{" "}
+          <button onClick={reload}>Refresh library</button>
+        </p>
+      )}
       <fieldset disabled={busy}>
         <div className="pose-controls">
           <button

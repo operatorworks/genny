@@ -1151,3 +1151,30 @@ aside label[for="main-prompt"] {
     padding: 4px;
   }
 }
+
+.uploads,
+.uploads form,
+.uploads article {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+.uploads form,
+.uploads article {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+}
+.uploads [aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.uploads .results {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+}
+.uploads .row {
+  flex-wrap: wrap;
+}
+.uploads form > img {
+  justify-self: center;
+}

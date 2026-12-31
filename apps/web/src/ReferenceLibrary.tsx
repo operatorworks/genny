@@ -1,10 +1,12 @@
+import { UploadedImages, type ImageActions } from "./UploadedImages.js";
+import type { ImageAsset } from "@genny/contracts";
 import { Dialog } from "./Dialog.js";
 import { TextCost } from "./Jobs.js";
 import { CharacterProfiles } from "./CharacterProfiles.js";
 import type { CharacterProfile, PromptRole } from "@genny/contracts";
 
 import { PromptRoleOptions } from "./PromptRoleOptions.js";
-import { useState } from "react";
+import { useImperativeHandle, useRef, useState } from "react";
 import {
   roleName,
   libraryRoles,
@@ -21,6 +23,10 @@ export type Library = {
   presets: CharacterProfile[];
 };
 export function ReferenceLibrary({
+  profileWarning,
+  canLeave,
+  actions,
+  images,
   library,
   describe,
   add,
@@ -29,6 +35,10 @@ export function ReferenceLibrary({
 
   output,
 }: {
+  profileWarning: { uncertain: boolean; warn: (value: boolean) => void };
+  canLeave: React.RefObject<(() => boolean) | null>;
+  actions: ImageActions;
+  images?: boolean;
   library: Library;
   describe: (id: string, role: PromptRole) => void;
   add: (entry: Asset | SavedPrompt) => string;
@@ -37,6 +47,55 @@ export function ReferenceLibrary({
 
   output?: string;
 }) {
+  const [gallery, show] = useState(!!images),
+    [photo, editPhoto] = useState<ImageAsset>(),
+    [profile, seed] = useState<{ id: string; name: string; request: number }>(),
+    [dirty, mark] = useState(false);
+  const referenceForm = useRef<HTMLFormElement>(null);
+  const [uploadDirty, markUpload] = useState(false);
+  function referenceDirty() {
+    if (!referenceForm.current) return false;
+    const data = new FormData(referenceForm.current);
+    const file = data.get("file");
+    return !!(
+      data.get("name") ||
+      manual ||
+      (file instanceof File && file.name)
+    );
+  }
+  function canDiscard() {
+    return (
+      !(photo || editing || dirty || uploadDirty || referenceDirty()) ||
+      confirm("Discard unsaved changes?")
+    );
+  }
+  useImperativeHandle(canLeave, () => () => {
+    if (busy && (output || dirty || uploadDirty || photo || referenceDirty())) {
+      report("Please wait for the save to finish.");
+      return false;
+    }
+    return canDiscard();
+  });
+  function prepare(role: Parameters<ImageActions["prepare"]>[0]) {
+    if (
+      dirty &&
+      !confirm(
+        role === "character"
+          ? "Replace the unsaved profile?"
+          : "Discard the unsaved profile?",
+      )
+    )
+      return false;
+    if (
+      role !== "character" &&
+      uploadDirty &&
+      !confirm("Discard the unsaved upload?")
+    )
+      return false;
+    if (referenceDirty() && !confirm("Discard the unsaved reference?"))
+      return false;
+    return actions.prepare(role);
+  }
   const [editing, edit] = useState<SavedPrompt>();
   const [manual, setManual] = useState("");
   const [target, choose] = useState<PromptRole>("general");
@@ -44,7 +103,7 @@ export function ReferenceLibrary({
 
   const [role, setRole] = useState<Role | "prompt">("character"),
     [query, search] = useState("");
-  const { save, busy, message, report } = useLibrarySave(refresh);
+  const { save, busy, message, report, run } = useLibrarySave(refresh);
   const choices =
     role === "prompt"
       ? library.prompts.filter((p) => p.role !== "style")
@@ -53,6 +112,7 @@ export function ReferenceLibrary({
     <>
       {notice && <p role="status">{notice}</p>}
       <form
+        ref={referenceForm}
         onSubmit={(e) => {
           e.preventDefault();
           const form = e.currentTarget,
@@ -87,17 +147,20 @@ export function ReferenceLibrary({
             name="role"
             value={role}
             onChange={(e) => {
+              if (editing && !confirm("Discard prompt changes?")) return;
               edit(undefined);
               report("");
               setRole(e.target.value as typeof role);
               choose("general");
             }}
           >
-            {libraryRoles.map((r) => (
-              <option key={r} value={r}>
-                {r === "prompt-reference" ? "Prompt reference" : r}
-              </option>
-            ))}
+            {libraryRoles
+              .filter((r) => r !== "image")
+              .map((r) => (
+                <option key={r} value={r}>
+                  {r === "prompt-reference" ? "Prompt reference" : r}
+                </option>
+              ))}
             {!output && <option>prompt</option>}
           </select>
         </label>
@@ -150,10 +213,7 @@ export function ReferenceLibrary({
           </button>
         </p>
       )}
-      {!output && (
-        <CharacterProfiles library={library} save={save} busy={busy} />
-      )}
-      {message && <p role="alert">{message}</p>}
+
       {!output && (
         <>
           <input
@@ -210,7 +270,13 @@ export function ReferenceLibrary({
                     {"role" in a && a.role === "prompt-reference" && (
                       <>
                         <strong>{a.name}</strong>
-                        <button onClick={() => describe(a.id, target)}>
+                        <button
+                          disabled={busy}
+                          onClick={() => {
+                            if (prepare("prompt-reference"))
+                              describe(a.id, target);
+                          }}
+                        >
                           Open in Describe
                         </button>
                       </>
@@ -256,10 +322,86 @@ export function ReferenceLibrary({
   return (
     <Dialog
       title={output ? "Save reference" : "Browse library"}
-      close={close}
+      close={() => {
+        if (!busy && canDiscard()) close();
+      }}
       className="collection"
     >
-      {content}
+      {!output && (
+        <div className="row">
+          <button
+            disabled={busy || !!photo}
+            aria-pressed={!gallery}
+            onClick={() => {
+              if (!uploadDirty || confirm("Discard the unsaved upload?")) {
+                markUpload(false);
+                show(false);
+              }
+            }}
+          >
+            References
+          </button>
+          <button
+            disabled={busy || !!editing}
+            aria-pressed={gallery}
+            onClick={() => {
+              if (
+                referenceDirty() &&
+                !confirm("Discard the unsaved reference?")
+              )
+                return;
+              setManual("");
+              show(true);
+            }}
+          >
+            Uploaded images
+          </button>
+        </div>
+      )}
+      {message && <p role="alert">{message}</p>}
+      {!output && (
+        <fieldset disabled={busy || !!photo}>
+          <CharacterProfiles
+            {...profileWarning}
+            key={profile?.request}
+            seed={profile}
+            dirty={mark}
+            refresh={refresh}
+            library={library}
+            save={save}
+            busy={busy}
+          />
+        </fieldset>
+      )}
+      {!gallery && content}
+      {gallery && (
+        <div>
+          <fieldset disabled={busy}>
+            <UploadedImages
+              dirty={markUpload}
+              assets={library.assets}
+              editing={photo}
+              edit={editPhoto}
+              refresh={refresh}
+              run={run}
+              actions={{
+                ...actions,
+                prepare,
+              }}
+              launch={(asset, name) => {
+                if (asset.role === "character")
+                  seed({
+                    id: asset.id,
+                    name,
+                    request: (profile?.request ?? 0) + 1,
+                  });
+                else if (asset.role === "pose") actions.pose(asset.id);
+                else describe(asset.id, "general");
+              }}
+            />
+          </fieldset>
+        </div>
+      )}
     </Dialog>
   );
 }
@@ -267,19 +409,26 @@ export function ReferenceLibrary({
 export function useLibrarySave(refresh: () => Promise<void>) {
   const [message, report] = useState(""),
     [busy, setBusy] = useState(false);
-  async function save(action?: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>) {
     report("");
     setBusy(true);
     try {
-      await action?.();
-      await refresh();
+      await action();
+      return true;
     } catch (e) {
       report((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
   }
-  return { save, busy, message, report };
+  async function save(action?: () => Promise<unknown>) {
+    await run(async () => {
+      await action?.();
+      await refresh();
+    });
+  }
+  return { save, busy, message, report, run };
 }
 export function PromptEditor({
   editing,

@@ -17,6 +17,9 @@ import type { Library } from "./ReferenceLibrary.js";
 import type { Generation, Editing } from "./useGeneration.js";
 import { modelName } from "./useGeneration.js";
 export function Composer({
+  canLeavePose,
+  poseEditor,
+  setPoseEditor,
   edit,
   styles,
   add,
@@ -29,6 +32,9 @@ export function Composer({
   back,
   field,
 }: {
+  canLeavePose: React.RefObject<(() => boolean) | null>;
+  poseEditor?: { photo?: string };
+  setPoseEditor: (editor?: { photo?: string }) => void;
   edit: Editing;
   styles: StyleControls;
   add: (entry: Asset | SavedPrompt) => string;
@@ -57,7 +63,6 @@ export function Composer({
     report("");
     update({ ...edit, draft: { ...draft, ...patch } });
   };
-  const [posing, pose] = useState(false);
   const directions = draft.directives ?? ["", "", "", ""];
   let ordinal = parent ? 1 : 0;
   return (
@@ -199,7 +204,7 @@ export function Composer({
         )}
         {kind === "grid" && (
           <div className="row">
-            <button onClick={() => pose(true)}>
+            <button onClick={() => setPoseEditor({})}>
               {draft.mapped ? "Edit pose" : "Pose"}
             </button>
             {draft.mapped && (
@@ -443,11 +448,13 @@ export function Composer({
           <button onClick={generation.discard}>Discard pending request</button>
         </p>
       )}
-      {posing && (
+      {poseEditor && (
         <PoseEditor
+          canLeave={canLeavePose}
+          initialPhoto={poseEditor.photo}
           value={draft.mapped}
           assets={library.assets}
-          close={() => pose(false)}
+          close={() => setPoseEditor(undefined)}
           reload={generation.reload}
           save={(mapped) => {
             if (
@@ -472,7 +479,7 @@ export function Composer({
                 mapped,
               },
             });
-            pose(false);
+            setPoseEditor(undefined);
           }}
         />
       )}

@@ -3,7 +3,12 @@ import { Mapped, Board } from "./pose.js";
 export * from "./pose.js";
 import { z } from "zod";
 export const roles = ["character", "scene", "outfit", "object"] as const;
-export const libraryRoles = [...roles, "pose", "prompt-reference"] as const;
+export const libraryRoles = [
+  ...roles,
+  "pose",
+  "prompt-reference",
+  "image",
+] as const;
 export const Role = z.enum(libraryRoles);
 export type Role = z.infer<typeof Role>;
 export const base = "qwen-image-21",
@@ -15,13 +20,47 @@ export const id = z.uuid(),
 const positive = z.int().positive(),
   count = z.int().min(0).max(10);
 const entry = { id, name, archived: z.boolean() };
-export const Asset = z.strictObject({
+export function normalizeSearch(value: string) {
+  return value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+}
+export const ImageTags = z
+  .array(
+    z
+      .string()
+      .transform(normalizeSearch)
+      .pipe(
+        z
+          .string()
+          .min(1)
+          .max(40)
+          .regex(/^[^,]+$/u),
+      ),
+  )
+  .transform((tags) => [...new Set(tags)].sort())
+  .pipe(z.array(z.string()).max(20));
+export const ImageUse = z.strictObject({
+  role: z.enum(["character", "pose", "prompt-reference"]),
+  restore: z.boolean().optional(),
+});
+export type ImageUse = z.infer<typeof ImageUse>;
+const assetFields = {
   ...entry,
-  role: Role.or(z.literal("output")),
+
   width: positive,
   height: positive,
   imageUrl: z.string().regex(/^\/api\/v1\/assets\/[a-f0-9-]+\/image$/),
+};
+export const ImageAsset = z.strictObject({
+  ...assetFields,
+  role: z.literal("image"),
+  tags: ImageTags,
 });
+export type ImageAsset = z.infer<typeof ImageAsset>;
+const referenceAsset = z.strictObject({
+  ...assetFields,
+  role: Role.exclude(["image"]).or(z.literal("output")),
+});
+export const Asset = z.union([referenceAsset, ImageAsset]);
 export type Asset = z.infer<typeof Asset>;
 export const promptRoles = [
   "general",
@@ -166,7 +205,7 @@ export const QualifiedProfile = z.strictObject({
   reason: z.string().optional(),
 });
 export type QualifiedProfile = z.infer<typeof QualifiedProfile>;
-const reference = z.strictObject({ asset: Asset, hash });
+const reference = z.strictObject({ asset: referenceAsset, hash });
 export const RecipeSnapshot = z
   .strictObject({
     draft: RecipeDraft,
