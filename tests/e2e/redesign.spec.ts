@@ -152,7 +152,8 @@ test("stage, keyboard, third result and explicit Turbo edit switch", async ({
   await button(page, "Back").click();
   await expect(prompt(page)).toHaveValue("Paper lanterns");
   await button(page, "Pose").click();
-  await expect(page.getByLabel("Pose canvas")).toBeVisible();
+  for (const name of ["Shot", "Inspect"])
+    await expect(page.getByRole("group", { name, exact: true })).toBeVisible();
   await shot(page, info, "pose");
   await page.keyboard.press("Escape");
   await mode(page, "Library");
