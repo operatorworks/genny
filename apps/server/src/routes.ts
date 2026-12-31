@@ -30,6 +30,7 @@ export function requireOwner(
   req: FastifyRequest,
   owner: string,
   origin: string,
+  serveWeb = false,
 ) {
   if (!owner || req.headers["x-genny-owner"] !== owner)
     throw new Problem(401, "unauthorized", "Sign in through the private proxy");
@@ -37,7 +38,15 @@ export function requireOwner(
     (((req.method !== "GET" && req.method !== "HEAD") ||
       req.headers.origin !== undefined) &&
       req.headers.origin !== origin) ||
-    req.headers["sec-fetch-site"] === "cross-site"
+    (req.headers["sec-fetch-site"] === "cross-site" &&
+      !(
+        serveWeb &&
+        req.method === "GET" &&
+        req.raw.url === "/" &&
+        req.headers.origin === undefined &&
+        req.headers["sec-fetch-mode"] === "navigate" &&
+        req.headers["sec-fetch-dest"] === "document"
+      ))
   )
     throw new Problem(403, "origin", "Use the studio origin");
 }
@@ -72,7 +81,7 @@ export function routes(
       "content-security-policy",
       "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
     );
-    requireOwner(req, owner, origin);
+    requireOwner(req, owner, origin, serveWeb);
   });
   app.setErrorHandler((error, _, reply) => {
     const status =

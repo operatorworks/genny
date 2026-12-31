@@ -1,3 +1,4 @@
+import { proxyHeaders } from "./proxy-headers.mjs";
 // Only the dedicated NetBird gateway holds the client key. Pin its certificate
 // in addition to TLS verification and construct fresh upstream headers.
 import { createServer } from "node:https";
@@ -37,16 +38,7 @@ const server = createServer(
       res.writeHead(403).end();
       return;
     }
-    const headers = { "x-genny-owner": owner };
-    for (const field of [
-      "origin",
-      "sec-fetch-site",
-      "content-type",
-      "content-length",
-      "idempotency-key",
-      "accept",
-    ])
-      if (req.headers[field] !== undefined) headers[field] = req.headers[field];
+    const headers = proxyHeaders(req.headers, owner);
     const upstream = request(
       { socketPath, method: req.method, path: req.url, headers, agent: false },
       (response) => {
