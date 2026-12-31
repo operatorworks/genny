@@ -1178,3 +1178,27 @@ aside label[for="main-prompt"] {
 .uploads form > img {
   justify-self: center;
 }
+.solid-controls {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding-block: 10px;
+  border-block: 1px solid #435066;
+}
+.solid-controls button {
+  overflow-wrap: anywhere;
+}
+.solid-controls input[type="checkbox"] {
+  width: 20px;
+  accent-color: var(--accent);
+}
+.solid-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.solid-fields input {
+  padding-inline: 5px;
+  min-width: 0;
+  width: 100%;
+}

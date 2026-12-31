@@ -344,3 +344,68 @@ test("image-only bent arms fit their observed joints without pulling the torso",
     });
   }
 });
+import { solid } from "../fixtures/solid.js";
+import {
+  buildSolid,
+  transformObject,
+  center,
+  cross,
+  dot,
+  inverse,
+  norm,
+} from "@genny/pose3d";
+test("stretched primitive winding, normals and closed edges", () => {
+  for (const shape of ["cube", "cylinder", "sphere"] as const) {
+    const p = solid(shape).parts[0];
+    p.size = [0.2, 0.9, 0.4];
+    p.orientation = axis([0, 0, 1], Math.PI / 2);
+    const { vertices, triangles } = buildSolid(p);
+    expect(triangles.length).toBeLessThanOrEqual(256);
+    const edges = new Map<string, number>();
+    for (const face of triangles) {
+      const [a, b, c] = face.map((i) => vertices[i].position);
+      const n = cross(sub(b, a), sub(c, a));
+      expect(dot(n, sub(a, p.position))).toBeGreaterThan(0);
+      face.forEach((i, j) => {
+        const { normal } = vertices[i];
+        expect(norm(normal)).toBeCloseTo(1, 6);
+        expect(dot(n, normal)).toBeGreaterThan(0);
+        if (shape === "cube") expect(dot(normal, sub(b, a))).toBeCloseTo(0, 6);
+        const edge = [i, face[(j + 1) % 3]]
+          .map((k) =>
+            vertices[k].position.map((x) => Math.round(x * 1e7)).join(),
+          )
+          .sort()
+          .join("/");
+        edges.set(edge, (edges.get(edge) ?? 0) + 1);
+      });
+    }
+    expect(new Set(edges.values())).toEqual(new Set([2]));
+  }
+});
+test("rigid group pivot, inverse and atomic scale", () => {
+  const o = solid(),
+    q = axis([0, 0, 1], Math.PI / 2);
+  o.parts.push(
+    transformObject(solid("cylinder", [1, 1, -2]), { turn: q })!.parts[0],
+  );
+  const pivot = center(o.parts),
+    scaled = transformObject(o, { scale: 1.5 })!;
+  expect(center(scaled.parts)).toEqual(pivot);
+  const restored = transformObject(transformObject(o, { turn: q })!, {
+    turn: inverse(q),
+  })!;
+  o.parts.forEach((p, i) => {
+    expect(distance(p.position, restored.parts[i].position)).toBeLessThan(1e-6);
+    expect(scaled.parts[i].orientation).toEqual(p.orientation);
+    expect(scaled.parts[i].size).toEqual(mul(p.size, 1.5));
+    expect(
+      distance(
+        sub(scaled.parts[i].position, pivot),
+        mul(sub(p.position, pivot), 1.5),
+      ),
+    ).toBeLessThan(1e-6);
+  });
+  expect(transformObject(o, { move: [99.1, 0, 0] })).toBeUndefined();
+  expect(o.parts[1].position[0]).toBe(1);
+});

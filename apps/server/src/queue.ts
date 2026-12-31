@@ -149,6 +149,9 @@ export class Queue extends Jobs {
         renderMs: Math.round(performance.now() - began),
         bytes: frame.bytes.length,
         people: mapped.bindings.length,
+        objects: mapped.scene.objects?.length ?? 0,
+        parts:
+          mapped.scene.objects?.reduce((n, o) => n + o.parts.length, 0) ?? 0,
       });
       return finish(frame, () =>
         compileMapped({ ...mapped, freeText }, profile, frame),

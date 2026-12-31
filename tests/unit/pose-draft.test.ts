@@ -36,6 +36,9 @@ test("places a new mannequin within the scene at a boundary camera", () => {
     fov: 45,
   };
   expect(FigureRig.safeParse(template("B", scene).rig).success).toBe(true);
+  expect(placeObject(scene, "cube")).toBeDefined();
+  scene.camera.position[0] = 100;
+  expect(placeObject(scene, "cube")).toBeUndefined();
 });
 test.each([2, 3])("binding and approval profile for %i people", (n) => {
   let m = scratch();
@@ -188,4 +191,47 @@ test("a pending crop cannot reattach to a manual scene after Undo", () => {
   expect(editScene(scene, { photoCrop: { left: 2, top: 1, size: 32 } })).toBe(
     scene,
   );
+});
+import {
+  placeObject,
+  groupObjects,
+  splitObject,
+  slide,
+} from "../../apps/web/src/poseObjects.js";
+import { buildSolid, project } from "@genny/pose3d";
+test("placement, group and split preserve world geometry, undo restores bindings", () => {
+  const m = scratch(),
+    s = m.scene;
+  const a = placeObject(s, "cube")!;
+  expect(project(s, a.parts[0].position, 512).x).toBeCloseTo(384);
+  const b = placeObject({ ...s, objects: [a] }, "cylinder")!;
+  const objects = [a, b],
+    ids = [b.id, a.id];
+  expect(groupObjects(objects, ids, " ")).toBeUndefined();
+  const { group } = groupObjects(objects, ids, "gun")!;
+  const meshes = objects.flatMap((o) => o.parts.map(buildSolid));
+  expect(group.parts.map(buildSolid)).toEqual(meshes);
+  expect(splitObject(group).flatMap((o) => o.parts.map(buildSolid))).toEqual(
+    meshes,
+  );
+  const before = assign(
+    { ...m, scene: { ...s, objects } },
+    s.figures[0].id,
+    crypto.randomUUID(),
+  );
+  const h = transition(
+    { now: before, past: [] },
+    { ...before, scene: { ...s, objects: [group] } },
+  );
+  expect(h.past[0]).toEqual(before);
+  expect(slide(h.now.scene, group.parts[0].id, 20, 0)![0].parts[1]).toEqual(
+    group.parts[1],
+  );
+  expect(
+    equivalent(h.now, {
+      ...h.now,
+      scene: { ...s, objects: [{ ...group, label: "other" }] },
+    }),
+  ).toBe(false);
+  expect(equivalent(h.now, h.now)).toBe(true);
 });

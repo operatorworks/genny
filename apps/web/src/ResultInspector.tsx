@@ -90,6 +90,11 @@ export function ResultInspector(
                   {style.text}
                 </p>
               )}
+              {mapped?.scene.objects?.map((o) => (
+                <div className="chip" key={o.id}>
+                  Object · {o.label}
+                </div>
+              ))}
               {mapped &&
                 mapped.scene.figures.map((f) => {
                   const b = mapped.bindings.find((x) => x.figureId === f.id)!;

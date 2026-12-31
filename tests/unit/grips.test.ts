@@ -230,3 +230,17 @@ test("frozen signed elbows disambiguate cuffs outside a tight shot", async () =>
     ["blue", "orange"],
   ]);
 });
+import { solid } from "../fixtures/solid.js";
+import { projection } from "@genny/pose3d";
+test("an intervening object blocks grip evidence", async () => {
+  const s = scene(512, 512, 2);
+  clasp(s, 0, 256, 206);
+  const photo = await frame("red", []);
+  const draw = () =>
+    renderBoard(s, () => photo, { width: 512, height: 512 }, 512);
+  expect((await draw()).board.contacts.length).toBeGreaterThan(0);
+  s.objects = [solid("cube", projection(s, 512).world(256, 206, 1.7))];
+  const frameWithObject = await draw();
+  expect(frameWithObject.board.contacts).toEqual([]);
+  expect(frameWithObject.board.targets[0].visibility[15]).toBe("occluded");
+});

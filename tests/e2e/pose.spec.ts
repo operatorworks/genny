@@ -433,6 +433,20 @@ test("photo-first recovery, crop, offscreen edits and custom framing survive rev
   await checkbox("Skeleton").uncheck();
   await expect(shot.getByRole("button")).toHaveCount(0);
   await expect(checkbox("Mannequin")).toBeChecked();
+  await checkbox("Mannequin").uncheck();
+  await click("Add sphere");
+  const width = dialog
+    .locator(".solid-controls")
+    .getByLabel("Width", { exact: true });
+  await width.fill("0.35");
+  await width.press("Enter");
+  await expect(shot.locator("[data-solid]")).toBeVisible();
+  await expect(inspect.locator("[data-solid]")).toBeVisible();
+  await click("Shot closer");
+  await click("Undo");
+  await click("Undo");
+  await click("Undo");
+  await checkbox("Mannequin").check();
   await checkbox("Photo").uncheck();
   await expect(photo).toHaveCount(0);
   await checkbox("Photo").check();
@@ -549,10 +563,124 @@ test("inspection gestures stay local, and cancelling a joint gesture preserves t
   await expect(dialog.getByText(/Shading unavailable/)).toBeVisible();
   await click("Nudge ←");
   await expect(position).not.toHaveText(initial);
+  await click("Add cube");
+  await expect(inspect.locator("path").first()).toBeVisible();
+  await click("Undo");
   await click("Retry shading");
   await expect(
     dialog.getByRole("button", { name: "Use custom shot" }),
   ).toBeEnabled();
   await expect(dialog.getByText(/Shading unavailable/)).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("edit, drag, assemble and approve a named pose object", async ({
+  page,
+  request,
+}, info) => {
+  const name = "Model " + info.project.name;
+  const response = await request.post("/api/v1/assets", {
+    headers: { origin },
+    multipart: {
+      role: "character",
+      name,
+      file: {
+        name: "model.png",
+        mimeType: "image/png",
+        buffer: (await portraits())[0],
+      },
+    },
+  });
+  expect(response.ok()).toBe(true);
+  await page.goto("/#/studio");
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await click("Pose");
+  const dialog = page.getByRole("dialog"),
+    fields = dialog.locator(".solid-controls");
+  const input = (name: string) => fields.getByLabel(name, { exact: true });
+  const set = async (name: string, value: string) => {
+    await input(name).fill(value);
+    await input(name).press("Enter");
+  };
+  await click(name);
+  await click("Add cube");
+  await click("Add cylinder");
+  await set("Height", "0.4");
+  await set("Rotate Z", "90");
+  const handle = dialog
+    .getByRole("group", { name: "Shot", exact: true })
+    .locator("[data-solid]");
+  const before = await input("Position X").inputValue();
+  await input("Height").fill("0.55");
+  await handle.scrollIntoViewIfNeeded();
+  const rect = (await handle.boundingBox())!,
+    x = rect.x + rect.width / 2,
+    y = rect.y + rect.height / 2;
+  if (info.project.name === "phone") {
+    const client = await page.context().newCDPSession(page);
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x + 25, y }],
+    });
+    await client.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 25, y);
+    await page.mouse.up();
+  }
+  await expect(input("Height")).toHaveValue("0.55");
+  await expect(input("Position X")).not.toHaveValue(before);
+  await click("Undo");
+  await fields.getByRole("button", { name: /Cylinder 1/ }).click();
+  await expect(input("Height")).toHaveValue("0.55");
+  await expect(input("Position X")).toHaveValue(before);
+  await set("Scale all", "1.5");
+  await expect(input("Height")).toHaveValue("0.825");
+  await expect(input("Width")).toHaveValue("0.3");
+  await set("Position X", "0.45");
+  await set("Position Y", "0.18");
+  await input("Group Cube 1").check();
+  await input("Group Cylinder 1").check();
+  await click("Group");
+  await input("Group label").fill("gun");
+  await click("Confirm group");
+  await set("Rotate Y", "15");
+  await set("Scale all", "1.5");
+  await click("Undo");
+  await fields.getByText("2 parts").click();
+  await click("Cylinder 1");
+  await set("Depth", "0.25");
+  await click("Ungroup");
+  await click("Undo");
+  await click("Use pose");
+  const review = async () => {
+    const wait = page.waitForResponse((r) => r.url().endsWith("/preview"));
+    await click("Review pose");
+    const result = await wait;
+    expect(result.ok()).toBe(true);
+    return result.json();
+  };
+  const first = await review();
+  expect(first.effectivePrompts[0].match(/"gun"/g)).toHaveLength(1);
+  await page.getByLabel("Approve this frame and prompt").check();
+  await click("Edit pose");
+  await fields.getByRole("button", { name: /gun/ }).click();
+  await set("Object label", "prop");
+  await click("Use pose");
+  await expect(page.getByAltText("Prepared pose frame")).toHaveCount(0);
+  const second = await review();
+  expect(second.mapped.png).toBe(first.mapped.png);
+  expect(second.digest).not.toBe(first.digest);
+  await expect(
+    page.getByLabel("Approve this frame and prompt"),
+  ).not.toBeChecked();
 });

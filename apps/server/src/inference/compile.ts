@@ -1,3 +1,5 @@
+import { swatches } from "@genny/pose3d";
+import type { ObjectBounds } from "./raster3d.js";
 import { randomInt } from "node:crypto";
 import { type Board, Directives, type Mapped } from "@genny/contracts";
 import sharp from "sharp";
@@ -185,7 +187,15 @@ function describePosition(
 export function compileMapped(
   { scene, bindings, freeText }: Mapped & { freeText: string },
   profile: Pick<Profile, "maxPromptBytes">,
-  { board, colors }: { board: Board; colors: ReadonlyMap<string, string> },
+  {
+    board,
+    colors,
+    bounds,
+  }: {
+    bounds?: ReadonlyMap<string, ObjectBounds>;
+    board: Board;
+    colors: ReadonlyMap<string, string>;
+  },
 ) {
   const instructions = [
     "Retouch this rough photo composite into a seamless realistic photograph.",
@@ -204,6 +214,32 @@ export function compileMapped(
     "Preserve each visible face, hairstyle, body shape, position and pose. Keep the same framing, scale, cropped limbs and overlap. Apply only the following changes.",
   );
   const lines = [instructions.join(" ")];
+  if (scene.objects?.length) {
+    lines.push(
+      "Keep object placement, scale, orientation and overlap. Replace placeholder colors with natural materials. Coordinates are from the left and top.",
+    );
+    scene.objects.forEach((o, i) => {
+      const anchor = bounds?.get(o.id);
+      if (!anchor)
+        throw new Problem(
+          422,
+          "coverage",
+          "Reveal or remove " + JSON.stringify(o.label) + ".",
+        );
+      const percent = (v: number) =>
+        +((v * 100) / board.width).toFixed(3) + "%";
+      lines.push(
+        swatches[i][0] +
+          " placeholder at (" +
+          percent(anchor.x) +
+          ", " +
+          percent(anchor.y) +
+          ") = " +
+          JSON.stringify(o.label) +
+          ".",
+      );
+    });
+  }
   const garments = new Map<string, string>();
   for (const { figureId, shirt } of board.targets) {
     const color = colors.get(figureId);

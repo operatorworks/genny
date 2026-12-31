@@ -415,3 +415,45 @@ test("person details follow the photo through parent variations and frozen rerol
   });
   expect(noPhoto.effectivePrompts[0]).not.toContain("image 2");
 });
+import { solid } from "../fixtures/solid.js";
+import { scene, portraits } from "../fixtures/scene.js";
+import { EditProfiles } from "../fixtures/profiles.js";
+import { turbo } from "@genny/contracts";
+test("a rename invalidates approval without changing the rendered bytes", async () => {
+  const q = new Queue(
+    store,
+    new EditProfiles(makeConfig(root)),
+    () => {},
+    fatal,
+  );
+  const layout = scene(512, 512, 1),
+    o = solid();
+  layout.objects = [o];
+  const photo = await saveAsset(
+    store,
+    (await portraits())[0],
+    "Portrait",
+    "character",
+  );
+  const mapped = {
+    scene: layout,
+    bindings: [{ figureId: layout.figures[0].id, characterAssetId: photo.id }],
+  };
+  const request: Command = {
+    kind: "grid",
+    draft: { ...command.draft, model: turbo, mapped },
+  };
+  const a = await q.preview(request);
+  o.label = o.parts[0].name = "new name";
+  const b = await q.preview(request);
+  expect(a.mapped!.png).toBe(b.mapped!.png);
+  expect(a.digest).not.toBe(b.digest);
+  await expect(
+    q.submit("old-name", {
+      command: request,
+      directives: [],
+      digest: a.digest,
+      expectedRevision: a.revision,
+    }),
+  ).rejects.toMatchObject({ status: 409 });
+});

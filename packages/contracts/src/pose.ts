@@ -1,4 +1,6 @@
 import {
+  position,
+  rotation,
   CustomCamera,
   near,
   far,
@@ -54,7 +56,33 @@ const figure = z.strictObject({
   label: z.enum(["A", "B", "C"]),
   rig: FigureRig,
 });
+export const partLimit = 12;
+const objectName = z
+  .string()
+  .regex(/^[^\p{Cc}\u2028\u2029]*$/u)
+  .trim()
+  .min(1)
+  .max(60);
+const dimension = z.number().min(0.01).max(10);
+export const SolidPart = z.strictObject({
+  id: z.uuid(),
+  name: objectName,
+  shape: z.enum(["cube", "sphere", "cylinder"]),
+  position,
+  orientation: rotation,
+  size: z.tuple([dimension, dimension, dimension]),
+});
+export type SolidPart = z.infer<typeof SolidPart>;
+export const SceneObject = z
+  .strictObject({
+    id: z.uuid(),
+    label: objectName,
+    parts: z.array(SolidPart).min(1).max(partLimit),
+  })
+  .refine((o) => o.parts.length !== 1 || o.parts[0].name === o.label);
+export type SceneObject = z.infer<typeof SceneObject>;
 const commonScene = {
+  objects: z.array(SceneObject).min(1).max(partLimit).optional(),
   version: z.literal(2),
   width: side,
   height: side,
@@ -89,6 +117,14 @@ export const DraftScene = z
       photoCrop: PhotoCrop,
     }),
   ])
+  .refine(({ figures, objects = [] }) => {
+    const parts = objects.flatMap((o) => o.parts);
+    const items = [...figures, ...objects, ...parts];
+    return (
+      parts.length <= partLimit &&
+      new Set(items.map((i) => i.id)).size === items.length
+    );
+  }, "Check object count and identities.")
   .refine(
     ({ width, height, figures, photoCrop: c }) =>
       width * height <= 25000000 &&

@@ -490,3 +490,61 @@ test("a head surface behind a camera-facing ear cannot hide it", async () => {
   expect(board.targets[0].visibility[7]).toBe("visible");
   expect(board.targets[2].visibility[8]).toBe("visible");
 });
+import { solid } from "../fixtures/solid.js";
+test("split visible anchors land on owned pixels, hidden members allowed, masks reject empty objects", async () => {
+  const s = scene(512, 512, 1),
+    a = solid("cube", [-0.5, 0, -2.4]);
+  a.parts.push(solid().parts[0], solid("sphere", [0, 0, 2]).parts[0]);
+  a.label = 'a "pair"';
+  s.objects = [a];
+  const frame = await draw(s),
+    b = frame.bounds.get(a.id)!;
+  expect(b.left).toBeLessThan(128);
+  expect(b.right).toBeGreaterThan(384);
+  expect(Math.abs(b.x - 256)).toBeGreaterThan(90);
+  expect(prompt(s, frame)).toContain(JSON.stringify(a.label));
+  expect(frame.board.cells).toHaveLength(1);
+  s.foreground = { left: 0, right: 0.4, top: 0.1, bottom: 0.9 };
+  expect((await draw(s)).bounds.get(a.id)!.left).toBeGreaterThan(300);
+  a.parts.splice(1, 1);
+  await expect(draw(s)).rejects.toMatchObject({
+    status: 422,
+    code: "coverage",
+  });
+});
+test("duplicate labels, matching garment and near plane clipping", async () => {
+  const s = scene(512, 512, 1);
+  s.objects = [solid("cube", [-0.5, 0, -2.4]), solid()];
+  const frame = await draw(s);
+  frame.colors.set(s.figures[0].id, "teal");
+  const text = prompt(s, frame, true);
+  expect(text).toContain("wearing teal");
+  expect(text).toContain("Teal placeholder");
+  expect(text.match(/placeholder at .* = "cube"/g)).toHaveLength(2);
+  frame.bounds.clear();
+  expect(() => prompt(s, frame)).toThrow();
+  const p = s.objects[0].parts[0];
+  p.position = [0.011, 0, -0.014];
+  p.size = [0.012, 0.02, 0.014];
+  p.orientation = axis([0, 1, 0], 0.7);
+  s.objects.pop();
+  expect((await draw(s)).bounds.size).toBe(1);
+});
+test("max solid budget renders within worker and PNG limits", async () => {
+  const s = scene(512, 512, 3),
+    lens = projection(s, 512);
+  s.objects = Array.from({ length: 12 }, (_, i) =>
+    solid("sphere", lens.world(50 + 82 * (i % 6), i < 6 ? 60 : 452, 1.8)),
+  );
+  const start = performance.now(),
+    f = await draw(s);
+  console.log(
+    "12 spheres",
+    Math.round(performance.now() - start),
+    "ms",
+    f.bytes.length,
+    "bytes",
+  );
+  expect(f.bounds.size).toBe(12);
+  expect(f.bytes.length).toBeLessThan(1024 * 1024);
+});

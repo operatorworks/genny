@@ -1,3 +1,4 @@
+import { solid } from "../fixtures/solid.js";
 import sharp from "sharp";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -131,6 +132,7 @@ test.each([2, 3])(
         ).statusCode,
       ).toBe(422);
       selection.mockRestore();
+      if (count === 2) layout.objects = [solid("sphere", [0, 0.54, -2.1])];
       const p = Preview.parse((await post("preview", command)).json());
       expect(p.effectivePrompts).toHaveLength(1);
       expect(p.effectivePrompts[0]).toMatch(

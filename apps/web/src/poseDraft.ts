@@ -40,10 +40,19 @@ export const names =
   );
 
 export type SceneEdit = Partial<
-  Pick<PoseScene, "camera" | "figures" | "expectedCount" | "photoCrop">
+  Pick<
+    PoseScene,
+    "objects" | "camera" | "figures" | "expectedCount" | "photoCrop"
+  >
 >;
 export function editScene(scene: PoseScene, patch: SceneEdit): PoseScene {
   const { camera, photoCrop, ...common } = patch;
+  if ("objects" in common && !common.objects?.length) {
+    const next = { ...scene };
+    delete next.objects;
+    delete common.objects;
+    scene = next;
+  }
   if (scene.photoCrop)
     return {
       ...scene,

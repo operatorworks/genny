@@ -3,6 +3,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { PoseScene, CustomCamera } from "@genny/contracts";
 import {
   buildMannequin,
+  buildSolid,
+  swatches,
   photoFov,
   near,
   far,
@@ -50,7 +52,12 @@ export function mountStage(
     roughness: 0.8,
   });
   const model = new THREE.Mesh(new THREE.BufferGeometry(), material);
-  world.add(model);
+  const paint = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.8,
+  });
+  const solids = new THREE.Mesh(new THREE.BufferGeometry(), paint);
+  world.add(model, solids);
   const camera = new THREE.PerspectiveCamera(45, 1, near, far);
   let source: PoseScene | undefined,
     showInspect = true,
@@ -107,6 +114,9 @@ export function mountStage(
       source?.figures.flatMap((f) =>
         landmarks(f.rig).map((p) => new THREE.Vector3(...p)),
       ) ?? [];
+    const vertices = solids.geometry.getAttribute("position");
+    for (let i = 0; i < (vertices?.count ?? 0); i++)
+      points.push(new THREE.Vector3().fromBufferAttribute(vertices, i));
     if (!points.length) {
       center(new THREE.Vector3(0, 0, -2.4), 2.5, true);
       return;
@@ -116,7 +126,51 @@ export function mountStage(
       .getBoundingSphere(new THREE.Sphere());
     center(sphere.center, sphere.radius * 3.1, reset);
   }
-  function update(scene: PoseScene, crop: boolean) {
+  function update(
+    scene: PoseScene,
+    crop: boolean,
+    visible: boolean,
+    opacity: number,
+  ) {
+    model.visible = visible && opacity > 0;
+    material.transparent = opacity < 1;
+    material.opacity = opacity;
+    if (scene.objects !== source?.objects) {
+      const geometry = new THREE.BufferGeometry(),
+        positions: number[] = [],
+        normals: number[] = [],
+        colors: number[] = [],
+        indices: number[] = [];
+      scene.objects?.forEach((o, i) => {
+        const color = new THREE.Color(swatches[i][1]);
+        for (const part of o.parts) {
+          const mesh = buildSolid(part),
+            offset = positions.length / 3;
+          for (const v of mesh.vertices) {
+            positions.push(...v.position);
+            normals.push(...v.normal);
+            colors.push(...color.toArray());
+          }
+          for (const face of mesh.triangles)
+            for (const k of face) indices.push(offset + k);
+        }
+      });
+      geometry.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(positions, 3),
+      );
+      geometry.setAttribute(
+        "normal",
+        new THREE.Float32BufferAttribute(normals, 3),
+      );
+      geometry.setAttribute(
+        "color",
+        new THREE.Float32BufferAttribute(colors, 3),
+      );
+      geometry.setIndex(indices);
+      solids.geometry.dispose();
+      solids.geometry = geometry;
+    }
     const { width, height, camera: c, photoCrop } = scene;
     const refit =
       !source ||
@@ -207,6 +261,8 @@ export function mountStage(
       controls.dispose();
       canvas.removeEventListener("webglcontextlost", lost);
       model.geometry.dispose();
+      solids.geometry.dispose();
+      paint.dispose();
       material.dispose();
       renderer?.dispose();
       renderer?.forceContextLoss();
