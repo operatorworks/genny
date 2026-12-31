@@ -143,6 +143,9 @@ export function PoseViews({
       last: e.nativeEvent,
       apply,
     };
+    // Touch drags may never blur the input. Commit its preview before motion.
+    if (field && document.activeElement instanceof HTMLInputElement)
+      document.activeElement.blur();
   }
   function handle(e: ReactPointer<SVGSVGElement>, view: PoseScene) {
     if (!e.isPrimary || e.button !== 0 || drag.current) return;

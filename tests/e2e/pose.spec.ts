@@ -374,19 +374,34 @@ test("photo-first recovery, crop, offscreen edits and custom framing survive rev
   await size.pressSequentially("20");
   const rect = dialog.locator(".pose-crop rect");
   const bounds = (await rect.boundingBox())!;
-  await page.mouse.move(
-    bounds.x + bounds.width / 2,
-    bounds.y + bounds.height / 2,
-  );
-  await page.mouse.down();
-  await page.mouse.move(
-    bounds.x + bounds.width / 2 + 12,
-    bounds.y + bounds.height / 2 + 12,
-  );
-  await page.mouse.up();
+  const x = bounds.x + bounds.width / 2,
+    y = bounds.y + bounds.height / 2;
+  if (info.project.use.hasTouch) {
+    const c = await page.context().newCDPSession(page);
+    await c.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    await c.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x + 16, y: y + 16 }],
+    });
+    await c.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await c.detach();
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 16, y + 16);
+    await page.mouse.up();
+  }
+  await expect(size).not.toBeFocused();
   await expect(size).toHaveValue("20");
   await expect(dialog.getByLabel("Crop left")).not.toHaveValue("0");
   await click("Undo");
+  await expect(size).toHaveValue("20");
   await click("Undo");
   await expect(size).toHaveValue(originalSize);
   await size.selectText();
