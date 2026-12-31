@@ -12,7 +12,7 @@ Set **Model** to **Qwen Image 2.1** before generating with references. If Turbo 
 
 Under **Prompt**, choose **HD anime**, either Magic: The Gathering look (Painterly or Illustrative), or **Photorealistic**. Open **All styles** or **Change** for all twelve presets, **My styles**, **Custom** and **From image**. Choose **Customize** to start with an existing description. **Save as new** stores a reusable copy. **Apply style** copies the displayed name and technique into the current draft. Only the technique goes to the model.
 
-**Clear style** leaves the subject and references in place. **Clear prompt** and replacing a general prompt keep the style. **New** starts over. Vary and Edit inherit the style. In Edit, describe the change, for example “Repaint in this style”. Clearing guidance cannot remove a look already present in parent pixels. Mapped poses use realistic photography and cannot take a style.
+**Clear style** leaves the subject and references in place. **Clear prompt** and replacing a general prompt keep the style. **New** starts over. **Vary** inherits the style. **Edit** starts with Art style set to **None** because the photo already has its look. Describe what to change, such as “Make the pin gold”. Choose the original style to apply it again or pick another to restyle the photo. Mapped poses use realistic photography and cannot take a style.
 
 ### Extract a style
 

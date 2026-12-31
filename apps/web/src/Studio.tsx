@@ -238,7 +238,16 @@ function Studio() {
       });
     } else if (parent) {
       replace(
-        { kind, parent, ...batchDraft, instruction: "" },
+        {
+          kind,
+          parent,
+          ...batchDraft,
+          instruction: "",
+          ...(kind === "refine" && {
+            draft: withStyle(batchDraft.draft),
+            chooseStyleAgain: false,
+          }),
+        },
         kind === "refine",
       );
     }

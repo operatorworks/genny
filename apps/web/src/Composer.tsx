@@ -92,7 +92,7 @@ export function Composer({
           <label>
             Change instruction
             <textarea
-              placeholder="Repaint in this style"
+              placeholder="Describe what to change"
               ref={field}
               value={instruction}
               onChange={(e) => update({ ...edit, instruction: e.target.value })}
@@ -144,7 +144,9 @@ export function Composer({
             <StyleRow {...styles} value={draft.style} locked={locked} />
             {parent && !locked && (
               <small>
-                Clearing style guidance leaves the parent image unchanged.
+                {kind === "refine"
+                  ? "The photo already has its look. Choose an art style to apply it again or change it."
+                  : "Clearing style guidance leaves the parent image unchanged."}
               </small>
             )}
           </>
