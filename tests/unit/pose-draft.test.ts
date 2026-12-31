@@ -1,4 +1,9 @@
-import { projectScene, landmarks, distance } from "@genny/pose3d";
+import {
+  depthOnSegment,
+  projectScene,
+  landmarks,
+  distance,
+} from "@genny/pose3d";
 import { expect, test } from "vitest";
 import {
   scratch,
@@ -15,7 +20,22 @@ import {
   type History,
 } from "../../apps/web/src/poseDraft.js";
 import { generation } from "../../apps/web/src/useGeneration.js";
-import { turbo, base, type QualifiedProfile } from "@genny/contracts";
+import {
+  FigureRig,
+  turbo,
+  base,
+  type QualifiedProfile,
+} from "@genny/contracts";
+test("places a new mannequin within the scene at a boundary camera", () => {
+  const { scene } = scratch();
+  scene.camera = {
+    mode: "custom",
+    position: [99, 0, 0],
+    orientation: [0, -Math.SQRT1_2, 0, Math.SQRT1_2],
+    fov: 45,
+  };
+  expect(FigureRig.safeParse(template("B", scene).rig).success).toBe(true);
+});
 test.each([2, 3])("binding and approval profile for %i people", (n) => {
   let m = scratch();
   for (const label of (["B", "C"] as const).slice(0, n - 1)) {
@@ -123,4 +143,23 @@ test("anchor and layer corrections keep their reference points and distinguish a
   expect(separatedHands(scene)).toBe(true);
   for (const i of [15, 16]) b.rig.slots[i].hidden = true;
   expect(separatedHands(scene)).toBe(false);
+});
+test("a clipped pelvis does not block dragging the visible part of a bone", () => {
+  const { scene } = scratch(),
+    rig = scene.figures[0].rig;
+  const [x, y, z] = landmarks(rig)[0];
+  scene.camera = {
+    mode: "custom",
+    position: [x, y, z - 0.08],
+    orientation: [0, 1, 0, 0],
+    fov: 45,
+  };
+  const { segments, segmentDepths } = projectScene(scene)[0];
+  expect(segments.length).toBeGreaterThan(0);
+  const [u, v] = segments[0];
+  const depth = depthOnSegment(segments[0], segmentDepths[0], u, v);
+  const result = move(rig, -1, scene, 8, 0, 0, depth);
+  expect(result.unreachable).toBe(false);
+  expect(result.rig.root[0]).toBeLessThan(x);
+  expect(result.rig.root[2]).toBe(rig.root[2]);
 });

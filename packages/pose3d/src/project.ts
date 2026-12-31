@@ -83,6 +83,7 @@ export function projectScene(
   return s.figures.map(({ id, rig }) => {
     const points = landmarks(rig).map(view.camera);
     const segments: Segment[] = [];
+    const segmentDepths: [number, number][] = [];
     for (const [i, j] of bones) {
       if (hidden(rig, i) || hidden(rig, j)) continue;
       let a = points[i],
@@ -105,6 +106,7 @@ export function projectScene(
         const p = view.screen(a),
           q = view.screen(b);
         segments.push([p.x, p.y, q.x, q.y]);
+        segmentDepths.push([p.depth, q.depth]);
       }
     }
     return {
@@ -114,6 +116,24 @@ export function projectScene(
         hidden: hidden(rig, i),
       })),
       segments,
+      segmentDepths,
     };
   });
+}
+
+// Drag in the plane through the grabbed point. Depth varies reciprocally
+// along a projected segment, including when a frustum plane cut it short.
+export function depthOnSegment(
+  [x1, y1, x2, y2]: Segment,
+  [a, b]: [number, number],
+  x: number,
+  y: number,
+) {
+  const dx = x2 - x1,
+    dy = y2 - y1;
+  const t = Math.max(
+    0,
+    Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)),
+  );
+  return 1 / ((1 - t) / a + t / b);
 }

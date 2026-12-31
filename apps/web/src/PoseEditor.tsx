@@ -165,6 +165,7 @@ export function PoseEditor({
       change(assign(m, key, asset));
     }
   }
+  const photoStart = !s.figures.length && s.camera.mode === "photo";
   const mismatch = s.expectedCount && s.expectedCount !== s.figures.length;
   const issue =
     s.origin.kind === "photo" && !available(s.origin.assetId)
@@ -307,7 +308,7 @@ export function PoseEditor({
               Undo
             </button>
             <button onClick={() => replace(initial)}>Reset</button>
-            {s.origin.kind === "photo" && !s.figures.length && (
+            {photoStart && (
               <label>
                 Place by
                 <select value={anchor} onChange={(e) => place(+e.target.value)}>
@@ -322,8 +323,7 @@ export function PoseEditor({
             <button
               disabled={s.figures.length === 3}
               onClick={() => {
-                const empty = !s.figures.length,
-                  photoStart = empty && s.camera.mode === "photo";
+                const empty = !s.figures.length;
                 const t = template(
                   labels.find((l) => !s.figures.some((x) => x.label === l))!,
                   s,
@@ -336,9 +336,7 @@ export function PoseEditor({
                 limit(false);
               }}
             >
-              {!s.figures.length && s.origin.kind === "photo"
-                ? "Add mannequin to this photo"
-                : "Add figure"}
+              {photoStart ? "Add mannequin to this photo" : "Add figure"}
             </button>
           </div>
           {s.figures.map((x) => (

@@ -189,3 +189,44 @@ test("a button at the shirt center does not change garment names between the boa
       expect(owner.sleeve).toBe(colors.get(owner.figureId));
   }
 });
+test("frozen signed elbows disambiguate cuffs outside a tight shot", async () => {
+  const { snapshot } = await fixture();
+  const s = snapshot.draft.mapped!.scene;
+  s.figures.pop();
+  snapshot.draft.mapped!.bindings.pop();
+  s.origin = {
+    kind: "photo",
+    assetId: randomUUID(),
+    hash: "a".repeat(64),
+    detectorRevision: "fixture",
+  };
+  s.camera = { mode: "photo" };
+  s.photoCrop = { left: 131, top: 194, size: 80 };
+  const portrait = await frame("#444444", []);
+  const { board } = await renderBoard(
+    s,
+    () => portrait,
+    { width: 512, height: 512 },
+    512,
+  );
+  expect(board.targets[0].points[13]).toBeNull();
+  expect(board.targets[1].points[14]).toBeNull();
+  snapshot.inputs[0] = board;
+  const warm = await frame("#ebb798", []);
+  const photos = await Promise.all(
+    ["#2e75ac", "#ff6800"].map((color) =>
+      frame("#eebc9d", [
+        { left: 190, top: 220, width: 120, height: 120, color },
+      ]),
+    ),
+  );
+  snapshot.characters!.forEach((c, i) => {
+    if (photos[i]) c.hash = digest(photos[i]);
+  });
+  const edits = await planGripEdits(snapshot, randomUUID(), warm, (h) =>
+    photos.find((p) => digest(p) === h)!,
+  );
+  expect(edits.map((e) => e.owners.map((o) => o.sleeve))).toEqual([
+    ["blue", "orange"],
+  ]);
+});

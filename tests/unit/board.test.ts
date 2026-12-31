@@ -447,3 +447,21 @@ test("duplicate figures, nonfinite coordinates and hidden structural anchors fai
   u.figures[0].rig.slots[11].hidden = true;
   expect(PoseScene.safeParse(u).success).toBe(false);
 });
+test("facial anchors follow the visible side of the skull", async () => {
+  const s = scene(512, 512, 1),
+    r = s.figures[0].rig;
+  for (const depth of [0.5, 1, 2.4]) {
+    r.root = [0, -0.7, -depth];
+    const { visibility } = (await draw(s)).board.targets[0];
+    for (const i of [0, 1, 2, 3, 4, 5, 6, 9, 10])
+      expect(visibility[i]).toBe("visible");
+  }
+  r.orientation = axis([0, 1, 0], Math.PI / 2);
+  const side = (await draw(s)).board.targets[0].visibility;
+  for (const i of [1, 2, 3, 7, 9]) expect(side[i]).toBe("occluded");
+  for (const i of [6, 8, 10]) expect(side[i]).toBe("visible");
+  r.orientation = axis([0, 1, 0], Math.PI);
+  const back = (await draw(s)).board.targets[0].visibility;
+  for (const i of [0, 1, 2, 3, 4, 5, 6, 9, 10])
+    expect(back[i]).toBe("occluded");
+});

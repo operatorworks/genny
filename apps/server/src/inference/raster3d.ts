@@ -297,7 +297,7 @@ function summarize(
       ) {
         const radius =
           (j <= 10
-            ? 0.26
+            ? 0.035
             : j === 11 || j === 12 || j === 23 || j === 24
               ? 0.2
               : 0.11) * scene.figures[i].rig.scale;

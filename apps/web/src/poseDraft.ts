@@ -55,7 +55,7 @@ export function template(
   rig.root = add(
     rig.root,
     sub(lens.world(x * 512, anchor < 0 ? 240 : 256, 2.4), point),
-  );
+  ).map((v) => clamp(v, -100, 100)) as V;
   return { id: crypto.randomUUID(), label, rig };
 }
 export function scratch(): PoseDraft {
@@ -125,9 +125,13 @@ export function move(
   dx: number,
   dy: number,
   dz = 0,
+  grabDepth?: number,
 ) {
   const lens = projection(view, 512),
-    origin = pivot(rig, index),
+    origin =
+      index === -1 && grabDepth !== undefined
+        ? lens.world(256, 256, grabDepth)
+        : pivot(rig, index),
     p = lens.screen(lens.camera(origin));
   if (p.clipped) return { rig, unreachable: true };
   const target = lens.world(p.x + dx, p.y + dy, clamp(p.depth + dz, 0.01, 100)),

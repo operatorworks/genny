@@ -7,6 +7,7 @@ import {
   type Quat,
 } from "@genny/contracts";
 import {
+  axis,
   add,
   align,
   compose,
@@ -230,14 +231,47 @@ export function buildMannequin({ id, rig }: { id: string; rig: FigureRig }) {
         q[wrist],
       );
       const length = rig.lengths[tip];
-      section("hand", [wrist, 17 + i, tip, 21 + i], p[wrist], frame, [
-        [-length - 0.01, 0, 0],
-        [-length, 0.026, 0.018],
-        [-length * 0.58, 0.045, 0.025],
-        [-length * 0.22, 0.04, 0.029],
+      const hand = [wrist, 17 + i, tip, 21 + i];
+      section("hand", hand, p[wrist], frame, [
+        [-length * 0.68, 0, 0],
+        [-length * 0.58, 0.039, 0.019],
+        [-length * 0.33, 0.041, 0.024],
         [0, 0.03, 0.024],
         [0.01, 0, 0],
       ]);
+      // A single rigid hand. Round the fingertip silhouette and give the
+      // thumb its own contour so the edit model can distinguish a palm.
+      const side = i ? -1 : 1;
+      function digit(x: number, reach: number, r: number, angle: number) {
+        const start = add(
+          p[wrist],
+          rotate(
+            frame,
+            mul([side * x, -length * (x < -0.03 ? 0.28 : 0.5), 0], s),
+          ),
+        );
+        const orientation = compose(frame, axis([0, 0, 1], side * angle));
+        const end = -length * reach;
+        section(
+          "hand",
+          hand,
+          start,
+          orientation,
+          [
+            [end, 0, 0, 0.006],
+            [end + 0.006, r * 0.86, r * 0.86, 0.006],
+            [end * 0.45, r, r, 0.002],
+            [0, r * 1.06, r * 1.06],
+            [0.008, 0, 0],
+          ],
+          6,
+        );
+      }
+      digit(-0.031, 0.39, 0.013, -0.38);
+      digit(-0.028, 0.51, 0.0095, -0.06);
+      digit(-0.009, 0.55, 0.01, 0);
+      digit(0.01, 0.5, 0.0095, 0.03);
+      digit(0.028, 0.39, 0.0085, 0.1);
     }
     limb("trousers", pelvis, hip, 0.083, 0.075);
     joint("trousers", hip, 0.081);

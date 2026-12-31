@@ -368,7 +368,14 @@ test("photo-first recovery, crop, offscreen edits and custom framing survive rev
     shot.getByRole("button", { name: "A · Nose", exact: true }),
   ).toBeVisible();
   await click("Crop photo");
-  await dialog.getByLabel("Crop size").fill("16");
+  const size = dialog.getByLabel("Crop size");
+  const originalSize = await size.inputValue();
+  await size.selectText();
+  await size.pressSequentially("16");
+  await size.press("Enter");
+  await click("Undo");
+  await expect(size).toHaveValue(originalSize);
+  await size.fill("16");
   await dialog.getByLabel("Crop left").fill("16");
   await dialog.getByLabel("Crop top").fill("24");
   await click("Done cropping");

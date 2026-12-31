@@ -15,7 +15,7 @@ def point(p, world):
     ):
         return None
     sample = dict(x=p.x, y=p.y, confidence=min(p.visibility, p.presence))
-    if world is not None and all(math.isfinite(v) for v in (world.x, world.y, world.z)):
+    if world is not None and all(v is not None and math.isfinite(v) for v in (world.x, world.y, world.z)):
         sample["world"] = [world.x, world.y, world.z]
     return sample
 

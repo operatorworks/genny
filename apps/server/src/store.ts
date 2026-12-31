@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, chmodSync, mkdirSync, readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -34,6 +35,18 @@ function missing(): never {
   throw new Problem(404, "missing", "The requested item does not exist.");
 }
 
+// Only bootstrap a genuinely empty database. A zero user_version on an
+// existing schema is not evidence that it is safe to run the initial DDL.
+function libraryVersion(db: DatabaseSync) {
+  const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
+  if (
+    version === 5 ||
+    (version === 0 && !db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get())
+  )
+    return version;
+  throw Error("Unsupported Genny database version. Use a fresh data root.");
+}
+
 export class Store {
   readonly db: DatabaseSync;
   readonly blobs: string;
@@ -41,16 +54,14 @@ export class Store {
   constructor(readonly root: string) {
     const path = join(root, "genny.sqlite");
     if (existsSync(path)) {
-      const existing = new DatabaseSync(path, { readOnly: true });
+      // Even a read-only SQLite open can create WAL sidecars. Read a
+      // checkpointed file in isolation, but include any active WAL.
+      const source = existsSync(path + "-wal")
+        ? path
+        : pathToFileURL(path).href + "?immutable=1";
+      const existing = new DatabaseSync(source, { readOnly: true });
       try {
-        if (
-          ![0, 5].includes(
-            Number(existing.prepare("PRAGMA user_version").get()?.user_version),
-          )
-        )
-          throw Error(
-            "Unsupported Genny database version. Use a fresh data root.",
-          );
+        libraryVersion(existing);
       } finally {
         existing.close();
       }
@@ -65,10 +76,7 @@ export class Store {
         "PRAGMA foreign_keys=OFF; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL",
       );
       this.tx(() => {
-        const version = this.db.prepare("PRAGMA user_version").get()!
-          .user_version;
-        if (![0, 5].includes(Number(version)))
-          throw new Error("Unsupported Genny database version");
+        const version = libraryVersion(this.db);
         const migrate = (file: string) =>
           this.db.exec(
             readFileSync(

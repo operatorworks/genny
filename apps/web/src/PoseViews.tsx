@@ -11,7 +11,7 @@ import {
   type PhotoCrop,
   type PoseScene,
 } from "@genny/contracts";
-import { projectScene, guides, clamp } from "@genny/pose3d";
+import { depthOnSegment, projectScene, guides, clamp } from "@genny/pose3d";
 import { initialCamera, move, names, pivot } from "./poseDraft.js";
 import type { Stage } from "./poseStage.js";
 export const colors = { A: "#64e5ff", B: "#ffc068", C: "#ed9aff" };
@@ -141,7 +141,19 @@ export function PoseViews({
     const f = scene.figures.find((x) => x.id === id)!;
     select(id);
     choose(index);
-    const unit = 512 / e.currentTarget.getBoundingClientRect().width;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const unit = 512 / rect.width;
+    let depth: number | undefined;
+    if (index === -1) {
+      const n = Number(target.dataset.segment);
+      const pose = projectScene(view).find((p) => p.figureId === id)!;
+      depth = depthOnSegment(
+        pose.segments[n],
+        pose.segmentDepths[n],
+        (e.clientX - rect.left) * unit,
+        (e.clientY - rect.top) * unit,
+      );
+    }
     begin(e, (x, y) => {
       const { rig, unreachable } = move(
         f.rig,
@@ -149,6 +161,8 @@ export function PoseViews({
         view,
         (x - e.clientX) * unit,
         (y - e.clientY) * unit,
+        0,
+        depth,
       );
       limit(unreachable);
       return {
@@ -204,6 +218,7 @@ export function PoseViews({
                     key={i}
                     data-id={id}
                     data-joint="-1"
+                    data-segment={i}
                     x1={x1}
                     y1={y1}
                     x2={x2}
@@ -312,7 +327,11 @@ export function PoseViews({
           if (d && e.pointerType === "touch" && d.pointer !== e.pointerId) {
             finish(false);
             // Transfer the first contact to OrbitControls before it receives the second.
-            if (inspect.current?.contains(e.target as Node) && !cropping)
+            if (
+              inspect.current?.contains(d.last.target as Node) &&
+              inspect.current.contains(e.target as Node) &&
+              !cropping
+            )
               inspect.current.dispatchEvent(
                 new PointerEvent("pointerdown", d.last),
               );
@@ -476,12 +495,35 @@ export function PoseViews({
                       ? Math.min(width, height)
                       : (k === "left" ? width : height) - crop.size
                   }
+                  step="any"
                   value={crop[k]}
+                  onBlur={() => {
+                    show(undefined);
+                    if (
+                      preview?.photoCrop &&
+                      scene.photoCrop &&
+                      preview.photoCrop[k] !== scene.photoCrop[k]
+                    )
+                      update({ photoCrop: preview.photoCrop });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      show(undefined);
+                    }
+                  }}
                   onChange={(e) => {
-                    const delta = +e.target.value - crop[k];
-                    update({
+                    const initial = scene.photoCrop!;
+                    const delta = +e.target.value - initial[k];
+                    show({
+                      ...scene,
                       photoCrop: adjust(
-                        crop,
+                        initial,
                         k === "left" ? delta : 0,
                         k === "top" ? delta : 0,
                         k === "size" ? delta : 0,

@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  readdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,6 +23,23 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "reference-store-"));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+test.each([0o700, 0o500])(
+  "refuses a closed WAL library without creating sidecars (mode %i)",
+  (mode) => {
+    const db = new DatabaseSync(join(root, "genny.sqlite"));
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA user_version=4");
+    db.close();
+    const before = readdirSync(root);
+    chmodSync(root, mode);
+    try {
+      expect(() => new Store(root)).toThrow(/fresh data root/);
+      expect(readdirSync(root)).toEqual(before);
+    } finally {
+      chmodSync(root, 0o700);
+    }
+  },
+);
 
 function legacy(version: number) {
   const db = new DatabaseSync(join(root, "genny.sqlite"));
@@ -296,4 +319,14 @@ test("private vision availability reflects verification and subsequent changes",
     await app.close();
     store.close();
   }
+});
+
+test("an unversioned database with existing tables is not a fresh library", () => {
+  const db = legacy(0);
+  db.exec("CREATE TABLE existing(id INTEGER)");
+  db.close();
+  const path = join(root, "genny.sqlite"),
+    before = readFileSync(path);
+  expect(() => new Store(root)).toThrow(/fresh data root/);
+  expect(readFileSync(path)).toEqual(before);
 });

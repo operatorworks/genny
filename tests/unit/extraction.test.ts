@@ -104,6 +104,8 @@ poses = [[Record(x=i-.3, y=.9, visibility=.4, presence=.8) for i in range(33)] f
 worlds = [[Record(x=i, y=j, z=-1.) for i in range(33)] for j in range(4)]
 result = Record(pose_landmarks=poses, pose_world_landmarks=worlds)
 print(json.dumps(extract(result), allow_nan=False))
+worlds[0][1].x = None
+assert "world" not in extract(result)[0][1]
 result.pose_world_landmarks = []
 assert "world" not in extract(result)[0][1]
 for malformed in (worlds[:-1], [worlds[0][:-1], *worlds[1:]]):
