@@ -535,6 +535,8 @@ test("image metadata belongs to the original and each destination reuses one ref
     "night",
   ]);
   expect(a).toMatchObject({ tags: ["night", "wide shot"] });
+  expect(() => store.replaceTags(a.id, ["a,b"])).toThrow(/transaction/);
+  expect(store.input(a.id).asset).toEqual(a);
   for (const role of ["pose", "character", "prompt-reference"] as const) {
     const ref = store.useImage(a.id, { role });
     expect(store.useImage(a.id, { role })).toEqual(ref);

@@ -197,11 +197,14 @@ export class Store {
   replaceTags(id: string, tags: string[]) {
     if (this.input(id).asset.role !== "image")
       throw new Problem(422, "role", "Only uploaded images have tags.");
+    if (!this.db.isTransaction)
+      throw Error("Tag changes require a transaction");
+    const values = ImageTags.parse(tags);
     this.db.prepare("DELETE FROM asset_tags WHERE asset=?").run(id);
     const add = this.db.prepare(
       "INSERT INTO asset_tags(asset,tag) VALUES(?,?)",
     );
-    for (const tag of ImageTags.parse(tags)) add.run(id, tag);
+    for (const tag of values) add.run(id, tag);
     return this.input(id).asset;
   }
   patchAsset(

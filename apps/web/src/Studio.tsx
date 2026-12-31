@@ -76,7 +76,7 @@ function Studio() {
   >();
   const [uncertainProfile, warnProfile] = useState(false);
   const [uncertainUpload, warnUpload] = useState(false);
-  const [posePhoto, requestPose] = useState<string>();
+  const [poseEditor, setPoseEditor] = useState<{ photo?: string }>();
   const canLeavePose = useRef<(() => boolean) | null>(null);
   const canLeaveLibrary = useRef<(() => boolean) | null>(null);
   const [page, setPage] = useState(currentPage);
@@ -90,7 +90,7 @@ function Studio() {
         return;
       }
       open(undefined);
-      if (currentPage() !== "Create") requestPose(undefined);
+      if (currentPage() !== "Create") setPoseEditor(undefined);
       setPage(currentPage());
     }
     window.addEventListener("hashchange", changed);
@@ -210,11 +210,15 @@ function Studio() {
       (edit === clean.current || confirm("Replace the current draft?"))
     );
   }
-  function replace(next: Editing, back = false) {
-    if (!canReplace()) return;
+  const poseNeedsNewDraft = edit.kind !== "grid" || !!edit.draft.mapped;
+  function installDraft(next: Editing, back = false) {
     restore(back ? (previous ?? { edit, clean: clean.current }) : undefined);
     clean.current = next;
     update(next);
+  }
+  function replace(next: Editing, back = false) {
+    if (!canReplace()) return;
+    installDraft(next, back);
     go("Create", true);
   }
   const snapshot = current?.snapshot;
@@ -427,8 +431,8 @@ function Studio() {
         >
           <Composer
             canLeavePose={canLeavePose}
-            posePhoto={posePhoto}
-            consumePhoto={() => requestPose(undefined)}
+            poseEditor={poseEditor}
+            setPoseEditor={setPoseEditor}
             styles={{ show: showStyles, apply: applyStyle }}
             edit={edit}
             add={add}
@@ -553,23 +557,15 @@ function Studio() {
                 !confirm("Leave the current prompt review?")
               )
                 return false;
-              if (
-                role === "pose" &&
-                (edit.kind !== "grid" || edit.draft.mapped)
-              )
+              if (role === "pose" && poseNeedsNewDraft)
                 return confirm(
                   "Start a new draft for this photo? This replaces the current draft and pose assignments.",
                 );
               return true;
             },
             pose(id) {
-              if (edit.kind !== "grid" || edit.draft.mapped) {
-                const next = empty();
-                clean.current = next;
-                restore(undefined);
-                update(next);
-              }
-              requestPose(id);
+              if (poseNeedsNewDraft) installDraft(empty());
+              setPoseEditor({ photo: id });
               go("Create");
             },
           }}

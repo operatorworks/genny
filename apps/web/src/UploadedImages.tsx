@@ -19,15 +19,20 @@ export type ImageActions = {
   pose: (id: string) => void;
 };
 type Metadata = { name: string; tags: string[] };
-function ImageForm({
-  image,
-  save,
-  cancel,
-}: {
-  image?: ImageAsset;
-  save: (data: Metadata, file?: File) => Promise<boolean>;
-  cancel?: () => void;
-}) {
+function ImageForm(
+  props:
+    | {
+        image: ImageAsset;
+        save: (data: Metadata) => Promise<boolean>;
+        cancel: () => void;
+      }
+    | {
+        image?: never;
+        save: (data: Metadata, file: File) => Promise<boolean>;
+        cancel?: never;
+      },
+) {
+  const { image, cancel } = props;
   const [tags, setTags] = useState(image?.tags ?? []),
     [pending, setPending] = useState(""),
     [error, report] = useState("");
@@ -68,7 +73,13 @@ function ImageForm({
           return;
         }
         const values = commit();
-        if (values && (await save({ name: label.data, tags: values }, file))) {
+        if (!values) return;
+        const data = { name: label.data, tags: values };
+        if (props.image) {
+          await props.save(data);
+          return;
+        }
+        if (file && (await props.save(data, file))) {
           form.reset();
           setTags([]);
           select(undefined);
@@ -209,47 +220,10 @@ export function UploadedImages({
       </button>
     );
   }
-  async function write(
-    data: Metadata | { archived: true },
-    image?: ImageAsset,
-    file?: File,
-  ) {
-    if (
-      file &&
-      uncertain &&
-      !confirm(
-        "The previous upload may have succeeded. Upload a possible duplicate?",
-      )
-    )
-      return false;
+  async function complete(mutate: () => Promise<ImageAsset>) {
     let saved = false;
     await run(async () => {
-      let result: ImageAsset;
-      if (image)
-        result = ImageAsset.parse(
-          await api("assets/" + image.id, data, undefined, "PATCH"),
-        );
-      else {
-        if (!file || !("name" in data)) throw Error("Choose a photo.");
-        const form = new FormData();
-        form.set("role", "image");
-        form.set("name", data.name);
-        form.set("tags", JSON.stringify(data.tags));
-        form.set("file", file);
-        try {
-          result = ImageAsset.parse(await api("assets", form));
-        } catch (e) {
-          if (!(e instanceof ApiError && e.status < 500)) {
-            warn(true);
-            clear();
-            void refresh().catch(() => {});
-          }
-          throw e;
-        }
-        dirty(false);
-        warn(false);
-        clear();
-      }
+      const result = await mutate();
       saved = true;
       actions.remember(result);
       edit();
@@ -260,6 +234,44 @@ export function UploadedImages({
       }
     });
     return saved;
+  }
+  function change(image: ImageAsset, data: Metadata | { archived: true }) {
+    return complete(async () =>
+      ImageAsset.parse(
+        await api("assets/" + image.id, data, undefined, "PATCH"),
+      ),
+    );
+  }
+  async function upload(data: Metadata, file: File) {
+    if (
+      uncertain &&
+      !confirm(
+        "The previous upload may have succeeded. Upload a possible duplicate?",
+      )
+    )
+      return false;
+    return complete(async () => {
+      const form = new FormData();
+      form.set("role", "image");
+      form.set("name", data.name);
+      form.set("tags", JSON.stringify(data.tags));
+      form.set("file", file);
+      let result: ImageAsset;
+      try {
+        result = ImageAsset.parse(await api("assets", form));
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status < 500)) {
+          warn(true);
+          clear();
+          void refresh().catch(() => {});
+        }
+        throw e;
+      }
+      dirty(false);
+      warn(false);
+      clear();
+      return result;
+    });
   }
   function use(image: ImageAsset, role: Purpose) {
     if (!actions.prepare(role)) return;
@@ -289,7 +301,7 @@ export function UploadedImages({
   return (
     <section className="uploads">
       <fieldset disabled={!!editing} onChange={() => dirty(true)}>
-        <ImageForm save={(data, file) => write(data, undefined, file)} />
+        <ImageForm save={upload} />
       </fieldset>
       {uncertain && (
         <p role="alert">
@@ -340,7 +352,7 @@ export function UploadedImages({
             {editing?.id === a.id ? (
               <ImageForm
                 image={a}
-                save={(data) => write(data, a)}
+                save={(data) => change(a, data)}
                 cancel={() => edit()}
               />
             ) : (
@@ -356,7 +368,7 @@ export function UploadedImages({
                     Create character
                   </button>
                   <button onClick={() => edit(a)}>Edit image</button>
-                  <button onClick={() => void write({ archived: true }, a)}>
+                  <button onClick={() => void change(a, { archived: true })}>
                     Archive
                   </button>
                 </fieldset>
