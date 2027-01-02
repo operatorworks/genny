@@ -25,6 +25,7 @@ import {
   editScene,
   type SceneEdit,
   initialCamera,
+  fitsJoint,
   move,
   names,
   pivot,
@@ -506,7 +507,9 @@ export function PoseViews({
         {current && (
           <small aria-live="polite">
             {joint !== -1 &&
-              (fitting ? "Adjust proportions · " : "Keep lengths · ")}
+              (fitsJoint(fitting, joint)
+                ? "Adjust proportions · "
+                : "Keep lengths · ")}
             {current.label} ·{" "}
             {joint === -1
               ? "Whole figure"

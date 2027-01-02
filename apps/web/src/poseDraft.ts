@@ -19,7 +19,7 @@ import {
   square,
   fitRig,
   fitPins,
-  pinOrder,
+  fitJoints,
   solveLimb,
   skeleton,
   parents,
@@ -153,6 +153,9 @@ export function limbEnd(index: number) {
 export function pivot(rig: FigureRig, index: number) {
   return index < 0 ? rig.root : landmarks(rig)[index];
 }
+export function fitsJoint(fitting: boolean, joint: number) {
+  return fitting && fitJoints.includes(joint);
+}
 export function move(
   rig: FigureRig,
   index: number,
@@ -176,7 +179,7 @@ export function move(
   if (p.clipped) return { rig, unreachable: true };
   const target = lens.world(p.x + dx, p.y + dy, clamp(p.depth + dz, near, far)),
     delta = sub(target, origin);
-  if (fit && pinOrder.includes(index)) {
+  if (fitsJoint(fit, index)) {
     if (norm(delta) < 1e-9) return { rig, unreachable: false };
     const points = skeleton(rig).p;
     const pins = new Map(points.entries());
@@ -188,12 +191,6 @@ export function move(
     for (let n = 0; n < 13; n++) {
       const t = n === 0 ? 1 : (lo + hi) / 2;
       pins.set(index, add(origin, mul(delta, t)));
-      if (index === 0) {
-        // The nose locates the head, as it does in the photo overlay.
-        for (let i = 0; i <= 10; i++)
-          pins.set(i, add(points[i], mul(delta, t)));
-        pins.set(neck, add(points[neck], mul(delta, t)));
-      }
       for (const center of [pelvis, chest])
         pins.set(
           center,

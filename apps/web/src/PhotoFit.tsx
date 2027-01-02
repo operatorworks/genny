@@ -1,8 +1,10 @@
 import { useState, useRef } from "react";
 import { bones, imageUrl, type FigureRig } from "@genny/contracts";
-import { guidePhoto, pinOrder, clamp, type PhotoPin } from "@genny/pose3d";
+import { guidePhoto, fitJoints, clamp, type PhotoPin } from "@genny/pose3d";
 import { Dialog } from "./Dialog.js";
 import { names, type Figure } from "./poseDraft.js";
+
+const pinOrder = fitJoints;
 
 export function PhotoFit({
   figure,

@@ -15,6 +15,7 @@ import {
   sub,
   square,
   projection,
+  fitLength,
   fitRig,
   guidePhoto,
   unit,
@@ -528,4 +529,18 @@ test("marking a hidden wrist restores its chain", () => {
   r.slots[13].hidden = r.slots[15].hidden = true;
   const { rig } = guidePhoto(r, 512, 512, [{ i: 15, x: 310, y: 285 }]);
   expect([rig.slots[13].hidden, rig.slots[15].hidden]).toEqual([false, false]);
+});
+
+test("fitted bone limits agree with the rig contract", () => {
+  const rig = neutralRig();
+  for (const value of [0, 100]) {
+    rig.lengths = rig.lengths.map((_, i) => fitLength(i, value));
+    FigureRig.parse(rig);
+    const outside = rig.lengths.map((n) =>
+      value === 0 ? n * 0.999 : n * 1.001,
+    );
+    expect(FigureRig.safeParse({ ...rig, lengths: outside }).success).toBe(
+      false,
+    );
+  }
 });

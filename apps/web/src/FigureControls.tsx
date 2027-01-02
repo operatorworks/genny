@@ -3,6 +3,7 @@ import { anchors, type FigureRig, type PoseScene } from "@genny/contracts";
 import { solveLimb, hidden, project } from "@genny/pose3d";
 import {
   type Figure,
+  fitsJoint,
   move,
   names,
   limbEnd,
@@ -170,9 +171,9 @@ export function FigureControls({
       </div>
       {unreachable && (
         <small role="status">
-          {fitting
+          {fitsJoint(fitting, joint)
             ? "Proportion limit reached. Adjust depth or move a neighboring joint."
-            : "Joint constrained by bone length. Try another angle, adjust depth or switch to Fit joints."}
+            : "Joint constrained by bone length. Try another angle or adjust depth."}
         </small>
       )}
       {separatedHands(s) && (

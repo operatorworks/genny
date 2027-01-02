@@ -2,7 +2,6 @@ import {
   chest,
   neck,
   pelvis,
-  templateLengths,
   type FigureRig,
   type Observation,
 } from "@genny/contracts";
@@ -17,6 +16,7 @@ import {
   compose,
   distance,
   dot,
+  fitLength,
   fitPins,
   landmarks,
   mul,
@@ -64,9 +64,8 @@ function initializeBones(rig: FigureRig, samples: Sample[]) {
       start = points[parent],
       end = points[i];
     if (start && end && distance(start, end) > 1e-6) {
-      const v = sub(end, start),
-        length = templateLengths[i];
-      rig.lengths[i] = clamp(norm(v), length / 2, length * 2);
+      const v = sub(end, start);
+      rig.lengths[i] = fitLength(i, norm(v));
       aim(rig, i, add(skeleton(rig).p[parent], v));
     }
     // Axial twist moves the paired attachments without moving the joint.
@@ -368,8 +367,7 @@ export function fitRig(
   for (const { i, ray } of samples) {
     if (points[i][2] >= -near) continue;
     const target = mul(ray, -points[i][2]);
-    if (i === 0) pins.set(neck, add(points[neck], sub(target, points[0])));
-    else if (articulated.includes(i)) pins.set(i, target);
+    if (i === 0 || articulated.includes(i)) pins.set(i, target);
   }
   if (pins.size) {
     const fitted = fitPins(rig, pins).rig;
@@ -380,7 +378,7 @@ export function fitRig(
 }
 
 export type PhotoPin = { i: number; x: number; y: number };
-export const pinOrder = [11, 12, 23, 24, 0, 15, 16, 27, 28, 13, 14, 25, 26];
+export const fitJoints = [11, 12, 23, 24, 0, 15, 16, 27, 28, 13, 14, 25, 26];
 
 // With no detector or previous edits to supply facing, align the template
 // to the marked torso before extrapolating the head and limbs.
@@ -429,7 +427,7 @@ export function guidePhoto(
   if (!pins.length) return { rig, pixels, missed: [] };
   // Corrections from earlier sessions are anchors too. A new mark for
   // the same joint supersedes the old one.
-  const priorPins = pinOrder
+  const priorPins = fitJoints
     .filter(
       (i) =>
         rig.slots[i].provenance === "edited" &&
@@ -454,7 +452,7 @@ export function guidePhoto(
     far + Math.min(...points.map((p) => p[2])),
   );
   const targets = new Map<number, V>();
-  for (const i of pinOrder) {
+  for (const i of fitJoints) {
     const p = pixels[i],
       pin = anchors.find((a) => a.i === i);
     // Interpolate local corrections. Reliable unmarked detections can
@@ -488,8 +486,7 @@ export function guidePhoto(
       pin?.y ?? (measured?.y ?? 0) * height * keep + (y / total) * (1 - keep),
       depth,
     );
-    if (i === 0) targets.set(neck, add(points[neck], sub(v, points[0])));
-    else targets.set(i, v);
+    targets.set(i, v);
   }
   const fitted = fitPins(rig, targets).rig;
   for (const { i } of pins) {
