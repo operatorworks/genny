@@ -260,3 +260,25 @@ test("rounded ray exit still places a shape inside the boundary", () => {
   expect(p[0]).toBeLessThanOrEqual(100);
   expect(project(s, p, 512).x).toBeCloseTo(384);
 });
+
+test.each(Array.from({ length: 33 }, (_, i) => i))(
+  "editing landmark %i moves it without translating the figure",
+  (index) => {
+    const draft = scratch();
+    const {scene} = draft;
+    const other = template("B");
+    scene.figures.push(other);
+    const [figure] = scene.figures;
+    const before = structuredClone(draft);
+    const {rig} = move(figure.rig,index,scene,10,6);
+    expect(rig.root).toEqual(figure.rig.root);
+    expect(rig.orientation).toEqual(figure.rig.orientation);
+    expect(rig.lengths).toEqual(figure.rig.lengths);
+    expect(rig.scale).toBe(figure.rig.scale);
+    expect(FigureRig.safeParse(rig).success).toBe(true);
+    expect(distance(landmarks(rig)[index],landmarks(figure.rig)[index])).toBeGreaterThan(1e-7);
+    const next = transition({now:draft,past:[]},{...draft,scene:{...scene, figures:[{...figure,rig},other]}});
+    expect(next.past).toEqual([before]);
+    expect(next.now.scene.figures[1]).toEqual(before.scene.figures[1]);
+  },
+);
