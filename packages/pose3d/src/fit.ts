@@ -17,6 +17,7 @@ import {
   compose,
   distance,
   dot,
+  fitPins,
   landmarks,
   mul,
   neutralRig,
@@ -261,8 +262,8 @@ export function fitRig(
   const torso = samples.filter(({ i }) => i <= 12 || i === 23 || i === 24);
   const anchors = torso.length ? torso : samples;
   rootFit(rig, anchors, true);
-  function error(rows = samples) {
-    const points = landmarks(rig);
+  function error(rows = samples, candidate = rig) {
+    const points = landmarks(candidate);
     let sum = 0,
       total = 0;
     for (const { i, ray, weight } of rows) {
@@ -360,6 +361,96 @@ export function fitRig(
     }
     improveRoot();
   }
+  // Detector world coordinates supply depth, but projected distances in
+  // the source image are stronger evidence for this person's proportions.
+  const points = skeleton(rig).p;
+  const pins = new Map<number, V>();
+  for (const { i, ray } of samples) {
+    if (articulated.includes(i) && points[i][2] < -near)
+      pins.set(i, mul(ray, -points[i][2]));
+  }
+  if (pins.size) {
+    const fitted = fitPins(rig, pins).rig;
+    if (error(samples, fitted) < error()) Object.assign(rig, fitted);
+  }
   extendExits(rig, observations);
   return { rig, residual: Math.sqrt(error()) };
+}
+
+export type PhotoPin = { i: number; x: number; y: number };
+export const pinOrder = [11, 12, 23, 24, 0, 15, 16, 27, 28, 13, 14, 25, 26];
+
+// Work in the uncropped photo. Estimate apparent size from the median
+// pairwise ratio, keeping the detector's relative depth between joints.
+export function guidePhoto(
+  rig: FigureRig,
+  width: number,
+  height: number,
+  pins: PhotoPin[],
+) {
+  const size = Math.max(width, height);
+  const view = projection(
+    {
+      width,
+      height,
+      camera: { mode: "photo" },
+      photoCrop: { size, left: 0, top: 0 },
+    },
+    size,
+  );
+  const points = skeleton(rig).p;
+  const pixels = points.map(view.screen);
+  if (!pins.length) return { rig, pixels, missed: [] };
+  const ratios: number[] = [];
+  for (const [k, a] of pins.entries())
+    for (const b of pins.slice(k + 1)) {
+      const u = pixels[a.i],
+        v = pixels[b.i];
+      const prior = Math.hypot(u.x - v.x, u.y - v.y);
+      if (prior > 1e-6) ratios.push(Math.hypot(a.x - b.x, a.y - b.y) / prior);
+    }
+  ratios.sort((a, b) => a - b);
+  const scale = clamp(ratios[Math.floor(ratios.length / 2)] ?? 1, 0.02, 50);
+  const depthShift = clamp(
+    -rig.root[2] * (1 / scale - 1),
+    2 * near + Math.max(...points.map((p) => p[2])),
+    far + Math.min(...points.map((p) => p[2])),
+  );
+  const targets = new Map<number, V>();
+  for (const i of pinOrder) {
+    const p = pixels[i],
+      pin = pins.find((a) => a.i === i);
+    // Interpolate local corrections. Reliable unmarked detections can
+    // resist distant corrections more than missing joints on a mannequin.
+    let x = 0,
+      y = 0,
+      total = 0;
+    for (const a of pins) {
+      const origin = pixels[a.i];
+      const dx = (p.x - origin.x) * scale,
+        dy = (p.y - origin.y) * scale;
+      const w = 1 / (1 + dx * dx + dy * dy);
+      total += w;
+      x += w * (a.x + dx);
+      y += w * (a.y + dy);
+    }
+    const slot = rig.slots[i];
+    const keep = slot.provenance === "detected" ? slot.confidence * 0.8 : 0;
+    const depth = clamp(p.depth + depthShift, near, far);
+    const v = view.world(
+      pin?.x ?? p.x * keep + (x / total) * (1 - keep),
+      pin?.y ?? p.y * keep + (y / total) * (1 - keep),
+      depth,
+    );
+    if (i === 0) targets.set(neck, add(points[neck], sub(v, points[0])));
+    else targets.set(i, v);
+  }
+  const fitted = fitPins(rig, targets).rig;
+  for (const { i } of pins) fitted.slots[i].provenance = "edited";
+  const result = landmarks(fitted).map(view.screen);
+  const missed = pins.filter(
+    ({ i, x, y }) =>
+      Math.hypot(result[i].x - x, result[i].y - y) > size * 0.005,
+  );
+  return { rig: fitted, pixels: result, missed };
 }

@@ -362,6 +362,29 @@ test("photo-first recovery, crop, offscreen edits and custom framing survive rev
   await click("Retry");
   await expect(photo).toHaveAttribute("href", source.imageUrl);
   await expect(dialog.getByRole("button", { name: "Use pose" })).toBeDisabled();
+  await click("Mark joints on photo");
+  const board = page.getByLabel("Mark joints on full photo");
+  const boundsPhoto = await board.boundingBox();
+  const pin = async (x: number, y: number) => {
+    const position = { x: x * boundsPhoto!.width, y: y * boundsPhoto!.height };
+    if (info.project.name === "phone") await board.tap({ position });
+    else await board.click({ position });
+  };
+  await pin(0.64, 0.28);
+  await pin(0.36, 0.28);
+  await pin(0.6, 0.56);
+  await pin(0.4, 0.56);
+  await expect(board.locator("[data-pin]")).toHaveCount(4);
+  await expect(page.getByLabel("Place next")).toHaveValue("0");
+  await click("Apply fit");
+  await expect(shot.locator('[data-joint="23"]')).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Fit joints", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await click("Undo");
+  await click("Mark joints on photo");
+  await page.keyboard.press("Escape");
+  await expect(board).toHaveCount(0);
   await click("Add mannequin to this photo");
   await expect(dialog.getByLabel("Shot position")).toContainText(
     "X 256.00 · Y 256.00",

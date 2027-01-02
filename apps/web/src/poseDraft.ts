@@ -4,6 +4,7 @@ import {
   type PoseDraft,
   type Extraction,
   chest,
+  pelvis,
   neck,
   type FigureRig,
   type Quat,
@@ -17,6 +18,7 @@ import {
   neutralRig,
   square,
   fitRig,
+  fitPins,
   solveLimb,
   skeleton,
   parents,
@@ -158,6 +160,7 @@ export function move(
   dy: number,
   dz = 0,
   grabDepth?: number,
+  fit = false,
 ) {
   if (!Number.isInteger(index) || index < -1 || index >= names.length)
     throw new RangeError("Invalid landmark");
@@ -172,6 +175,38 @@ export function move(
   if (p.clipped) return { rig, unreachable: true };
   const target = lens.world(p.x + dx, p.y + dy, clamp(p.depth + dz, near, far)),
     delta = sub(target, origin);
+  if (fit && index >= 0) {
+    if (norm(delta) < 1e-9) return { rig, unreachable: false };
+    const points = skeleton(rig).p;
+    const pins = new Map<number, V>();
+    for (const i of [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, neck])
+      pins.set(i, points[i]);
+    // Keep the last reachable point instead of dragging adjacent landmarks
+    // along when one segment runs out of length.
+    let lo = 0,
+      hi = 1,
+      next = rig;
+    for (let n = 0; n < 13; n++) {
+      const t = n === 0 ? 1 : (lo + hi) / 2;
+      pins.set(index, add(origin, mul(delta, t)));
+      for (const center of [pelvis, chest])
+        pins.set(
+          center,
+          parents[index] === center
+            ? add(points[center], mul(delta, t / 2))
+            : points[center],
+        );
+      const result = fitPins(rig, pins);
+      if (result.constrained) hi = t;
+      else {
+        lo = t;
+        next = result.rig;
+        if (t === 1) break;
+      }
+    }
+    if (next !== rig) next.slots[index].provenance = "edited";
+    return { rig: next, unreachable: lo < 1 };
+  }
   const end = limbEnd(index);
   if (end !== undefined && (index === end || index === end - 2)) {
     const wrist = pivot(rig, end);

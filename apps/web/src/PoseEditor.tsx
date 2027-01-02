@@ -6,6 +6,7 @@ import {
   type Asset,
 } from "@genny/contracts";
 import { useState, useRef, useEffect, useImperativeHandle } from "react";
+import { PhotoFit } from "./PhotoFit.js";
 import { PhotoPicker, posePhoto } from "./PhotoPicker.js";
 import { type PoseIntent, writePose, listPoses } from "./SavedPoses.js";
 import { CreatePose, DraftScene, Asset as AssetSchema } from "@genny/contracts";
@@ -81,6 +82,8 @@ export function PoseEditor({
     ),
     [lastJoint, rememberJoint] = useState(15),
     [body, setBody] = useState(false);
+  const [fitting, setFitting] = useState(initial.scene.origin.kind === "photo");
+  const [marking, mark] = useState<ReturnType<typeof template>>();
   const joint = body ? -1 : lastJoint;
   function choose(i: number) {
     setBody(i === -1);
@@ -131,6 +134,7 @@ export function PoseEditor({
   function canDiscard() {
     if (saving) return false;
     const dirty =
+      marking ||
       extra ||
       objectError ||
       title !== (saved?.name ?? "") ||
@@ -155,6 +159,8 @@ export function PoseEditor({
     resolve(undefined);
   }
   function replace(next: PoseDraft) {
+    setFitting(next.scene.origin.kind === "photo");
+    setBody(false);
     clearFeedback();
     warn("");
     select(next.scene.figures[0]?.id ?? "");
@@ -178,6 +184,7 @@ export function PoseEditor({
   }
   function undo() {
     const previous = past[past.length - 1];
+    setFitting(previous.scene.origin.kind === "photo");
     clearFeedback();
     warn("");
     select(
@@ -537,6 +544,16 @@ export function PoseEditor({
         disabled={busy || saving || !!extra}
       >
         <PoseViews
+          fitting={fitting}
+          setFitting={setFitting}
+          mark={
+            photo && s.camera.mode === "photo"
+              ? () => {
+                  if (!flush.current?.()) return;
+                  mark(f ?? template("A", s));
+                }
+              : undefined
+          }
           lastJoint={lastJoint}
           objectId={objectId}
           flush={() => (flush.current ? flush.current() : s)}
@@ -627,6 +644,7 @@ export function PoseEditor({
                 </button>
               </div>
               <FigureControls
+                fitting={fitting}
                 shortcuts={shortcuts}
                 f={f}
                 scene={s}
@@ -751,6 +769,34 @@ export function PoseEditor({
           </button>
         </div>
       </fieldset>
+      {marking && photo && (
+        <PhotoFit
+          figure={marking}
+          assetId={photo}
+          width={s.width}
+          height={s.height}
+          cancel={() => mark(undefined)}
+          apply={(rig) => {
+            const figure = { ...marking, rig };
+            const scene = flush.current?.();
+            if (!scene) return;
+            change({
+              ...m,
+              scene: {
+                ...scene,
+                figures: scene.figures.length
+                  ? scene.figures.map((x) => (x.id === figure.id ? figure : x))
+                  : [figure],
+              },
+            });
+            select(figure.id);
+            choose(23);
+            setFitting(true);
+            warn("");
+            mark(undefined);
+          }}
+        />
+      )}
     </Dialog>
   );
 }

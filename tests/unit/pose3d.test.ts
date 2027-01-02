@@ -16,6 +16,7 @@ import {
   square,
   projection,
   fitRig,
+  guidePhoto,
   unit,
   type V,
   neutralRig,
@@ -408,4 +409,63 @@ test("rigid group pivot, inverse and atomic scale", () => {
   });
   expect(transformObject(o, { move: [99.1, 0, 0] })).toBeUndefined();
   expect(o.parts[1].position[0]).toBe(1);
+});
+
+test.each([false, true])(
+  "photo fitting follows visible proportions despite template depth estimates (world %s)",
+  (world) => {
+    const original = neutralRig();
+    const { joints, view } = observations(original, 512, 512, world);
+    for (const i of [23, 24, 25, 26, 27, 28])
+      joints[i]!.x += (i % 2 ? 1 : -1) * 0.052;
+    for (const i of [13, 15, 17, 19, 21]) joints[i]!.x += 0.041;
+    const { rig } = fitRig(joints, 512, 512);
+    FigureRig.parse(rig);
+    for (const i of [11, 12, 13, 15, 23, 24, 25, 26, 27, 28]) {
+      const p = view.screen(landmarks(rig)[i]);
+      expect(
+        Math.hypot(p.x - joints[i]!.x * 512, p.y - joints[i]!.y * 512),
+      ).toBeLessThan(1);
+    }
+  },
+);
+
+test("four full-image pins fit a figure without detections and extrapolate knees", () => {
+  const r = neutralRig();
+  const pins = [
+    { i: 11, x: 315, y: 179 },
+    { i: 12, x: 165, y: 179 },
+    { i: 23, x: 288, y: 358 },
+    { i: 24, x: 192, y: 358 },
+  ];
+  const result = guidePhoto(r, 480, 640, pins);
+  expect(result.missed).toEqual([]);
+  FigureRig.parse(result.rig);
+  for (const { i, x, y } of pins) {
+    expect(result.pixels[i].x).toBeCloseTo(x, 5);
+    expect(result.pixels[i].y).toBeCloseTo(y, 5);
+  }
+  expect(result.pixels[25].y).toBeGreaterThan(420);
+  expect(result.pixels[25].x).toBeGreaterThan(result.pixels[26].x);
+  expect(r).toEqual(neutralRig());
+});
+test("pinning a hip blends nearby estimates with unmarked image evidence", () => {
+  const r = neutralRig();
+  const pin = { i: 23, x: 320, y: 310 };
+  const base = guidePhoto(r, 512, 512, []);
+  const estimated = guidePhoto(r, 512, 512, [pin]);
+  r.slots[25] = {
+    provenance: "detected",
+    confidence: 1,
+    hidden: false,
+    observation: {
+      x: base.pixels[25].x / 512,
+      y: base.pixels[25].y / 512,
+      confidence: 1,
+    },
+  };
+  const guided = guidePhoto(r, 512, 512, [pin]);
+  expect(guided.pixels[23].x).toBeCloseTo(pin.x);
+  expect(guided.pixels[25].x).toBeLessThan(estimated.pixels[25].x);
+  expect(guided.rig.slots[25].observation).toEqual(r.slots[25].observation);
 });

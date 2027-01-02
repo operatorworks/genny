@@ -13,6 +13,7 @@ import {
   resizeRig,
 } from "./poseDraft.js";
 export function FigureControls({
+  fitting,
   shortcuts,
   f,
   scene: s,
@@ -22,6 +23,7 @@ export function FigureControls({
   unreachable,
   changeRig,
 }: {
+  fitting: boolean;
   shortcuts: React.Ref<(key: string, step: number) => boolean>;
   f: Figure;
   scene: PoseScene;
@@ -40,7 +42,7 @@ export function FigureControls({
     if (f.rig !== rig) changeRig(rig);
   }
   function nudge(dx: number, dy: number, dz = 0) {
-    const result = move(f.rig, joint, s, dx, dy, dz);
+    const result = move(f.rig, joint, s, dx, dy, dz, undefined, fitting);
     figure(result.rig, result.unreachable);
   }
   function swivel(angle: number) {
@@ -168,7 +170,9 @@ export function FigureControls({
       </div>
       {unreachable && (
         <small role="status">
-          Joint constrained by bone length. Try another angle or adjust depth.
+          {fitting
+            ? "Proportion limit reached. Adjust depth or move a neighboring joint."
+            : "Joint constrained by bone length. Try another angle, adjust depth or switch to Fit joints."}
         </small>
       )}
       {separatedHands(s) && (
