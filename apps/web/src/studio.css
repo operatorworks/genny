@@ -1294,30 +1294,88 @@ aside label[for="main-prompt"] {
   color: var(--accent);
   border-color: var(--line);
 }
-.photo-fit > svg {
+
+.mark-layout {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 14px;
+}
+.mark-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.mark-tools button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 42px;
+  font-size: 14px;
+}
+.mark-tools button:last-child {
+  grid-column: span 2;
+}
+.mark-tools [aria-hidden],
+.mark-board small {
+  color: var(--accent);
+}
+.mark-board {
+  text-align: center;
+  min-width: 0;
+}
+.mark-board > svg {
   display: block;
-  margin: 12px auto;
+  margin: 8px auto 0;
   width: auto;
   max-width: 100%;
   height: auto;
-  max-height: min(56dvh, max(38dvh, 94dvh - 350px));
+  max-height: 60dvh;
   touch-action: none;
   user-select: none;
-  cursor: crosshair;
   background: #101927;
 }
 .photo-fit [data-pin] {
   cursor: grab;
 }
+.photo-fit [data-pin]:active {
+  cursor: grabbing;
+}
 .photo-fit .row {
   flex-wrap: wrap;
 }
-.photo-fit label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.photo-fit label select {
-  margin: 0;
-  width: auto;
+@media (max-width: 760px) {
+  .mark-layout {
+    display: block;
+  }
+  .mark-tools {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+  .photo-fit .mark-tools button {
+    font-size: 12px;
+    min-height: 38px;
+    padding: 4px;
+    justify-content: center;
+    gap: 2px;
+  }
+  .mark-tools button:last-child {
+    grid-column: span 4;
+  }
+  .mark-board > svg {
+    max-height: min(45dvh, max(34dvh, 94dvh - 455px));
+  }
+  .photo-fit p {
+    font-size: 13px;
+    margin: 4px 0 10px;
+  }
+  .photo-fit .row {
+    gap: 5px;
+  }
+  .photo-fit .row button {
+    font-size: 13px;
+    padding: 5px;
+  }
 }

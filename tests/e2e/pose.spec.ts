@@ -370,15 +370,56 @@ test("photo-first recovery, crop, offscreen edits and custom framing survive rev
     if (info.project.name === "phone") await board.tap({ position });
     else await board.click({ position });
   };
+  const marks = board.locator("[data-pin]");
+  const tools = page.getByRole("group", { name: "Choose a joint" });
+  const pick = async (name: string) =>
+    tools.getByRole("button", { name, exact: true }).click();
+  await expect(board.locator("line, path, circle")).toHaveCount(0);
+  await pin(0.5, 0.5);
+  await expect(marks).toHaveCount(0);
+  await pick("Left shoulder");
   await pin(0.64, 0.28);
-  await pin(0.63, 0.28);
-  await expect(board.locator("[data-pin]")).toHaveCount(2);
-  await click("Remove last");
+  await expect(tools.locator('[aria-pressed="true"]')).toHaveCount(0);
   await pin(0.36, 0.28);
+  await expect(marks).toHaveCount(1);
+  await pick("Right hip");
+  await pin(0.64, 0.28);
+  await expect(marks).toHaveCount(1);
+  const first = board.locator('[data-pin="11"]');
+  const initialX = Number(await first.getAttribute("cx"));
+  const center = (await first.boundingBox())!;
+  const startX = center.x + center.width / 2,
+    startY = center.y + center.height / 2;
+  if (info.project.use.hasTouch) {
+    const client = await page.context().newCDPSession(page);
+    for (const [type, dx] of [
+      ["touchStart", 0],
+      ["touchMove", 16],
+      ["touchEnd", 0],
+    ] as const)
+      await client.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x: startX + dx, y: startY }],
+      });
+  } else {
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 2, startY);
+    await page.mouse.up();
+  }
+  await expect
+    .poll(async () => Number(await first.getAttribute("cx")))
+    .toBeGreaterThan(initialX);
+  await expect(marks).toHaveCount(1);
+  await pick("Right shoulder");
+  await pin(0.36, 0.28);
+  await pick("Left hip");
   await pin(0.6, 0.56);
+  await pick("Right hip");
   await pin(0.4, 0.56);
-  await expect(board.locator("[data-pin]")).toHaveCount(4);
-  await expect(page.getByLabel("Place next")).toHaveValue("0");
+  await expect(marks).toHaveCount(4);
+  await expect(board.locator("line, path")).toHaveCount(0);
+  await expect(board.locator("circle")).toHaveCount(4);
   await click("Apply fit");
   await expect(shot.locator('[data-joint="23"]')).toBeVisible();
   await expect(

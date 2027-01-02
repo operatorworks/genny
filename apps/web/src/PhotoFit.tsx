@@ -1,10 +1,11 @@
-import { useState, useRef } from "react";
-import { bones, imageUrl, type FigureRig } from "@genny/contracts";
+import { useState, useRef, type PointerEvent } from "react";
+import { imageUrl, type FigureRig } from "@genny/contracts";
 import { guidePhoto, fitJoints, clamp, type PhotoPin } from "@genny/pose3d";
 import { Dialog } from "./Dialog.js";
 import { names, type Figure } from "./poseDraft.js";
 
-const pinOrder = fitJoints;
+type Drag = { id: number; start: PhotoPin; original?: PhotoPin };
+const pinOrder = [...fitJoints.filter((i) => i !== 0), 0];
 
 export function PhotoFit({
   figure,
@@ -22,34 +23,57 @@ export function PhotoFit({
   apply: (rig: FigureRig) => void;
 }) {
   const [pins, set] = useState<PhotoPin[]>([]);
-  const [joint, choose] = useState(pinOrder[0]);
+  const [joint, choose] = useState<number>();
   const [preview, show] = useState<PhotoPin>();
-  const pointer = useRef<{
-    id: number;
-    x: number;
-    y: number;
-    hit: number;
-  } | null>(null);
-  const replace = (p: PhotoPin) => [...pins.filter((a) => a.i !== p.i), p];
+  const pointer = useRef<Drag | null>(null);
+  const replace = (p: PhotoPin) =>
+    pins.some((a) => a.i === p.i)
+      ? pins.map((a) => (a.i === p.i ? p : a))
+      : [...pins, p];
   const active = preview ? replace(preview) : pins;
-  const { rig, pixels, missed } = guidePhoto(figure.rig, width, height, active);
-  const size = Math.max(width, height);
-  function point(e: React.PointerEvent<SVGSVGElement>, i: number) {
-    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(
+  const { rig, missed } = guidePhoto(figure.rig, width, height, pins);
+  function position(e: PointerEvent<SVGSVGElement>) {
+    return new DOMPoint(e.clientX, e.clientY).matrixTransform(
       e.currentTarget.getScreenCTM()!.inverse(),
     );
-    return { i, x: clamp(p.x, 0, width), y: clamp(p.y, 0, height) };
   }
-  function dragPoint(e: React.PointerEvent<SVGSVGElement>) {
-    const start = pointer.current;
-    if (!start || start.id !== e.pointerId) return;
-    // A tap can place overlapping landmarks. Only a drag grabs a mark.
-    return point(
-      e,
-      Math.hypot(start.x - e.clientX, start.y - e.clientY) < 4
-        ? joint
-        : start.hit,
-    );
+  function begin(e: PointerEvent<SVGSVGElement>) {
+    if (!e.isPrimary || e.button !== 0 || pointer.current) return;
+    const { x, y } = position(e);
+    const scale = e.currentTarget.getScreenCTM()!.a;
+    // Resolve the nearest mark once. Pointer jitter and short drags can
+    // never change a move into a placement.
+    let radius = e.pointerType === "touch" ? 22 : 13;
+    let original: PhotoPin | undefined;
+    for (const p of pins) {
+      const distance = Math.hypot(x - p.x, y - p.y) * scale;
+      if (distance <= radius) {
+        original = p;
+        radius = distance;
+      }
+    }
+    const i = original?.i ?? joint;
+    if (i === undefined) return;
+    pointer.current = { id: e.pointerId, start: { i, x, y }, original };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    show(original ?? { i, x, y });
+  }
+  function move(e: PointerEvent<SVGSVGElement>, commit = false) {
+    const d = pointer.current;
+    if (!d || e.pointerId !== d.id) return;
+    const { x, y } = position(e);
+    const pin = {
+      i: d.start.i,
+      x: clamp(d.original ? d.original.x + (x - d.start.x) : x, 0, width),
+      y: clamp(d.original ? d.original.y + (y - d.start.y) : y, 0, height),
+    };
+    if (!commit) {
+      show(pin);
+      return;
+    }
+    set(replace(pin));
+    choose(undefined);
+    stop();
   }
   function stop() {
     pointer.current = null;
@@ -62,133 +86,91 @@ export function PhotoFit({
       close={cancel}
     >
       <p>
-        Mark shoulders and hips from the person’s perspective. Drag a mark to
-        adjust it.
+        Choose a joint, then tap the photo. Drag a point to move it. Use the
+        person’s left and right.
       </p>
-      <div className="row">
-        <label>
-          Place next
-          <select value={joint} onChange={(e) => choose(+e.target.value)}>
-            {pinOrder.map((i) => (
-              <option key={i} value={i}>
-                {names[i]}
-                {pins.some((p) => p.i === i) ? " ✓" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          disabled={!pins.length}
-          onClick={() => {
-            choose(pins[pins.length - 1].i);
-            set(pins.slice(0, -1));
-          }}
-        >
-          Remove last
-        </button>
-        <button
-          disabled={!pins.length}
-          onClick={() => {
-            choose(pinOrder[0]);
-            set([]);
-          }}
-        >
-          Clear marks
-        </button>
-      </div>
-      <svg
-        aria-label="Mark joints on full photo"
-        viewBox={"0 0 " + width + " " + height}
-        style={{ aspectRatio: width / height }}
-        onPointerDown={(e) => {
-          if (!e.isPrimary || e.button !== 0 || pointer.current !== null)
-            return;
-          const key = (e.target as SVGElement).dataset.pin;
-          pointer.current = {
-            id: e.pointerId,
-            x: e.clientX,
-            y: e.clientY,
-            hit: key === undefined ? joint : +key,
-          };
-          e.currentTarget.setPointerCapture(e.pointerId);
-          if (key === undefined) show(point(e, joint));
-        }}
-        onPointerMove={(e) => {
-          const next = dragPoint(e);
-          if (next) show(next);
-        }}
-        onPointerUp={(e) => {
-          const pin = dragPoint(e);
-          if (!pin) return;
-          const next = replace(pin);
-          set(next);
-          if (pin.i === joint)
-            choose(pinOrder.find((i) => !next.some((p) => p.i === i)) ?? joint);
-          stop();
-        }}
-        onLostPointerCapture={(e) => {
-          if (e.pointerId === pointer.current?.id) stop();
-        }}
-        onPointerCancel={(e) => {
-          if (e.pointerId === pointer.current?.id) stop();
-        }}
-      >
-        <image href={imageUrl(assetId)} width={width} height={height} />
-        <g stroke="#64e5ff" strokeWidth={2} fill="none" pointerEvents="none">
-          <line
-            vectorEffect="non-scaling-stroke"
-            x1={pixels[0].x}
-            y1={pixels[0].y}
-            x2={(pixels[11].x + pixels[12].x) / 2}
-            y2={(pixels[11].y + pixels[12].y) / 2}
-          />
-          {bones
-            .filter(([a, b]) => pinOrder.includes(a) && pinOrder.includes(b))
-            .map(([a, b]) => (
-              <line
-                key={a + "-" + b}
+      <div className="mark-layout">
+        <div role="group" aria-label="Choose a joint" className="mark-tools">
+          {pinOrder.map((i) => {
+            const placed = pins.some((p) => p.i === i);
+            return (
+              <button
+                key={i}
+                aria-label={names[i]}
+                aria-pressed={joint === i}
+                aria-description={
+                  placed ? "Marked. Select to reposition." : "Unmarked"
+                }
+                disabled={!!preview}
+                onClick={() => choose(joint === i ? undefined : i)}
+              >
+                <span>
+                  {names[i].replace("Left ", "L ").replace("Right ", "R ")}
+                </span>
+                <span
+                  aria-hidden
+                  style={{ visibility: placed ? "visible" : "hidden" }}
+                >
+                  ✓
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="mark-board">
+          <small role="status">
+            {preview
+              ? names[preview.i]
+              : joint !== undefined
+                ? "Place " + names[joint]
+                : pins.length
+                  ? pins.length + " marked · Drag to adjust"
+                  : "Choose a joint to start"}
+          </small>
+          <svg
+            aria-label="Mark joints on full photo"
+            viewBox={"0 0 " + width + " " + height}
+            style={{
+              aspectRatio: width / height,
+              cursor: joint === undefined ? "default" : "crosshair",
+            }}
+            onPointerDown={begin}
+            onPointerMove={(e) => move(e)}
+            onPointerUp={(e) => move(e, true)}
+            onLostPointerCapture={(e) => {
+              if (e.pointerId === pointer.current?.id) stop();
+            }}
+            onPointerCancel={(e) => {
+              if (e.pointerId === pointer.current?.id) stop();
+            }}
+          >
+            <image href={imageUrl(assetId)} width={width} height={height} />
+            {active.map((p) => (
+              <circle
+                key={p.i}
+                data-pin={p.i}
+                aria-label={names[p.i]}
+                cx={p.x}
+                cy={p.y}
+                r={Math.max(width, height) * 0.014}
                 vectorEffect="non-scaling-stroke"
-                x1={pixels[a].x}
-                y1={pixels[a].y}
-                x2={pixels[b].x}
-                y2={pixels[b].y}
-              />
+                stroke="#101927"
+                strokeWidth={2}
+                fill={p.i === (preview?.i ?? joint) ? "#64e5ff" : "#ffcf55"}
+              >
+                <title>{names[p.i]}</title>
+              </circle>
             ))}
-          {pinOrder.map((i) => (
-            <circle
-              key={i}
-              cx={pixels[i].x}
-              cy={pixels[i].y}
-              r={size * 0.007}
-              vectorEffect="non-scaling-stroke"
-              fill="#101927"
-            />
-          ))}
-        </g>
-        {active.map((p) => (
-          <g key={p.i}>
-            <circle
-              cx={p.x}
-              cy={p.y}
-              r={size * 0.014}
-              stroke="black"
-              strokeWidth={2}
-              vectorEffect="non-scaling-stroke"
-              fill={missed.includes(p) ? "#ff8060" : "#ffcf55"}
-            />
-            <circle
-              data-pin={p.i}
-              aria-label={names[p.i]}
-              cx={p.x}
-              cy={p.y}
-              r={size * 0.025}
-              fill="transparent"
-            >
-              <title>{names[p.i]}</title>
-            </circle>
-          </g>
-        ))}
-      </svg>
+          </svg>
+        </div>
+      </div>
+      {!!missed.length && (
+        <small role="status">
+          Near the proportion limit for{" "}
+          {missed.map((p) => names[p.i]).join(", ")}. The fit may differ
+          slightly.
+        </small>
+      )}
       <div className="row">
         <button
           className="primary"
@@ -197,18 +179,25 @@ export function PhotoFit({
         >
           Apply fit
         </button>
+        <button
+          disabled={!pins.length || !!preview}
+          onClick={() => {
+            set(pins.slice(0, -1));
+            choose(undefined);
+          }}
+        >
+          Remove last
+        </button>
+        <button
+          disabled={!pins.length || !!preview}
+          onClick={() => {
+            set([]);
+            choose(undefined);
+          }}
+        >
+          Clear marks
+        </button>
         <button onClick={cancel}>Cancel</button>
-        <small role="status">
-          {missed.length
-            ? "Proportion limit near " +
-              missed.map((p) => names[p.i]).join(", ") +
-              ". Check the preview before applying."
-            : pins.length +
-              " marked · Blue estimates from " +
-              (figure.rig.slots.some((s) => s.observation)
-                ? "photo detection"
-                : "a mannequin")}
-        </small>
       </div>
     </Dialog>
   );
