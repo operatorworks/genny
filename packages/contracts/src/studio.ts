@@ -1,5 +1,5 @@
 import { photoTransform } from "./rig.js";
-import { Mapped, Board } from "./pose.js";
+import { Mapped, Board, PoseScene } from "./pose.js";
 export * from "./pose.js";
 import { z } from "zod";
 export const roles = ["character", "scene", "outfit", "object"] as const;
@@ -17,6 +17,17 @@ export const Model = z.enum([base, turbo]);
 export const id = z.uuid(),
   name = z.string().trim().min(1).max(120),
   hash = z.string().regex(/^[a-f0-9]{64}$/);
+export const CreatePose = z.strictObject({ id, name, scene: PoseScene });
+export type CreatePose = z.infer<typeof CreatePose>;
+export const SavedPose = CreatePose.extend({
+  revision: z.int().positive(),
+  archived: z.boolean(),
+});
+export type SavedPose = z.infer<typeof SavedPose>;
+export const PoseChange = SavedPose.omit({ id: true })
+  .partial({ name: true, scene: true, archived: true })
+  .refine((c) => Object.keys(c).length > 1);
+export type PoseChange = z.infer<typeof PoseChange>;
 const positive = z.int().positive(),
   count = z.int().min(0).max(10);
 const entry = { id, name, archived: z.boolean() };

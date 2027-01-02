@@ -13,8 +13,8 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).first().click();
   await page.getByRole("link", { name: "Library" }).click();
-  await page.getByRole("button", { name: "Manage references" }).click();
-  const drawer = page.getByRole("dialog");
+  await page.getByRole("link", { name: "References", exact: true }).click();
+  const drawer = page.locator(".collection");
   const role = drawer.locator('select[name="role"]');
   for (const r of ["character", "scene", "object", "prompt", "prompt2"]) {
     const kind = r.startsWith("prompt") ? "prompt" : r;
@@ -42,17 +42,17 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
       drawer.getByText("+ " + label + r, { exact: true }),
     ).toBeVisible();
   }
-  await click("Close");
+
   await page.getByRole("link", { name: "Create", exact: true }).click();
   await page.reload();
   await page.getByRole("link", { name: "Library" }).click();
-  await page.getByRole("button", { name: "Manage references" }).click();
+  await page.getByRole("link", { name: "References", exact: true }).click();
   for (const r of ["character", "scene", "object", "prompt", "prompt2"]) {
     await role.selectOption(r.startsWith("prompt") ? "prompt" : r);
     if (r === "prompt2") page.once("dialog", (d) => d.accept());
     await click("+ " + label + r);
   }
-  await click("Close");
+
   await page.getByRole("link", { name: "Create", exact: true }).click();
   const model = page.getByLabel("Model");
   await expect(model.locator("option").nth(1)).toBeDisabled();
@@ -109,7 +109,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
     new Set(first.slots.map((s) => s.attempts[0].effectivePrompt)).size,
   ).toBe(4);
   await page.getByRole("link", { name: "Library" }).click();
-  await page.getByRole("button", { name: "Manage references" }).click();
+  await page.getByRole("link", { name: "References", exact: true }).click();
   await drawer
     .getByText("+ " + label + "character", { exact: true })
     .locator("..")
@@ -118,7 +118,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   await expect(
     drawer.getByText("+ " + label + "character", { exact: true }),
   ).toHaveCount(0);
-  await click("Close");
+
   await page.getByRole("link", { name: "Create", exact: true }).click();
   await page.getByRole("button", { name: "Result options" }).click();
   await click("↻ Reroll 4");
@@ -157,6 +157,7 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   expect(batches.flatMap((b) => b.slots)).toHaveLength(13);
   expect(batches.at(-1)).toEqual(first);
   await page.getByRole("link", { name: "Library" }).click();
+  await page.getByRole("link", { name: "Results", exact: true }).click();
   await page
     .getByRole("button", {
       name: "Batch " + first.id.slice(0, 8) + " · result 1",
@@ -369,7 +370,7 @@ test("turn a prompt reference into an edited reusable prompt", async ({
 }, info) => {
   const title = info.project.name + " boat study";
   await page.goto("/#/library");
-  await page.getByRole("button", { name: "Manage references" }).click();
+  await page.getByRole("link", { name: "References", exact: true }).click();
   await page.locator('select[name="role"]').selectOption("prompt-reference");
   await page.getByPlaceholder("Name", { exact: true }).fill(title);
   await page.locator("[type=file]").setInputFiles({
@@ -427,6 +428,7 @@ test("turn a prompt reference into an edited reusable prompt", async ({
   await review.getByRole("button", { name: "Save to prompts" }).click();
   expect((await saved).ok()).toBeTruthy();
   await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.getByRole("link", { name: "Descriptions", exact: true }).click();
   await page.locator(".gallery button").filter({ hasText: title }).click();
   const posted = page.waitForResponse(
     (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
@@ -580,7 +582,7 @@ test("edit a saved prompt and preserve local changes on conflict", async ({
   expect(created.ok()).toBeTruthy();
   const { id } = await created.json();
   await page.goto("/#/library");
-  await page.getByRole("button", { name: "Manage references" }).click();
+  await page.getByRole("link", { name: "References", exact: true }).click();
   const prompts = () =>
     page.locator('select[name="role"]').selectOption("prompt");
   await prompts();
@@ -593,7 +595,7 @@ test("edit a saved prompt and preserve local changes on conflict", async ({
   await editor.getByRole("button", { name: "Save changes" }).click();
   await expect(card.getByText("Blue ink")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Manage references" }).click();
+  await page.getByRole("link", { name: "References", exact: true }).click();
   await prompts();
   await page.getByPlaceholder("Search by name").fill(name);
   await card.getByRole("button", { name: "Edit prompt" }).click();
@@ -609,7 +611,7 @@ test("edit a saved prompt and preserve local changes on conflict", async ({
   await editor.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByPlaceholder("Search by name")).toHaveValue(name);
   await card.getByRole("button", { name: "+ " + name + " remote" }).click();
-  await page.getByRole("button", { name: "Close" }).click();
+
   await page.getByRole("link", { name: "Create", exact: true }).click();
   await expect(page.locator("#main-prompt")).toHaveValue(/Blue ink/);
 });

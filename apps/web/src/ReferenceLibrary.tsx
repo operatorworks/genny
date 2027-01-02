@@ -27,6 +27,7 @@ export function ReferenceLibrary({
   canLeave,
   actions,
   images,
+  inline,
   library,
   describe,
   add,
@@ -39,6 +40,7 @@ export function ReferenceLibrary({
   canLeave: React.RefObject<(() => boolean) | null>;
   actions: ImageActions;
   images?: boolean;
+  inline?: boolean;
   library: Library;
   describe: (id: string, role: PromptRole) => void;
   add: (entry: Asset | SavedPrompt) => string;
@@ -70,7 +72,7 @@ export function ReferenceLibrary({
     );
   }
   useImperativeHandle(canLeave, () => () => {
-    if (busy && (output || dirty || uploadDirty || photo || referenceDirty())) {
+    if (busy) {
       report("Please wait for the save to finish.");
       return false;
     }
@@ -319,15 +321,9 @@ export function ReferenceLibrary({
       )}
     </>
   );
-  return (
-    <Dialog
-      title={output ? "Save reference" : "Browse library"}
-      close={() => {
-        if (!busy && canDiscard()) close();
-      }}
-      className="collection"
-    >
-      {!output && (
+  const contents = (
+    <>
+      {!output && !inline && (
         <div className="row">
           <button
             disabled={busy || !!photo}
@@ -359,7 +355,7 @@ export function ReferenceLibrary({
         </div>
       )}
       {message && <p role="alert">{message}</p>}
-      {!output && (
+      {!output && (!inline || !gallery || profile) && (
         <fieldset disabled={busy || !!photo}>
           <CharacterProfiles
             {...profileWarning}
@@ -387,6 +383,10 @@ export function ReferenceLibrary({
               actions={{
                 ...actions,
                 prepare,
+                pose: (asset) => {
+                  canLeave.current = null;
+                  actions.pose(asset);
+                },
               }}
               launch={(asset, name) => {
                 if (asset.role === "character")
@@ -395,13 +395,28 @@ export function ReferenceLibrary({
                     name,
                     request: (profile?.request ?? 0) + 1,
                   });
-                else if (asset.role === "pose") actions.pose(asset.id);
-                else describe(asset.id, "general");
+                else {
+                  canLeave.current = null;
+                  describe(asset.id, "general");
+                }
               }}
             />
           </fieldset>
         </div>
       )}
+    </>
+  );
+  return inline ? (
+    <section className="collection">{contents}</section>
+  ) : (
+    <Dialog
+      title={output ? "Save reference" : "Browse library"}
+      close={() => {
+        if (!busy && canDiscard()) close();
+      }}
+      className="collection"
+    >
+      {contents}
     </Dialog>
   );
 }

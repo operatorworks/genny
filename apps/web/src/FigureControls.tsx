@@ -1,3 +1,4 @@
+import { useImperativeHandle } from "react";
 import { anchors, type FigureRig, type PoseScene } from "@genny/contracts";
 import { solveLimb, hidden, project } from "@genny/pose3d";
 import {
@@ -12,6 +13,7 @@ import {
   resizeRig,
 } from "./poseDraft.js";
 export function FigureControls({
+  shortcuts,
   f,
   scene: s,
   joint,
@@ -20,6 +22,7 @@ export function FigureControls({
   unreachable,
   changeRig,
 }: {
+  shortcuts: React.Ref<(key: string, step: number) => boolean>;
   f: Figure;
   scene: PoseScene;
   joint: number;
@@ -44,6 +47,17 @@ export function FigureControls({
     if (end !== undefined)
       figure(solveLimb(f.rig, end, pivot(f.rig, end), angle).rig);
   }
+  useImperativeHandle(shortcuts, () => (key, step) => {
+    if (masked) return false;
+    const i = ["arrowleft", "arrowup", "arrowdown", "arrowright"].indexOf(key);
+    if (i >= 0) nudge([-1, 0, 0, 1][i] * step, [0, -1, 1, 0][i] * step);
+    else if (key === "[" || key === "]")
+      nudge(0, 0, key === "[" ? -0.04 : 0.04);
+    else if (end !== undefined && (key === "," || key === "."))
+      swivel(((key === "," ? -1 : 1) * Math.PI) / 12);
+    else return false;
+    return true;
+  });
   return (
     <>
       <div className="row">
@@ -152,7 +166,7 @@ export function FigureControls({
       </div>
       {unreachable && (
         <small role="status">
-          Target beyond reach. Move the body closer or adjust depth.
+          Joint constrained by bone length. Try another angle or adjust depth.
         </small>
       )}
       {separatedHands(s) && (

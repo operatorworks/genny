@@ -50,8 +50,7 @@ export function RecentRail({
   pick,
   prompts,
   apply,
-  manage,
-  uploads,
+  view,
   blocked,
 }: {
   items: Batch[];
@@ -59,16 +58,15 @@ export function RecentRail({
   pick: (s: Selection) => void;
   prompts?: SavedPrompt[];
   apply?: (p: SavedPrompt) => void;
-  uploads?: () => void;
-  manage?: () => void;
+  view?: "results" | "descriptions";
   blocked: boolean;
 }) {
   const [query, search] = useState("");
-  const [filter, setFilter] = useState("All");
+
   const match = (s: string) =>
     s.toLowerCase().includes(query.trim().toLowerCase());
   const groups = new Map<string, Batch[]>();
-  if (filter !== "Descriptions")
+  if (view !== "descriptions")
     for (const batch of items) {
       const { text, instruction, prompts, draft } = batch.snapshot;
       if (
@@ -93,14 +91,19 @@ export function RecentRail({
       else groups.set(day, [batch]);
     }
   const saved = prompts?.filter(
-    (p) => filter !== "Images" && !p.archived && match(p.name + " " + p.text),
+    (p) =>
+      view === "descriptions" && !p.archived && match(p.name + " " + p.text),
   );
   return (
     <section className={prompts ? "library" : "recent"}>
       <header>
-        <h2>{prompts ? "All work" : "Recent"}</h2>
-        {uploads && <button onClick={uploads}>Uploaded images</button>}
-        {manage && <button onClick={manage}>Manage references</button>}
+        <h2>
+          {view === "descriptions"
+            ? "Descriptions"
+            : view === "results"
+              ? "Results"
+              : "Recent"}
+        </h2>
       </header>
       <input
         type="search"
@@ -109,19 +112,6 @@ export function RecentRail({
         value={query}
         onChange={(e) => search(e.target.value)}
       />
-      {prompts && (
-        <div className="row filters" role="group" aria-label="Library content">
-          {["All", "Images", "Descriptions"].map((name) => (
-            <button
-              key={name}
-              aria-pressed={filter === name}
-              onClick={() => setFilter(name)}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-      )}
       {!groups.size && !saved?.length && (
         <p>{query ? "No matches" : "No results yet"}</p>
       )}

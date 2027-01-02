@@ -40,14 +40,14 @@ test("upload once, find across pages, edit and reuse by ID", async ({
     page.getByRole("button", { name, exact: true });
   const open = async () => {
     await page.getByRole("link", { name: "Library", exact: true }).click();
-    await button("Uploaded images").click();
+    await expect(page.getByLabel("Search images")).toBeVisible();
   };
-  const dialog = page.getByRole("dialog");
+  const dialog = page.locator(".library-page,dialog.pose-editor");
   const card = dialog.locator("article").filter({ hasText: updated });
   const click = async (name: string) =>
     card.getByRole("button", { name, exact: true }).click();
   await page.goto("/#/library");
-  await open();
+  await button("+ Upload image").click();
   const form = page.getByRole("form", { name: "Upload image" });
   await form.getByLabel("Photo").setInputFiles(file);
   await form.getByLabel("Label").fill(label);
@@ -83,8 +83,9 @@ test("upload once, find across pages, edit and reuse by ID", async ({
   await query.fill("missing");
   await expect(dialog.getByText("No matching images.")).toBeVisible();
   await button("Clear filters").click();
-  await button("Close").click();
   await page.reload();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(card.getByRole("img")).toBeVisible();
   await page.getByRole("link", { name: "Create", exact: true }).click();
   const main = page.locator("#main-prompt");
   await main.fill("Keep this draft");
@@ -121,7 +122,7 @@ test("upload once, find across pages, edit and reuse by ID", async ({
     dialog.locator("details .row").filter({ hasText: updated }),
   ).toBeVisible();
   await expect(dialog.getByLabel("Profile name")).toHaveValue("");
-  await click("Create prompt");
+  await click("Describe");
   const prompt = page.getByRole("combobox", {
     name: "Prompt reference",
     exact: true,
@@ -129,7 +130,7 @@ test("upload once, find across pages, edit and reuse by ID", async ({
   await expect(prompt).not.toHaveValue("");
   const promptId = await prompt.inputValue();
   await open();
-  await click("Create prompt");
+  await click("Describe");
   await expect(prompt).toHaveValue(promptId);
   expect(extractions).toBe(0);
   await button("Describe").click();
@@ -148,10 +149,10 @@ test("upload once, find across pages, edit and reuse by ID", async ({
     }),
   );
   await open();
-  await click("Create pose");
-  const photo = dialog.getByLabel("Pose photo");
-  await expect(photo).not.toHaveValue("");
-  const poseId = await photo.inputValue();
+  await click("Extract pose");
+  const photo = dialog.getByLabel("Pose photo", { exact: true });
+  await expect(photo).toBeVisible();
+  const poseId = await photo.getAttribute("data-id");
   await dialog.getByLabel("People").selectOption("2");
   page.once("dialog", (d) => d.dismiss());
   await page.goBack();
@@ -161,12 +162,10 @@ test("upload once, find across pages, edit and reuse by ID", async ({
   await button("Close").click();
   await expect(main).toHaveValue("Keep this draft");
   await button("Pose").click();
-  await expect(photo).toHaveValue("");
+  await expect(photo).toHaveCount(0);
   await button("Close").click();
   await open();
-  await click("Create pose");
-  await expect(photo).toHaveValue(poseId);
-  expect(extractions).toBe(1);
+  expect(extractions).toBe(2);
   await page.route("**/pose/extract", async (route) => {
     const joints = Array(33).fill(null);
     joints[0] = { x: 0.5, y: 0.4, confidence: 0.95 };
@@ -185,7 +184,7 @@ test("upload once, find across pages, edit and reuse by ID", async ({
       },
     });
   });
-  await button("Extract pose").click();
+  await click("Extract pose");
   await expect(
     dialog.getByRole("group", { name: "Shot", exact: true }).locator("image"),
   ).toHaveAttribute("href", "/api/v1/assets/" + poseId + "/image");
@@ -197,7 +196,7 @@ test("upload once, find across pages, edit and reuse by ID", async ({
   await expect(card).toHaveCount(0);
   expect(uploads).toBe(1);
   expect(profiles).toBe(1);
-  expect(extractions).toBe(2);
+  expect(extractions).toBe(3);
 });
 
 test("lost upload survives navigation and a late use cannot redirect the draft", async ({
@@ -206,11 +205,11 @@ test("lost upload survives navigation and a late use cannot redirect the draft",
   const label = "Uncertain " + info.project.name;
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
-  const dialog = page.getByRole("dialog");
+  const dialog = page.locator(".library-page,dialog.pose-editor");
   await page.goto("/");
   await page.locator("#main-prompt").fill("Unrelated draft");
   await page.getByRole("link", { name: "Library", exact: true }).click();
-  await button("Uploaded images").click();
+  await button("+ Upload image").click();
   const form = page.getByRole("form", { name: "Upload image" });
   await form.getByLabel("Photo").setInputFiles({
     name: "input.png",
@@ -231,20 +230,23 @@ test("lost upload survives navigation and a late use cannot redirect the draft",
   await expect(page).toHaveURL(/#\/library$/);
   await expect(form.getByLabel("Label")).toHaveValue(label);
   page.once("dialog", (d) => d.dismiss());
-  await button("Close").click();
+  await page.getByRole("link", { name: "References", exact: true }).click();
   await expect(form.getByLabel("Label")).toHaveValue(label);
   page.once("dialog", (d) => d.accept());
-  await button("References").click();
+  await page.getByRole("link", { name: "References", exact: true }).click();
   const refName = dialog.getByPlaceholder("Name", { exact: true });
   await refName.fill("Keep reference");
   page.once("dialog", (d) => d.dismiss());
-  await dialog.getByRole("button", { name: "Uploaded images" }).click();
+  await page
+    .getByRole("link", { name: "Uploaded images", exact: true })
+    .click();
   await expect(refName).toHaveValue("Keep reference");
   await refName.clear();
-  await dialog.getByRole("button", { name: "Uploaded images" }).click();
+  await page
+    .getByRole("link", { name: "Uploaded images", exact: true })
+    .click();
   await expect(warning).toBeVisible();
-  await button("Close").click();
-  await button("Uploaded images").click();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
   await expect(warning).toBeVisible();
   await button("Refresh images").click();
   const card = dialog.locator("article").filter({ hasText: label });
@@ -259,15 +261,96 @@ test("lost upload survives navigation and a late use cannot redirect the draft",
     await r.fulfill({ response });
   });
   const pending = page.waitForRequest((r) => r.url().endsWith("/use"));
-  await card.getByRole("button", { name: "Create pose" }).click();
+  await card.getByRole("button", { name: "Extract pose" }).click();
   await pending;
-  await page.goBack();
+  await button("Close").click();
   await page.locator("#main-prompt").fill("New draft");
   const arrived = page.waitForResponse((r) => r.url().endsWith("/use"));
   release();
   await (await arrived).finished();
   await button("Pose").click();
-  await expect(dialog.getByLabel("Pose photo")).toHaveValue("");
+  await expect(dialog.getByLabel("Pose photo", { exact: true })).toHaveCount(0);
   await button("Close").click();
   await expect(page.locator("#main-prompt")).toHaveValue("New draft");
+});
+
+test("editor picker promotes once, handles restore refusal and retries only extraction", async ({
+  page,
+  request,
+}, info) => {
+  const name = "Dance " + info.project.name;
+  const response = await request.post("/api/v1/assets", {
+    headers: { origin },
+    multipart: {
+      role: "image",
+      name,
+      tags: JSON.stringify(["dance"]),
+      file: {
+        name: "photo.png",
+        mimeType: "image/png",
+        buffer: (await portraits())[0],
+      },
+    },
+  });
+  const source = await response.json();
+  const use = "/api/v1/assets/" + source.id + "/use";
+  const pose = await (
+    await request.post(use, { headers: { origin }, data: { role: "pose" } })
+  ).json();
+  await request.patch("/api/v1/assets/" + pose.id, {
+    headers: { origin },
+    data: { archived: true },
+  });
+  const conversions: boolean[] = [],
+    detected: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith(use)) conversions.push(!!r.postDataJSON().restore);
+  });
+  await page.route("**/pose/extract", async (r) => {
+    const { assetId } = r.request().postDataJSON();
+    detected.push(assetId);
+    if (detected.length === 1)
+      return r.fulfill({
+        status: 503,
+        json: { message: "Detector unavailable" },
+      });
+    return r.fulfill({
+      json: {
+        width: 48,
+        height: 64,
+        origin: {
+          kind: "photo",
+          assetId,
+          hash: "1".repeat(64),
+          detectorRevision: "fixture",
+        },
+        candidates: [],
+        warnings: [],
+      },
+    });
+  });
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await page.goto("/");
+  await click("Pose");
+  const choose = async () => {
+    await click("From photo…");
+    await page.getByLabel("Search photos").fill(name);
+    await click(name + " · Uploaded image");
+  };
+  await choose();
+  await click("Cancel");
+  expect(detected).toEqual([]);
+  await choose();
+  await click("Restore and extract");
+  await click("Retry");
+  await expect(
+    page.getByRole("button", { name: "Add mannequin to this photo" }),
+  ).toBeVisible();
+  expect(conversions).toEqual([false, false, true]);
+  expect(detected).toEqual([pose.id, pose.id]);
+  await click("Undo");
+  await expect(
+    page.getByRole("button", { name: "Add figure", exact: true }),
+  ).toBeVisible();
 });

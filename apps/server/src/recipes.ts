@@ -128,17 +128,7 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
     );
     const mapped = { scene: { ...scene, figures }, bindings: ordered };
     const origin = scene.origin;
-    if (origin.kind === "photo") {
-      const { asset, hash } = store.input(origin.assetId);
-      requireActive(asset);
-      if (
-        asset.role !== "pose" ||
-        hash !== origin.hash ||
-        asset.width !== scene.width ||
-        asset.height !== scene.height
-      )
-        throw new Problem(409, "source", "Review the original pose again.");
-    }
+    store.checkPoseSource(scene);
     const characters = ordered.map((b) => {
       const input = store.input(b.characterAssetId);
       requireActive(input.asset);

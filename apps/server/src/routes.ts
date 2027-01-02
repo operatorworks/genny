@@ -6,6 +6,8 @@ import files from "@fastify/static";
 import { z } from "zod";
 import {
   CreateCharacterProfile,
+  CreatePose,
+  PoseChange,
   PromptRole,
   ReviewEdit,
   JobKind,
@@ -277,6 +279,13 @@ export function routes(
   });
   app.post(api + "character-profiles", async (req) =>
     store.createProfile(CreateCharacterProfile.parse(req.body)),
+  );
+  app.get(api + "poses", () => store.poses());
+  app.post(api + "poses", (req) =>
+    store.createPose(CreatePose.parse(req.body)),
+  );
+  app.patch(api + "poses/:id", (req) =>
+    store.updatePose(params.parse(req.params).id, PoseChange.parse(req.body)),
   );
   app.post(api + "pose/extract", (req) => extractPose(store, req.body));
   app.post(api + "batches/:id/hands", (req) =>

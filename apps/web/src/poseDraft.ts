@@ -18,6 +18,11 @@ import {
   square,
   fitRig,
   solveLimb,
+  skeleton,
+  parents,
+  inverse,
+  align,
+  norm,
   axis,
   compose,
   projection,
@@ -154,6 +159,8 @@ export function move(
   dz = 0,
   grabDepth?: number,
 ) {
+  if (!Number.isInteger(index) || index < -1 || index >= names.length)
+    throw new RangeError("Invalid landmark");
   const lens = projection(view, 512),
     depth = index === -1 ? grabDepth : undefined,
     origin =
@@ -166,17 +173,41 @@ export function move(
   const target = lens.world(p.x + dx, p.y + dy, clamp(p.depth + dz, near, far)),
     delta = sub(target, origin);
   const end = limbEnd(index);
-  if (end !== undefined) {
+  if (end !== undefined && (index === end || index === end - 2)) {
     const wrist = pivot(rig, end);
     return index === end - 2
       ? solveLimb(rig, end, wrist, 0, target)
       : solveLimb(rig, end, add(wrist, delta));
   }
   const next = structuredClone(rig);
+  if (index !== -1) {
+    const { p, q } = skeleton(rig),
+      parent = parents[index],
+      from = sub(origin, p[parent]),
+      to = sub(target, p[parent]);
+    if (norm(from) < 1e-9 || norm(to) < 1e-9) return { rig, unreachable: true };
+    const local = compose(
+      inverse(q[parent]),
+      compose(align(from, to), q[parent]),
+    );
+    for (const [i, slot] of next.slots.entries()) {
+      if (
+        i !== index &&
+        !(parents[i] === parent && (index <= 10 || end !== undefined))
+      )
+        continue;
+      next.rotations[i] = compose(local, rig.rotations[i]);
+      slot.provenance = "edited";
+    }
+    return {
+      rig: next,
+      unreachable: distance(origin, pivot(next, index)) < norm(delta) * 0.1,
+    };
+  }
   next.root = add(rig.root, delta);
   if (next.root.some((v) => Math.abs(v) > 100))
     return { rig, unreachable: true };
-  if (index >= 0) next.slots[index].provenance = "edited";
+
   return { rig: next, unreachable: false };
 }
 // Change distance and physical scale by the same factor to preserve the shot.

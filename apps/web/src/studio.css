@@ -1202,3 +1202,66 @@ aside label[for="main-prompt"] {
   min-width: 0;
   width: 100%;
 }
+
+.library-page {
+  overflow: auto;
+  flex: 1;
+  background: var(--rail);
+}
+.library-tabs {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.library-tabs a {
+  text-decoration: none;
+  color: #cbd5e1;
+}
+.library-tabs [aria-current],
+.pose-modes [aria-pressed="true"] {
+  background: #11354a;
+  color: #8bdcff;
+}
+.library-page :is(.library, .collection) {
+  height: auto;
+  overflow: visible;
+  margin: auto;
+  max-width: 1550px;
+}
+.uploads [hidden] {
+  display: none;
+}
+.uploads > button {
+  justify-self: start;
+}
+.uploads .results {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+}
+.uploads .results :is(img, svg) {
+  width: 100%;
+  height: 200px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #06090e;
+}
+.photo-picker {
+  max-height: 42vh;
+  overflow: auto;
+  padding: 12px;
+}
+.photo-picker .results {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 155px), 1fr));
+}
+.photo-picker .results img {
+  height: 124px;
+}
+.photo-picker small {
+  display: block;
+  color: #afbfce;
+}
+.pose-modes {
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+}

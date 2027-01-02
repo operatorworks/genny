@@ -265,20 +265,36 @@ test.each(Array.from({ length: 33 }, (_, i) => i))(
   "editing landmark %i moves it without translating the figure",
   (index) => {
     const draft = scratch();
-    const {scene} = draft;
+    const { scene } = draft;
     const other = template("B");
     scene.figures.push(other);
     const [figure] = scene.figures;
     const before = structuredClone(draft);
-    const {rig} = move(figure.rig,index,scene,10,6);
+    const { rig } = move(figure.rig, index, scene, 10, 6);
     expect(rig.root).toEqual(figure.rig.root);
     expect(rig.orientation).toEqual(figure.rig.orientation);
     expect(rig.lengths).toEqual(figure.rig.lengths);
     expect(rig.scale).toBe(figure.rig.scale);
     expect(FigureRig.safeParse(rig).success).toBe(true);
-    expect(distance(landmarks(rig)[index],landmarks(figure.rig)[index])).toBeGreaterThan(1e-7);
-    const next = transition({now:draft,past:[]},{...draft,scene:{...scene, figures:[{...figure,rig},other]}});
+    expect(
+      distance(landmarks(rig)[index], landmarks(figure.rig)[index]),
+    ).toBeGreaterThan(1e-7);
+    const next = transition(
+      { now: draft, past: [] },
+      { ...draft, scene: { ...scene, figures: [{ ...figure, rig }, other] } },
+    );
     expect(next.past).toEqual([before]);
     expect(next.now.scene.figures[1]).toEqual(before.scene.figures[1]);
   },
 );
+
+test("shoulder edits leave pelvis and opposite arm fixed, and only -1 translates", () => {
+  const { scene } = scratch(),
+    { rig } = scene.figures[0];
+  const before = landmarks(rig);
+  const after = landmarks(move(rig, 11, scene, 0, -25).rig);
+  for (const i of [12, 14, 16, 23, 24]) expect(after[i]).toEqual(before[i]);
+  expect(move(rig, 11, scene, 10, 0).unreachable).toBe(true);
+  expect(() => move(rig, -2, scene, 10, 0)).toThrow();
+  expect(() => move(rig, 33, scene, 10, 0)).toThrow();
+});

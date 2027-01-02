@@ -553,6 +553,7 @@ test("an archived source can be copied without linking or applying it", async ({
   await expect(page.locator('option[value="style"]')).toHaveCount(0);
   await expect(page.locator(".recent")).not.toContainText(name);
   await page.getByRole("link", { name: "Library" }).click();
+  await page.getByRole("link", { name: "Descriptions", exact: true }).click();
   await expect(page.locator(".library")).not.toContainText(name);
 });
 
