@@ -38,7 +38,9 @@ export function PhotoPicker({
   const tags = [
     ...new Set(images.flatMap((a) => (a.role === "image" ? a.tags : []))),
   ].sort();
-  const shown = images.filter((a) => matchesPhoto(a, query, tag ? [tag] : []));
+  const shown = images.filter((a) =>
+    matchesPhoto(a, query, tags.includes(tag) ? [tag] : []),
+  );
   return (
     <section className="uploads photo-picker">
       <label>

@@ -39,6 +39,10 @@ export function solveLimb(
     Math.sqrt(a * a + b * b + 2 * a * b * Math.cos(limit)),
     a + b - 1e-6,
   );
+  // Imported rigs may already be beyond the reach solver's bend limits.
+  // A pole or swivel edit must never pull a stationary wrist or ankle inward.
+  if ((pole || swivel) && Math.abs(norm(ray) - d) > 1e-9)
+    return { rig: input, unreachable: true };
   const along = (d * d + a * a - b * b) / (2 * d);
   const plane = (v: V, n: V) => sub(v, mul(n, dot(v, n)));
   // Transport the previous bend with the reach direction. At a 180 degree

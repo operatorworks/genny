@@ -176,9 +176,9 @@ export function PoseViews({
     stage?.enable(true);
     show(undefined);
     if (commit && d?.next) update(d.next);
-    else if (d) {
+    else if (d && !commit) {
       limit(false);
-      if (!commit) objectReport("");
+      objectReport("");
     }
   }
   function begin(e: ReactPointer, apply: Drag["apply"], source = scene) {
@@ -289,6 +289,7 @@ export function PoseViews({
           depth,
         );
         limit(unreachable);
+        if (rig === f.rig) return;
         return {
           figures: scene.figures.map((a) => (a === f ? { ...a, rig } : a)),
         };

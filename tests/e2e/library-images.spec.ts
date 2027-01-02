@@ -151,8 +151,9 @@ test("upload once, find across pages, edit and reuse by ID", async ({
   await open();
   await click("Extract pose");
   const photo = dialog.getByLabel("Pose photo", { exact: true });
-  await expect(photo).toBeVisible();
-  const poseId = await photo.getAttribute("data-id");
+  const attempted = dialog.getByLabel("Retry photo", { exact: true });
+  await expect(attempted).toBeVisible();
+  const poseId = await attempted.getAttribute("data-id");
   await dialog.getByLabel("People").selectOption("2");
   page.once("dialog", (d) => d.dismiss());
   await page.goBack();

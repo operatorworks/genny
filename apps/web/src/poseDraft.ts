@@ -199,9 +199,11 @@ export function move(
       next.rotations[i] = compose(local, rig.rotations[i]);
       slot.provenance = "edited";
     }
+    const traveled = distance(origin, pivot(next, index));
+    if (traveled < 1e-9) return { rig, unreachable: norm(delta) > 0 };
     return {
       rig: next,
-      unreachable: distance(origin, pivot(next, index)) < norm(delta) * 0.1,
+      unreachable: traveled < norm(delta) * 0.1,
     };
   }
   next.root = add(rig.root, delta);

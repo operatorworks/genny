@@ -111,29 +111,58 @@ function Studio() {
       canLeavePose.current?.() !== false
     );
   }
+  const position = useRef<number>(history.state?.genny ?? 0);
+  const acceptedHash = useRef(location.hash);
+  function push(hash: string) {
+    acceptedHash.current = hash;
+    history.pushState({ genny: ++position.current }, "", hash);
+    setRoute(currentRoute());
+  }
   function changeTab(e: React.MouseEvent<HTMLAnchorElement>) {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0)
       return;
     e.preventDefault();
-    if (e.currentTarget.hash === location.hash || !canNavigate()) return;
-    history.pushState(null, "", e.currentTarget.hash);
-    setRoute(currentRoute());
+    const current = e.currentTarget.getAttribute("aria-current");
+    if (current && !(current === "page" && tab && tab !== "uploads")) return;
+    if (!canNavigate()) return;
+    push(e.currentTarget.hash);
   }
   useEffect(() => {
-    function changed(event: HashChangeEvent) {
+    history.replaceState({ genny: position.current }, "");
+    let restoring = false;
+    // Traversal between duplicate URLs emits popstate without hashchange.
+    function syncPosition(event: PopStateEvent) {
       if (
-        canLeaveLibrary.current?.() === false ||
-        canLeavePose.current?.() === false
-      ) {
-        history.pushState(null, "", event.oldURL);
+        location.hash === acceptedHash.current &&
+        event.state?.genny !== undefined
+      )
+        position.current = event.state.genny;
+    }
+    function changed() {
+      if (restoring) {
+        restoring = false;
         return;
       }
+      const target = history.state?.genny;
+      if (!canNavigate()) {
+        restoring = true;
+        history.go(target === undefined ? -1 : position.current - target);
+        return;
+      }
+      acceptedHash.current = location.hash;
+      position.current = target ?? position.current + 1;
+      if (target === undefined)
+        history.replaceState({ genny: position.current }, "");
       open(undefined);
       setPoseEditor(undefined);
       setRoute(currentRoute());
     }
     window.addEventListener("hashchange", changed);
-    return () => window.removeEventListener("hashchange", changed);
+    window.addEventListener("popstate", syncPosition);
+    return () => {
+      window.removeEventListener("hashchange", changed);
+      window.removeEventListener("popstate", syncPosition);
+    };
   }, []);
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -196,13 +225,16 @@ function Studio() {
   const current = items.find((b) => b.id === selection?.batchId);
   function go(destination: StudioMode, focusPrompt = false) {
     const hash = "#/" + destination.toLowerCase();
+    const samePage = page === destination;
     if (location.hash !== hash) {
-      history.pushState(null, "", hash);
-      setRoute(currentRoute());
+      push(hash);
     }
     open(undefined);
     requestAnimationFrame(() => {
-      if (!focusPrompt) return heading.current?.focus();
+      if (!focusPrompt) {
+        if (samePage) heading.current?.focus();
+        return;
+      }
       field.current?.focus({ preventScroll: true });
       field.current?.scrollIntoView({ block: "center" });
     });
@@ -461,6 +493,7 @@ function Studio() {
           {pages.map((name) => (
             <a
               key={name}
+              onClick={changeTab}
               href={"#/" + name.toLowerCase()}
               aria-current={page === name ? "page" : undefined}
             >
@@ -505,6 +538,10 @@ function Studio() {
         <Dialog title="Activity" close={() => open(undefined)} className="jobs">
           <Jobs
             jobs={jobs}
+            onSavedLink={() => {
+              open(undefined);
+              heading.current?.focus();
+            }}
             assets={library.assets}
             batches={items}
             navigate={navigate}

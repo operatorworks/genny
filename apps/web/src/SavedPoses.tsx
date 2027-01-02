@@ -18,6 +18,7 @@ export async function listPoses() {
 }
 export async function writePose(
   input: CreatePose | ({ id: string } & PoseChange),
+  original?: SavedPose,
 ) {
   const { id, ...fields } = input;
   const update = "revision" in input;
@@ -28,12 +29,17 @@ export async function writePose(
         : api("poses", input)),
     );
   } catch (error) {
-    if (error instanceof ApiError && error.status < 500) throw error;
+    if (
+      error instanceof ApiError &&
+      error.status < 500 &&
+      !(update && error.code === "conflict")
+    )
+      throw error;
     const found = (await listPoses()).find((p) => p.id === id);
     if (
       found &&
       (!update || found.revision === input.revision + 1) &&
-      Object.entries(fields).every(
+      Object.entries({ archived: false, ...original, ...fields }).every(
         ([key, v]) =>
           key === "revision" ||
           JSON.stringify(found[key as keyof SavedPose]) === JSON.stringify(v),
@@ -80,7 +86,7 @@ export function SavedPoses({
   ) {
     working(true);
     try {
-      await writePose({ id: p.id, revision: p.revision, ...change });
+      await writePose({ id: p.id, revision: p.revision, ...change }, p);
       await load();
     } catch (e) {
       await load();

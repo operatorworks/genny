@@ -293,9 +293,25 @@ export function UploadedImages({
   }
   return (
     <section className="uploads">
-      <button aria-expanded={uploading} onClick={() => toggle(!uploading)}>
-        + Upload image
-      </button>
+      <div className="image-tools">
+        <label>
+          Search images
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            placeholder="Label or tags"
+          />
+        </label>
+        <button
+          className="primary"
+          aria-expanded={uploading}
+          onClick={() => toggle(!uploading)}
+        >
+          + Upload image
+        </button>
+        <button onClick={() => void run(refresh)}>Refresh images</button>
+      </div>{" "}
       <fieldset
         hidden={!uploading}
         disabled={!!editing}
@@ -309,25 +325,20 @@ export function UploadedImages({
           again.
         </p>
       )}
-      <button onClick={() => void run(refresh)}>Refresh images</button>
-      <label>
-        Search images
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-          placeholder="Label or tags"
-        />
-      </label>
-      <div className="row" aria-label="Filter by tags">
-        {tags.map(chip)}
-      </div>
-      <div className="row">
-        <span role="status">
-          {matches.length} {matches.length === 1 ? "image" : "images"}
-        </span>
-        <button onClick={clear}>Clear filters</button>
-      </div>
+      <div className="row image-filters">
+        {" "}
+        <div className="row" aria-label="Filter by tags">
+          {tags.map(chip)}
+        </div>
+        <div className="row">
+          <span role="status">
+            {matches.length} {matches.length === 1 ? "image" : "images"}
+          </span>
+          {(query || selected.length > 0) && (
+            <button onClick={clear}>Clear filters</button>
+          )}
+        </div>
+      </div>{" "}
       {actions.availability !== "ready" && (
         <p role="status">
           {actions.availability === "failed"

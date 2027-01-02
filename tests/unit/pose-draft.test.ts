@@ -1,4 +1,7 @@
 import {
+  aim,
+  add,
+  neutralRig,
   depthOnSegment,
   projectScene,
   landmarks,
@@ -295,6 +298,16 @@ test("shoulder edits leave pelvis and opposite arm fixed, and only -1 translates
   const after = landmarks(move(rig, 11, scene, 0, -25).rig);
   for (const i of [12, 14, 16, 23, 24]) expect(after[i]).toEqual(before[i]);
   expect(move(rig, 11, scene, 10, 0).unreachable).toBe(true);
+  expect(move(rig, 11, scene, 10, 0).rig).toBe(rig);
   expect(() => move(rig, -2, scene, 10, 0)).toThrow();
   expect(() => move(rig, 33, scene, 10, 0)).toThrow();
+});
+
+test("a folded elbow cannot pull the wrist away during a pole edit", () => {
+  const rig = neutralRig();
+  aim(rig, 13, add(landmarks(rig)[11], [0, -1, 0]));
+  aim(rig, 15, add(landmarks(rig)[13], [0, 1, 0]));
+  const result = move(rig, 13, scratch().scene, 12, 8);
+  expect(result.unreachable).toBe(true);
+  expect(landmarks(result.rig)[15]).toEqual(landmarks(rig)[15]);
 });

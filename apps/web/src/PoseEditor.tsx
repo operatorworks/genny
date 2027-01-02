@@ -95,10 +95,10 @@ export function PoseEditor({
     setSelection(id);
     limit(false);
   }
-  const [selectedPhoto, pick] = useState(sourceId(initial));
+
   const sources = assets.filter((a) => a.role === "pose" && !a.archived);
   const available = (assetId: string) => sources.some((a) => a.id === assetId);
-  const photo = available(selectedPhoto) ? selectedPhoto : "";
+
   const [warning, warn] = useState("");
   const [error, report] = useState(""),
     [busy, working] = useState(false),
@@ -106,6 +106,7 @@ export function PoseEditor({
   const flush = useRef<Flush>(null);
   const [objectId, pickObject] = useState(""),
     [objectError, objectReport] = useState("");
+  const confirmed = useRef<PoseDraft>(undefined);
   const version = useRef(0);
   useEffect(
     () => () => {
@@ -115,6 +116,8 @@ export function PoseEditor({
   );
   const { now: m, past } = history,
     { scene: s, bindings } = m;
+  const selectedPhoto = sourceId(m);
+  const photo = available(selectedPhoto) ? selectedPhoto : "";
   const f = s.figures.find((x) => x.id === selection) ?? s.figures[0],
     id = f?.id ?? "",
     b = bindings.find((x) => x.figureId === id);
@@ -148,7 +151,7 @@ export function PoseEditor({
     pickObject("");
     objectReport("");
     limit(false);
-    pick(sourceId(next));
+
     offer(undefined);
     setRetry(undefined);
     report("");
@@ -173,8 +176,7 @@ export function PoseEditor({
     )
       next.scene.photoCrop = s.photoCrop;
     replace(next);
-    setSaved(undefined);
-    stale(false);
+
     warn(warnings.join(" "));
   }
   function undo() {
@@ -207,10 +209,10 @@ export function PoseEditor({
     launch = false,
   ) {
     if (saving || busy || (!launch && !discard())) return;
+    confirmed.current = m;
     const token = ++version.current;
     working(true);
     report("");
-    warn("");
     offer(undefined);
     showPicker(false);
     setRetry(undefined);
@@ -220,7 +222,7 @@ export function PoseEditor({
       if (token !== version.current) return;
       const assetId = asset.id;
       resolved = true;
-      pick(assetId);
+
       setRetry(asset);
       if (source instanceof File || source.role === "image") {
         remember(asset);
@@ -270,11 +272,13 @@ export function PoseEditor({
     writing(true);
     notify("");
     try {
-      if (copy && conflict && !saved) input.data.id = crypto.randomUUID();
-      const record = await writePose({
-        ...input.data,
-        ...(current && { revision: current.revision }),
-      });
+      const record = await writePose(
+        {
+          ...input.data,
+          ...(current && { revision: current.revision }),
+        },
+        current,
+      );
       setSaved(record);
       name(record.name);
       createId.current = crypto.randomUUID();
@@ -282,7 +286,9 @@ export function PoseEditor({
       notify("Saved to Library. Portrait assignments stay in this editor.");
     } catch (e) {
       notify((e as Error).message);
-      stale(e instanceof ApiError && e.code === "conflict");
+      const collided = e instanceof ApiError && e.code === "conflict";
+      if (collided && !current) createId.current = crypto.randomUUID();
+      stale(collided);
     } finally {
       writing(false);
     }
@@ -386,9 +392,6 @@ export function PoseEditor({
             onClick={() => {
               if (discard()) {
                 replace(scratch());
-                setSaved(undefined);
-                stale(false);
-                name("");
               }
             }}
           >
@@ -411,13 +414,24 @@ export function PoseEditor({
           <button aria-expanded={picker} onClick={() => showPicker(!picker)}>
             From photo…
           </button>
+          {error && retry && retry.id !== photo && (
+            <span aria-label="Retry photo" data-id={retry.id}>
+              Retry photo · {retry.name}
+            </span>
+          )}
           {photo && (
             <span aria-label="Pose photo" data-id={photo}>
               {sources.find((a) => a.id === photo)?.name}
             </span>
           )}
           {error && retry ? (
-            <button onClick={() => void extract(retry)}>Retry</button>
+            <button
+              onClick={() =>
+                void extract(retry, false, confirmed.current === m)
+              }
+            >
+              Retry
+            </button>
           ) : (
             <button
               disabled={!photo}
@@ -445,7 +459,11 @@ export function PoseEditor({
         {restore && (
           <p role="alert">
             The pose photo was archived.{" "}
-            <button onClick={() => void extract(restore, true)}>
+            <button
+              onClick={() =>
+                void extract(restore, true, confirmed.current === m)
+              }
+            >
               Restore and extract
             </button>{" "}
             <button onClick={() => offer(undefined)}>Cancel</button>

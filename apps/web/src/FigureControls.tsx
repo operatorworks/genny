@@ -44,8 +44,10 @@ export function FigureControls({
     figure(result.rig, result.unreachable);
   }
   function swivel(angle: number) {
-    if (end !== undefined)
-      figure(solveLimb(f.rig, end, pivot(f.rig, end), angle).rig);
+    if (end !== undefined) {
+      const result = solveLimb(f.rig, end, pivot(f.rig, end), angle);
+      figure(result.rig, result.unreachable);
+    }
   }
   useImperativeHandle(shortcuts, () => (key, step) => {
     if (masked) return false;

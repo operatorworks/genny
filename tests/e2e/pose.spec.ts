@@ -726,6 +726,13 @@ test("save a manual scene without portraits, reopen, resolve a conflict and rest
   const action = (name: string) =>
     card.getByRole("button", { name, exact: true }).click();
   await action("Edit pose");
+  page.once("dialog", (d) => d.accept());
+  await click("Start blank");
+  await click("Undo");
+  await expect(page.getByLabel("Pose name")).toHaveValue(title);
+  await expect(
+    page.getByRole("button", { name: "Update saved pose" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("checkbox", { name: "Group Cube 1" }),
   ).toBeVisible();
@@ -761,4 +768,36 @@ test("save a manual scene without portraits, reopen, resolve a conflict and rest
   await expect(
     page.getByRole("button", { name: "Use pose", exact: true }),
   ).toBeDisabled();
+});
+
+test("a lost update and failed reconciliation can be retried without a duplicate", async ({
+  page,
+  request,
+}, info) => {
+  const name = "Recover " + info.project.name;
+  const click = (name: string) =>
+    page.getByRole("button", { name, exact: true }).click();
+  await page.goto("/#/library?tab=poses");
+  await click("+ New pose");
+  await page.getByLabel("Pose name").fill(name);
+  await click("Save to Library");
+  await expect(page.getByText(/Saved to Library/)).toBeVisible();
+  await click("Nudge ↑");
+  await page.route(
+    "**/api/v1/poses/*",
+    async (route) => {
+      expect((await route.fetch()).ok()).toBeTruthy();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await page.route("**/api/v1/poses", (route) => route.abort(), { times: 1 });
+  await click("Update saved pose");
+  await expect(page.getByText(/Failed to fetch/)).toBeVisible();
+  await click("Update saved pose");
+  await expect(page.getByText(/Saved to Library/)).toBeVisible();
+  const items = await (await request.get("/api/v1/poses")).json();
+  expect(items.filter((p: { name: string }) => p.name === name)).toMatchObject([
+    { revision: 2 },
+  ]);
 });

@@ -496,6 +496,7 @@ export function Review({
 }
 
 export function Jobs({
+  onSavedLink,
   jobs,
   batches,
   assets,
@@ -507,6 +508,7 @@ export function Jobs({
   jobs: JobLists & { cursor?: number };
   batches: Batch[];
   assets: Asset[];
+  onSavedLink: () => void;
   showStyles: () => void;
   navigate: (id: string, index?: number) => void;
   reload: (response?: unknown) => void;
@@ -624,7 +626,9 @@ export function Jobs({
                 <button onClick={showStyles}>Saved to My styles</button>
               )}
               {row.review === "saved" && row.target !== "style" && (
-                <a href="#/library?tab=descriptions">Saved to prompts</a>
+                <a href="#/library?tab=descriptions" onClick={onSavedLink}>
+                  Saved to prompts
+                </a>
               )}
             </>
           )}
