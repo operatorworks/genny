@@ -2,7 +2,6 @@ import {
   chest,
   neck,
   pelvis,
-  templateLengths,
   type FigureRig,
   type Observation,
 } from "@genny/contracts";
@@ -17,6 +16,8 @@ import {
   compose,
   distance,
   dot,
+  fitLength,
+  fitPins,
   landmarks,
   mul,
   neutralRig,
@@ -63,9 +64,8 @@ function initializeBones(rig: FigureRig, samples: Sample[]) {
       start = points[parent],
       end = points[i];
     if (start && end && distance(start, end) > 1e-6) {
-      const v = sub(end, start),
-        length = templateLengths[i];
-      rig.lengths[i] = clamp(norm(v), length / 2, length * 2);
+      const v = sub(end, start);
+      rig.lengths[i] = fitLength(i, norm(v));
       aim(rig, i, add(skeleton(rig).p[parent], v));
     }
     // Axial twist moves the paired attachments without moving the joint.
@@ -261,8 +261,8 @@ export function fitRig(
   const torso = samples.filter(({ i }) => i <= 12 || i === 23 || i === 24);
   const anchors = torso.length ? torso : samples;
   rootFit(rig, anchors, true);
-  function error(rows = samples) {
-    const points = landmarks(rig);
+  function error(rows = samples, candidate = rig) {
+    const points = landmarks(candidate);
     let sum = 0,
       total = 0;
     for (const { i, ray, weight } of rows) {
@@ -360,6 +360,143 @@ export function fitRig(
     }
     improveRoot();
   }
+  // Detector world coordinates supply depth, but projected distances in
+  // the source image are stronger evidence for this person's proportions.
+  const points = skeleton(rig).p;
+  const pins = new Map<number, V>();
+  for (const { i, ray } of samples) {
+    if (points[i][2] >= -near) continue;
+    const target = mul(ray, -points[i][2]);
+    if (i === 0 || articulated.includes(i)) pins.set(i, target);
+  }
+  if (pins.size) {
+    const fitted = fitPins(rig, pins).rig;
+    if (error(samples, fitted) < error()) Object.assign(rig, fitted);
+  }
   extendExits(rig, observations);
   return { rig, residual: Math.sqrt(error()) };
+}
+
+export type PhotoPin = { i: number; x: number; y: number };
+export const fitJoints = [11, 12, 23, 24, 0, 15, 16, 27, 28, 13, 14, 25, 26];
+
+// With no detector or previous edits to supply facing, align the template
+// to the marked torso before extrapolating the head and limbs.
+function orientMannequin(rig: FigureRig, pins: PhotoPin[]) {
+  if (rig.slots.some((s) => s.provenance !== "estimated")) return rig;
+  const at = (i: number) => pins.find((p) => p.i === i);
+  const a = at(11),
+    b = at(12),
+    c = at(23),
+    d = at(24);
+  if (!a || !b || !c || !d) return rig;
+  const upX = a.x + b.x - c.x - d.x,
+    upY = c.y + d.y - a.y - b.y;
+  if (Math.hypot(upX, upY) < 1e-6) return rig;
+  const leftX = a.x - b.x + c.x - d.x,
+    leftY = b.y - a.y + d.y - c.y;
+  const back = leftX * upY - leftY * upX < 0;
+  const roll = axis([0, 0, 1], Math.atan2(-upX, upY));
+  return {
+    ...rig,
+    orientation: compose(roll, axis([0, 1, 0], back ? Math.PI : 0)),
+  };
+}
+
+// Work in the uncropped photo. Estimate apparent size from the median
+// pairwise ratio, keeping the detector's relative depth between joints.
+export function guidePhoto(
+  rig: FigureRig,
+  width: number,
+  height: number,
+  pins: PhotoPin[],
+) {
+  const size = Math.max(width, height);
+  const view = projection(
+    {
+      width,
+      height,
+      camera: { mode: "photo" },
+      photoCrop: { size, left: 0, top: 0 },
+    },
+    size,
+  );
+  rig = orientMannequin(rig, pins);
+  const points = skeleton(rig).p;
+  const pixels = points.map(view.screen);
+  if (!pins.length) return { rig, pixels, missed: [] };
+  // Corrections from earlier sessions are anchors too. A new mark for
+  // the same joint supersedes the old one.
+  const priorPins = fitJoints
+    .filter(
+      (i) =>
+        rig.slots[i].provenance === "edited" &&
+        !pixels[i].clipped &&
+        !pins.some((p) => p.i === i),
+    )
+    .map((i) => ({ i, x: pixels[i].x, y: pixels[i].y }));
+  const anchors = [...pins, ...priorPins];
+  const ratios: number[] = [];
+  for (const [k, a] of anchors.entries())
+    for (const b of anchors.slice(k + 1)) {
+      const u = pixels[a.i],
+        v = pixels[b.i];
+      const prior = Math.hypot(u.x - v.x, u.y - v.y);
+      if (prior > 1e-6) ratios.push(Math.hypot(a.x - b.x, a.y - b.y) / prior);
+    }
+  ratios.sort((a, b) => a - b);
+  const scale = clamp(ratios[Math.floor(ratios.length / 2)] ?? 1, 0.02, 50);
+  const depthShift = clamp(
+    -rig.root[2] * (1 / scale - 1),
+    2 * near + Math.max(...points.map((p) => p[2])),
+    far + Math.min(...points.map((p) => p[2])),
+  );
+  const targets = new Map<number, V>();
+  for (const i of fitJoints) {
+    const p = pixels[i],
+      pin = anchors.find((a) => a.i === i);
+    // Interpolate local corrections. Reliable unmarked detections can
+    // resist distant corrections more than missing joints on a mannequin.
+    let x = 0,
+      y = 0,
+      total = 0;
+    for (const a of anchors) {
+      const origin = pixels[a.i];
+      const dx = (p.x - origin.x) * scale,
+        dy = (p.y - origin.y) * scale;
+      const w = 1 / (1 + dx * dx + dy * dy);
+      total += w;
+      x += w * (a.x + dx);
+      y += w * (a.y + dy);
+    }
+    const slot = rig.slots[i];
+    const obs = slot.observation;
+    const measured =
+      slot.provenance === "detected" &&
+      obs &&
+      obs.confidence >= 0.5 &&
+      Math.abs(obs.x) < 2 &&
+      Math.abs(obs.y) < 2
+        ? obs
+        : undefined;
+    const keep = measured ? measured.confidence * 0.8 : 0;
+    const depth = clamp(p.depth + depthShift, near, far);
+    const v = view.world(
+      pin?.x ?? (measured?.x ?? 0) * width * keep + (x / total) * (1 - keep),
+      pin?.y ?? (measured?.y ?? 0) * height * keep + (y / total) * (1 - keep),
+      depth,
+    );
+    targets.set(i, v);
+  }
+  const fitted = fitPins(rig, targets).rig;
+  for (const { i } of pins) {
+    fitted.slots[i].provenance = "edited";
+    for (let j = i; j < 33; j = parents[j]) fitted.slots[j].hidden = false;
+  }
+  const result = landmarks(fitted).map(view.screen);
+  const missed = anchors.filter(
+    ({ i, x, y }) =>
+      Math.hypot(result[i].x - x, result[i].y - y) > size * 0.005,
+  );
+  return { rig: fitted, pixels: result, missed };
 }

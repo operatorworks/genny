@@ -15,7 +15,9 @@ import {
   sub,
   square,
   projection,
+  fitLength,
   fitRig,
+  guidePhoto,
   unit,
   type V,
   neutralRig,
@@ -408,4 +410,137 @@ test("rigid group pivot, inverse and atomic scale", () => {
   });
   expect(transformObject(o, { move: [99.1, 0, 0] })).toBeUndefined();
   expect(o.parts[1].position[0]).toBe(1);
+});
+
+test.each([false, true])(
+  "photo fitting follows visible proportions despite template depth estimates (world %s)",
+  (world) => {
+    const original = neutralRig();
+    const { joints, view } = observations(original, 512, 512, world);
+    for (const i of [23, 24, 25, 26, 27, 28])
+      joints[i]!.x += (i % 2 ? 1 : -1) * 0.052;
+    for (const i of [13, 15, 17, 19, 21]) joints[i]!.x += 0.041;
+    const { rig } = fitRig(joints, 512, 512);
+    FigureRig.parse(rig);
+    for (const i of [11, 12, 13, 15, 23, 24, 25, 26, 27, 28]) {
+      const p = view.screen(landmarks(rig)[i]);
+      expect(
+        Math.hypot(p.x - joints[i]!.x * 512, p.y - joints[i]!.y * 512),
+      ).toBeLessThan(1);
+    }
+  },
+);
+
+test("four full-image pins fit a figure without detections and extrapolate knees", () => {
+  const r = neutralRig();
+  const pins = [
+    { i: 11, x: 315, y: 179 },
+    { i: 12, x: 165, y: 179 },
+    { i: 23, x: 288, y: 358 },
+    { i: 24, x: 192, y: 358 },
+  ];
+  const result = guidePhoto(r, 480, 640, pins);
+  expect(result.missed).toEqual([]);
+  FigureRig.parse(result.rig);
+  for (const { i, x, y } of pins) {
+    expect(result.pixels[i].x).toBeCloseTo(x, 5);
+    expect(result.pixels[i].y).toBeCloseTo(y, 5);
+  }
+  const knee = result.pixels[25];
+  const corrected = guidePhoto(result.rig, 480, 640, [
+    { i: 25, x: knee.x + 50, y: knee.y },
+  ]);
+  expect(corrected.missed).toEqual([]);
+  for (const { i, x, y } of pins) {
+    expect(corrected.pixels[i].x).toBeCloseTo(x, 5);
+    expect(corrected.pixels[i].y).toBeCloseTo(y, 5);
+  }
+  expect(corrected.pixels[25].x).toBeCloseTo(knee.x + 50, 5);
+  expect(result.pixels[25].y).toBeGreaterThan(420);
+  expect(result.pixels[25].x).toBeGreaterThan(result.pixels[26].x);
+  expect(r).toEqual(neutralRig());
+});
+test("pinning a hip blends nearby estimates with unmarked image evidence", () => {
+  const r = neutralRig();
+  const pin = { i: 23, x: 320, y: 310 };
+  const base = guidePhoto(r, 512, 512, []);
+  const estimated = guidePhoto(r, 512, 512, [pin]);
+  r.slots[25] = {
+    provenance: "detected",
+    confidence: 1,
+    hidden: false,
+    observation: {
+      x: (base.pixels[25].x - 30) / 512,
+      y: base.pixels[25].y / 512,
+      confidence: 1,
+    },
+  };
+  const guided = guidePhoto(r, 512, 512, [pin]);
+  expect(guided.pixels[23].x).toBeCloseTo(pin.x);
+  expect(guided.pixels[25].x).toBeLessThan(estimated.pixels[25].x);
+  expect(guided.pixels[25].x).toBeLessThan(base.pixels[25].x);
+  expect(guided.rig.slots[25].observation).toEqual(r.slots[25].observation);
+});
+
+test.each([false, true])(
+  "upper-body fit keeps the nose at its independent photo landmark (detail %s)",
+  (detail) => {
+    const original = neutralRig();
+    const { joints, view } = observations(original, 512, 512, true);
+    if (!detail) {
+      joints.fill(null, 17, 23);
+      joints.fill(null, 29);
+    }
+    for (let i = 11; i < (detail ? 23 : 17); i++) joints[i]!.y -= 0.035;
+    for (let i = 23; i < (detail ? 33 : 29); i++)
+      joints[i]!.x += i % 2 ? 0.047 : -0.047;
+    const { rig } = fitRig(joints, 512, 512);
+    for (const i of [0, 11, 12, 23, 24]) {
+      const p = view.screen(landmarks(rig)[i]);
+      expect(
+        Math.hypot(p.x - joints[i]!.x * 512, p.y - joints[i]!.y * 512),
+      ).toBeLessThan(1);
+    }
+  },
+);
+
+test("back-facing and horizontal marks orient the unobserved mannequin", () => {
+  const r = neutralRig();
+  const back = guidePhoto(r, 480, 640, [
+    { i: 11, x: 165, y: 179 },
+    { i: 12, x: 315, y: 179 },
+    { i: 23, x: 192, y: 358 },
+    { i: 24, x: 288, y: 358 },
+  ]);
+  expect(back.missed).toEqual([]);
+  for (const i of [13, 25])
+    expect(back.pixels[i].x).toBeLessThan(back.pixels[i + 1].x);
+  const side = guidePhoto(r, 640, 480, [
+    { i: 11, x: 200, y: 180 },
+    { i: 12, x: 200, y: 300 },
+    { i: 23, x: 380, y: 200 },
+    { i: 24, x: 380, y: 280 },
+  ]);
+  expect(side.pixels[0].x).toBeLessThan(200);
+  expect(side.pixels[25].x).toBeGreaterThan(380);
+});
+test("marking a hidden wrist restores its chain", () => {
+  const r = neutralRig();
+  r.slots[13].hidden = r.slots[15].hidden = true;
+  const { rig } = guidePhoto(r, 512, 512, [{ i: 15, x: 310, y: 285 }]);
+  expect([rig.slots[13].hidden, rig.slots[15].hidden]).toEqual([false, false]);
+});
+
+test("fitted bone limits agree with the rig contract", () => {
+  const rig = neutralRig();
+  for (const value of [0, 100]) {
+    rig.lengths = rig.lengths.map((_, i) => fitLength(i, value));
+    FigureRig.parse(rig);
+    const outside = rig.lengths.map((n) =>
+      value === 0 ? n * 0.999 : n * 1.001,
+    );
+    expect(FigureRig.safeParse({ ...rig, lengths: outside }).success).toBe(
+      false,
+    );
+  }
 });

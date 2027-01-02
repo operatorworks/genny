@@ -1294,3 +1294,30 @@ aside label[for="main-prompt"] {
   color: var(--accent);
   border-color: var(--line);
 }
+.photo-fit > svg {
+  display: block;
+  margin: 12px auto;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: min(56dvh, max(38dvh, 94dvh - 350px));
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  background: #101927;
+}
+.photo-fit [data-pin] {
+  cursor: grab;
+}
+.photo-fit .row {
+  flex-wrap: wrap;
+}
+.photo-fit label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.photo-fit label select {
+  margin: 0;
+  width: auto;
+}

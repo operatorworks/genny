@@ -173,3 +173,58 @@ export function aim(r: FigureRig, i: number, target: V) {
     compose(align(sub(p[i], p[parent]), sub(target, p[parent])), q[i]),
   );
 }
+
+// Keep fitted lengths within the FigureRig schema, in unscaled rig units.
+export function fitLength(index: number, length: number) {
+  const base = templateLengths[index];
+  return clamp(length, base / 2, base * 2);
+}
+
+// Rebuild local rotations from world-space pins. Unpinned details (hands,
+// feet and face) travel with their attachment without inheriting its twist.
+export function fitPins(input: FigureRig, pins: Map<number, V>) {
+  const rig = structuredClone(input);
+  const { p, q } = skeleton(input);
+  const targets = new Map(pins);
+  // A nose handle locates the whole head. Carry its facial features
+  // with the neck instead of stretching the nose bone.
+  const nose = pins.get(0);
+  if (nose) {
+    targets.set(neck, add(p[neck], sub(nose, p[0])));
+    for (let i = 0; i <= 10; i++) targets.delete(i);
+  }
+  for (const [center, a, b] of [
+    [pelvis, 23, 24],
+    [chest, 11, 12],
+  ]) {
+    const left = pins.get(a),
+      right = pins.get(b);
+    if (left && right && !pins.has(center))
+      targets.set(center, mul(add(left, right), 0.5));
+  }
+  const root = targets.get(pelvis);
+  if (root && root.every((v) => Math.abs(v) <= 100)) rig.root = root;
+  p[pelvis] = rig.root;
+  let constrained = false;
+  for (const i of traversal) {
+    const parent = parents[i],
+      target = targets.get(i);
+    const old = rotate(
+      q[i],
+      mul(unit(directions[i]), input.lengths[i] * input.scale),
+    );
+    let offset = old;
+    if (target) {
+      const ray = sub(target, p[parent]);
+      const length = norm(ray) / input.scale;
+      const bounded = fitLength(i, length);
+      constrained ||= Math.abs(length - bounded) > 1e-8;
+      rig.lengths[i] = bounded;
+      offset = mul(unit(ray, unit(old)), bounded * input.scale);
+      q[i] = compose(align(old, offset), q[i]);
+    }
+    rig.rotations[i] = compose(inverse(q[parent]), q[i]);
+    p[i] = add(p[parent], offset);
+  }
+  return { rig, constrained };
+}

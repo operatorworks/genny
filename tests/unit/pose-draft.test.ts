@@ -311,3 +311,36 @@ test("a folded elbow cannot pull the wrist away during a pole edit", () => {
   expect(result.unreachable).toBe(true);
   expect(landmarks(result.rig)[15]).toEqual(landmarks(rig)[15]);
 });
+
+test.each([11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28])(
+  "fit joint %i follows the pointer while neighbors stay pinned",
+  (i) => {
+    const { scene } = scratch();
+    const rig = neutralRig();
+    const before = landmarks(rig);
+    const dx = i % 2 ? 16 : -16;
+    const result = move(rig, i, scene, dx, 6, 0, undefined, true);
+    FigureRig.parse(result.rig);
+    const after = landmarks(result.rig);
+    expect(result.unreachable).toBe(false);
+    const a = project(scene, before[i], 512),
+      b = project(scene, after[i], 512);
+    expect(b.x - a.x).toBeCloseTo(dx, 5);
+    expect(b.y - a.y).toBeCloseTo(6, 5);
+    for (const [j, p] of before.entries())
+      if (i !== j) expect(distance(p, after[j])).toBeLessThan(1e-7);
+  },
+);
+test("fitting the nose translates the face as a unit", () => {
+  const rig = neutralRig();
+  const before = landmarks(rig);
+  const after = landmarks(
+    move(rig, 0, scratch().scene, 32, 6, 0, undefined, true).rig,
+  );
+  expect(after[0][0]).toBeGreaterThan(before[0][0]);
+  for (let i = 1; i <= 10; i++)
+    expect(distance(after[0], after[i])).toBeCloseTo(
+      distance(before[0], before[i]),
+      7,
+    );
+});

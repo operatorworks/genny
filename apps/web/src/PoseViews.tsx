@@ -25,6 +25,7 @@ import {
   editScene,
   type SceneEdit,
   initialCamera,
+  fitsJoint,
   move,
   names,
   pivot,
@@ -39,6 +40,9 @@ type Props = {
   flush: Flush;
   objectReport: (s: string) => void;
   selected: string;
+  fitting: boolean;
+  setFitting: (active: boolean) => void;
+  mark?: () => void;
   lastJoint: number;
   joint: number;
   select: (id: string) => void;
@@ -79,6 +83,9 @@ export function PoseViews({
   objectReport,
   selected,
   joint,
+  fitting,
+  setFitting,
+  mark,
   lastJoint,
   select,
   choose,
@@ -287,6 +294,7 @@ export function PoseViews({
           (y - e.clientY) * unit,
           0,
           depth,
+          fitting,
         );
         limit(unreachable);
         if (rig === f.rig) return;
@@ -472,7 +480,25 @@ export function PoseViews({
   return (
     <div className="pose-work">
       <div className="row pose-modes">
-        <button aria-pressed={joint !== -1} onClick={() => choose(lastJoint)}>
+        {mark && <button onClick={mark}>Mark joints on photo</button>}
+        <button
+          aria-pressed={joint !== -1 && fitting}
+          onClick={() => {
+            setFitting(true);
+            choose(lastJoint);
+            limit(false);
+          }}
+        >
+          Fit joints
+        </button>
+        <button
+          aria-pressed={joint !== -1 && !fitting}
+          onClick={() => {
+            setFitting(false);
+            choose(lastJoint);
+            limit(false);
+          }}
+        >
           Pose joints
         </button>
         <button aria-pressed={joint === -1} onClick={() => choose(-1)}>
@@ -480,6 +506,10 @@ export function PoseViews({
         </button>
         {current && (
           <small aria-live="polite">
+            {joint !== -1 &&
+              (fitsJoint(fitting, joint)
+                ? "Adjust proportions · "
+                : "Keep lengths · ")}
             {current.label} ·{" "}
             {joint === -1
               ? "Whole figure"
