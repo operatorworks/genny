@@ -14,6 +14,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
   Asset,
+  SavedPose,
+  type CreatePose,
+  type PoseChange,
+  type PoseScene,
   ImageTags,
   type ImageUse,
   Batch,
@@ -27,7 +31,7 @@ import {
   type Page,
 } from "@genny/contracts";
 import { insertAsset } from "./assets.js";
-import { digest, Problem } from "./common.js";
+import { digest, Problem, requireActive } from "./common.js";
 
 type Library = {
   assets: Asset;
@@ -43,6 +47,13 @@ const tables = {
 } satisfies Record<keyof Library, string>;
 const pageSize = 24;
 
+function parsePose(row: Record<string, unknown>) {
+  return SavedPose.parse({
+    ...row,
+    archived: !!row.archived,
+    scene: JSON.parse(String(row.scene)),
+  });
+}
 function missing(): never {
   throw new Problem(404, "missing", "The requested item does not exist.");
 }
@@ -52,6 +63,7 @@ function missing(): never {
 function libraryVersion(db: DatabaseSync) {
   const version = Number(db.prepare("PRAGMA user_version").get()?.user_version);
   if (
+    version === 7 ||
     version === 6 ||
     version === 5 ||
     (version === 0 && !db.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get())
@@ -117,7 +129,8 @@ export class Store {
           migrate("004-board.sql");
           migrate("005-pose3d.sql");
         }
-        if (version !== 6) migrate("006-library-images.sql");
+        if (version < 6) migrate("006-library-images.sql");
+        if (version < 7) migrate("007-saved-poses.sql");
         if (this.db.prepare("PRAGMA foreign_key_check").get())
           throw Error("Inconsistent library references");
       });
@@ -194,6 +207,74 @@ export class Store {
     return { asset, hash: String(hash) };
   }
 
+  checkPoseSource(scene: PoseScene) {
+    const { origin } = scene;
+    if (origin.kind !== "photo") return;
+    const { asset, hash } = this.input(origin.assetId);
+    requireActive(asset);
+    if (
+      asset.role !== "pose" ||
+      hash !== origin.hash ||
+      asset.width !== scene.width ||
+      asset.height !== scene.height
+    )
+      throw new Problem(409, "source", "Review the original pose again.");
+  }
+  poses() {
+    return this.db
+      .prepare(
+        "SELECT id,name,scene,archived,revision FROM saved_poses ORDER BY seq DESC",
+      )
+      .all()
+      .map(parsePose);
+  }
+  private pose(id: string) {
+    const row = this.db
+      .prepare(
+        "SELECT id,name,scene,archived,revision FROM saved_poses WHERE id=?",
+      )
+      .get(id);
+    return row && parsePose(row);
+  }
+  createPose(input: CreatePose) {
+    return this.tx(() => {
+      const existing = this.pose(input.id);
+      if (existing) {
+        if (
+          existing.name === input.name &&
+          JSON.stringify(existing.scene) === JSON.stringify(input.scene)
+        )
+          return existing;
+        throw new Problem(409, "conflict", "This pose ID is already in use.");
+      }
+      this.checkPoseSource(input.scene);
+      this.db
+        .prepare(
+          "INSERT INTO saved_poses(id,name,scene,revision,archived) VALUES (?,?,?,1,0)",
+        )
+        .run(input.id, input.name, JSON.stringify(input.scene));
+      return this.pose(input.id)!;
+    });
+  }
+  updatePose(id: string, change: PoseChange) {
+    return this.tx(() => {
+      const current = this.pose(id) ?? missing();
+      if (change.revision !== current.revision)
+        throw new Problem(
+          409,
+          "conflict",
+          "This pose changed elsewhere. Reload or save a copy.",
+        );
+      if (change.scene) this.checkPoseSource(change.scene);
+      const next = { ...current, ...change };
+      this.db
+        .prepare(
+          "UPDATE saved_poses SET name=?,scene=?,archived=?,revision=revision+1 WHERE id=?",
+        )
+        .run(next.name, JSON.stringify(next.scene), Number(next.archived), id);
+      return this.pose(id)!;
+    });
+  }
   replaceTags(id: string, tags: string[]) {
     if (this.input(id).asset.role !== "image")
       throw new Problem(422, "role", "Only uploaded images have tags.");

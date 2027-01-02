@@ -205,7 +205,7 @@ export function buildMannequin({ id, rig }: { id: string; rig: FigureRig }) {
       "head",
       face,
       p[neck],
-      q[neck],
+      q[0],
       [
         [-0.137, 0, 0, 0.044],
         [-0.122, w * 0.45, d * 0.51, 0.037],
@@ -220,7 +220,7 @@ export function buildMannequin({ id, rig }: { id: string; rig: FigureRig }) {
       16,
       headUV,
     );
-    oval("nose", [0], p[0], q[neck], [0.016, 0.027, 0.022], headUV);
+    oval("nose", [0], p[0], q[0], [0.016, 0.027, 0.022], headUV);
   }
   for (const i of [0, 1]) {
     const shoulder = 11 + i,
@@ -307,7 +307,7 @@ export function buildMannequin({ id, rig }: { id: string; rig: FigureRig }) {
         "shoe",
         [ankle, 29 + i, 31 + i],
         p[ankle],
-        q[ankle],
+        q[31 + i],
         [
           [-0.093, 0, 0, 0.055],
           [-0.089, 0.055, (length + 0.06) * 0.5, (length - 0.06) * 0.5],

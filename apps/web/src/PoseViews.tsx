@@ -14,7 +14,13 @@ import {
   type PhotoCrop,
   type PoseScene,
 } from "@genny/contracts";
-import { depthOnSegment, projectScene, guides, clamp } from "@genny/pose3d";
+import {
+  project,
+  depthOnSegment,
+  projectScene,
+  guides,
+  clamp,
+} from "@genny/pose3d";
 import {
   editScene,
   type SceneEdit,
@@ -33,6 +39,7 @@ type Props = {
   flush: Flush;
   objectReport: (s: string) => void;
   selected: string;
+  lastJoint: number;
   joint: number;
   select: (id: string) => void;
   choose: (index: number) => void;
@@ -72,6 +79,7 @@ export function PoseViews({
   objectReport,
   selected,
   joint,
+  lastJoint,
   select,
   choose,
   update,
@@ -168,9 +176,9 @@ export function PoseViews({
     stage?.enable(true);
     show(undefined);
     if (commit && d?.next) update(d.next);
-    else if (d) {
+    else if (d && !commit) {
       limit(false);
-      if (!commit) objectReport("");
+      objectReport("");
     }
   }
   function begin(e: ReactPointer, apply: Drag["apply"], source = scene) {
@@ -217,17 +225,48 @@ export function PoseViews({
       );
       return;
     }
+    if (!lines || cropping || !lineAlpha) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const unit = 512 / rect.width;
     const target = (e.target as Element).closest<SVGElement>("[data-joint]");
-    if (!target) return;
-    const id = target.dataset.id!,
-      index = Number(target.dataset.joint);
+    const hit =
+      joint === -1
+        ? target
+          ? { id: target.dataset.id!, index: -1 }
+          : undefined
+        : projectScene(view)
+            .flatMap(({ figureId: id, points }) =>
+              points.flatMap((p, index) => {
+                const d = Math.hypot(
+                  p.x / unit + rect.left - e.clientX,
+                  p.y / unit + rect.top - e.clientY,
+                );
+                return p.hidden ||
+                  p.outside ||
+                  d > (e.pointerType === "touch" ? 24 : 18)
+                  ? []
+                  : [
+                      {
+                        id,
+                        index,
+                        d,
+                        priority:
+                          id === selected ? (index === joint ? 0 : 1) : 2,
+                      },
+                    ];
+              }),
+            )
+            .sort(
+              (a, b) =>
+                a.d - b.d || a.priority - b.priority || a.index - b.index,
+            )[0];
+    if (!hit) return;
+    const { id, index } = hit;
     const f = scene.figures.find((x) => x.id === id)!;
     select(id);
     choose(index);
-    const rect = e.currentTarget.getBoundingClientRect();
-    const unit = 512 / rect.width;
     let depth: number | undefined;
-    if (index === -1) {
+    if (index === -1 && target?.dataset.segment !== undefined) {
       const n = Number(target.dataset.segment);
       const pose = projectScene(view).find((p) => p.figureId === id)!;
       depth = depthOnSegment(
@@ -250,6 +289,7 @@ export function PoseViews({
           depth,
         );
         limit(unreachable);
+        if (rig === f.rig) return;
         return {
           figures: scene.figures.map((a) => (a === f ? { ...a, rig } : a)),
         };
@@ -288,6 +328,7 @@ export function PoseViews({
             const f = s.figures[k],
               color = colors[f.label],
               selectedHere = id === selected;
+            const root = project(view, f.rig.root, 512);
             return (
               <g
                 key={id}
@@ -312,40 +353,54 @@ export function PoseViews({
                     strokeWidth={4}
                   />
                 ))}
-                {points.map((p, i) => {
-                  const active = selectedHere && joint === i,
-                    guess = f.rig.slots[i].provenance === "estimated";
-                  if (p.outside || p.hidden) return null;
-                  const small =
-                    (i > 0 && i < 11) || (i >= 17 && i < 23) || i >= 29;
-                  const name =
-                    f.label + " · " + names[i] + (guess ? " · estimated" : "");
-                  return (
-                    <circle
-                      key={i}
-                      aria-label={name}
-                      role="button"
-                      tabIndex={small && !active ? -1 : 0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          select(id);
-                          choose(i);
-                        }
-                      }}
-                      data-id={id}
-                      data-joint={i}
-                      cx={p.x}
-                      cy={p.y}
-                      r={active ? 12 : small ? 3 : 8}
-                      fill={active ? "white" : "#101927"}
-                      strokeWidth={active ? 4 : 2.5}
-                      strokeDasharray={guess ? "5 3" : undefined}
-                    >
-                      <title>{name}</title>
-                    </circle>
-                  );
-                })}
+                {joint === -1 && !root.outside && !root.clipped && (
+                  <path
+                    aria-label={f.label + " · Body root"}
+                    data-id={id}
+                    data-joint="-1"
+                    d={`M${root.x} ${root.y - 15} l15 15 -15 15 -15 -15 Z`}
+                    fill="white"
+                    strokeWidth={3}
+                  />
+                )}
+                {joint !== -1 &&
+                  points.map((p, i) => {
+                    const active = selectedHere && joint === i,
+                      guess = f.rig.slots[i].provenance === "estimated";
+                    if (p.outside || p.hidden) return null;
+                    const small =
+                      (i > 0 && i < 11) || (i >= 17 && i < 23) || i >= 29;
+                    const name =
+                      f.label +
+                      " · " +
+                      names[i] +
+                      (guess ? " · estimated" : "");
+                    return (
+                      <circle
+                        key={i}
+                        aria-label={name}
+                        role="button"
+                        tabIndex={small && !active ? -1 : 0}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            select(id);
+                            choose(i);
+                          }
+                        }}
+                        data-id={id}
+                        data-joint={i}
+                        cx={p.x}
+                        cy={p.y}
+                        r={active ? 12 : small ? 3 : 8}
+                        fill={active ? "white" : "#101927"}
+                        strokeWidth={active ? 4 : 2.5}
+                        strokeDasharray={guess ? "5 3" : undefined}
+                      >
+                        <title>{name}</title>
+                      </circle>
+                    );
+                  })}
               </g>
             );
           })}
@@ -416,6 +471,32 @@ export function PoseViews({
   }
   return (
     <div className="pose-work">
+      <div className="row pose-modes">
+        <button aria-pressed={joint !== -1} onClick={() => choose(lastJoint)}>
+          Pose joints
+        </button>
+        <button aria-pressed={joint === -1} onClick={() => choose(-1)}>
+          Move body
+        </button>
+        {current && (
+          <small aria-live="polite">
+            {current.label} ·{" "}
+            {joint === -1
+              ? "Whole figure"
+              : names[joint] +
+                " · " +
+                (joint < 11
+                  ? "Head"
+                  : joint < 17
+                    ? "Arm"
+                    : joint < 23
+                      ? "Hand"
+                      : joint < 29
+                        ? "Leg"
+                        : "Foot")}
+          </small>
+        )}
+      </div>
       <div
         className="pose-panes"
         onPointerDownCapture={(e) => {
@@ -436,6 +517,13 @@ export function PoseViews({
         onPointerMove={(e) => {
           const d = drag.current;
           if (!d || d.pointer !== e.pointerId) return;
+          if (
+            e.pointerType === "touch" &&
+            !d.next &&
+            Math.hypot(e.clientX - d.last.clientX, e.clientY - d.last.clientY) <
+              4
+          )
+            return;
           d.last = e.nativeEvent;
           d.next = d.apply(e.clientX, e.clientY);
           show(d.next);
@@ -666,9 +754,9 @@ export function PoseViews({
       ) : (
         <>
           <small>
-            Drag a joint to pose or a bone to move the body. Dashed joints are
-            estimates. In Inspect, drag to orbit, Shift-drag to pan and scroll
-            to zoom. Pinch or pan with two fingers.
+            Drag a joint to pose. In Move body, drag the diamond or a bone.
+            Dashed joints are estimates. In Inspect, drag to orbit, Shift-drag
+            to pan and scroll to zoom. Pinch or pan with two fingers.
           </small>
           <details>
             <summary>Inspection controls</summary>

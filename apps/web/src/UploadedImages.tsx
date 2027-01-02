@@ -16,7 +16,7 @@ export type ImageActions = {
   warn: (value: boolean) => void;
   remember: (asset: Asset) => void;
   prepare: (role: Purpose) => boolean;
-  pose: (id: string) => void;
+  pose: (asset: Asset) => void;
 };
 type Metadata = { name: string; tags: string[] };
 function ImageForm(
@@ -182,6 +182,7 @@ export function UploadedImages({
       mounted.current = false;
     };
   }, []);
+  const [uploading, toggle] = useState(false);
   const images = assets.filter(
     (a): a is ImageAsset => a.role === "image" && !a.archived,
   );
@@ -190,16 +191,7 @@ export function UploadedImages({
   useEffect(() => {
     if (selected.length !== filters.length) filter(selected);
   }, [assets, filters]);
-  const words = normalizeSearch(query).split(" ");
-  const matches = images.filter(
-    (a) =>
-      selected.every((tag) => a.tags.includes(tag)) &&
-      words.every(
-        (word) =>
-          normalizeSearch(a.name).includes(word) ||
-          a.tags.some((t) => t.includes(word)),
-      ),
-  );
+  const matches = images.filter((a) => matchesPhoto(a, query, selected));
   function clear() {
     search("");
     filter([]);
@@ -275,6 +267,7 @@ export function UploadedImages({
   }
   function use(image: ImageAsset, role: Purpose) {
     if (!actions.prepare(role)) return;
+    if (role === "pose") return actions.pose(image);
     void run(async () => {
       const path = "assets/" + image.id + "/use";
       let result;
@@ -300,7 +293,30 @@ export function UploadedImages({
   }
   return (
     <section className="uploads">
-      <fieldset disabled={!!editing} onChange={() => dirty(true)}>
+      <div className="image-tools">
+        <label>
+          Search images
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            placeholder="Label or tags"
+          />
+        </label>
+        <button
+          className="primary"
+          aria-expanded={uploading}
+          onClick={() => toggle(!uploading)}
+        >
+          + Upload image
+        </button>
+        <button onClick={() => void run(refresh)}>Refresh images</button>
+      </div>{" "}
+      <fieldset
+        hidden={!uploading}
+        disabled={!!editing}
+        onChange={() => dirty(true)}
+      >
         <ImageForm save={upload} />
       </fieldset>
       {uncertain && (
@@ -309,25 +325,20 @@ export function UploadedImages({
           again.
         </p>
       )}
-      <button onClick={() => void run(refresh)}>Refresh images</button>
-      <label>
-        Search images
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-          placeholder="Label or tags"
-        />
-      </label>
-      <div className="row" aria-label="Filter by tags">
-        {tags.map(chip)}
-      </div>
-      <div className="row">
-        <span role="status">
-          {matches.length} {matches.length === 1 ? "image" : "images"}
-        </span>
-        <button onClick={clear}>Clear filters</button>
-      </div>
+      <div className="row image-filters">
+        {" "}
+        <div className="row" aria-label="Filter by tags">
+          {tags.map(chip)}
+        </div>
+        <div className="row">
+          <span role="status">
+            {matches.length} {matches.length === 1 ? "image" : "images"}
+          </span>
+          {(query || selected.length > 0) && (
+            <button onClick={clear}>Clear filters</button>
+          )}
+        </div>
+      </div>{" "}
       {actions.availability !== "ready" && (
         <p role="status">
           {actions.availability === "failed"
@@ -348,7 +359,7 @@ export function UploadedImages({
           : matches
         ).map((a) => (
           <article key={a.id}>
-            <img loading="lazy" src={a.imageUrl} alt={a.name} />
+            <Thumbnail asset={a} />
             {editing?.id === a.id ? (
               <ImageForm
                 image={a}
@@ -360,9 +371,9 @@ export function UploadedImages({
                 <strong>{a.name}</strong>
                 <div className="row">{a.tags.map(chip)}</div>
                 <fieldset disabled={!!editing} className="row">
-                  <button onClick={() => use(a, "pose")}>Create pose</button>
+                  <button onClick={() => use(a, "pose")}>Extract pose</button>
                   <button onClick={() => use(a, "prompt-reference")}>
-                    Create prompt
+                    Describe
                   </button>
                   <button onClick={() => use(a, "character")}>
                     Create character
@@ -379,4 +390,21 @@ export function UploadedImages({
       </div>
     </section>
   );
+}
+
+export function matchesPhoto(asset: Asset, query: string, selected: string[]) {
+  const tags = asset.role === "image" ? asset.tags : [];
+  return (
+    selected.every((tag) => tags.includes(tag)) &&
+    normalizeSearch(query)
+      .split(" ")
+      .every(
+        (word) =>
+          normalizeSearch(asset.name).includes(word) ||
+          tags.some((t) => t.includes(word)),
+      )
+  );
+}
+export function Thumbnail({ asset }: { asset: Asset }) {
+  return <img loading="lazy" src={asset.imageUrl} alt={asset.name} />;
 }

@@ -49,3 +49,48 @@ test("follow an external link, reload and directly open Library", async ({
     "sec-fetch-dest": "document",
   });
 });
+
+test("refusing Back keeps unsaved references and the Forward entry", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-genny-owner": "fixture" });
+  await page.goto("/#/library");
+  await page.getByRole("link", { name: "References", exact: true }).click();
+  await page.getByRole("link", { name: "Poses", exact: true }).click();
+  await page.getByRole("link", { name: "References", exact: true }).click();
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        window.addEventListener("popstate", () => resolve(), { once: true });
+        history.go(-2);
+      }),
+  );
+  const field = page.getByPlaceholder("Name", { exact: true });
+  await field.fill("Keep me");
+  page.once("dialog", (d) => d.dismiss());
+  await page.goBack();
+  await expect(page).toHaveURL(/tab=references$/);
+  await expect(field).toHaveValue("Keep me");
+  page.once("dialog", (d) => d.dismiss());
+  await page.getByRole("link", { name: "Create", exact: true }).click();
+  await expect(field).toHaveValue("Keep me");
+  await field.clear();
+  await page.goForward();
+  await expect(page.getByRole("button", { name: "+ New pose" })).toBeVisible();
+});
+
+test("Library falls back to uploads and handles same-tab links and history", async ({
+  page,
+}) => {
+  await page.setExtraHTTPHeaders({ "x-genny-owner": "fixture" });
+  await page.goto("/#/library?tab=nothing");
+  await expect(page.getByLabel("Search images")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("link", { name: "Poses", exact: true }).click();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "+ New pose" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel("Search images")).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("button", { name: "+ New pose" })).toBeVisible();
+});

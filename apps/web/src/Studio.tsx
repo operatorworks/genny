@@ -10,6 +10,7 @@ import type { Asset, SavedPrompt } from "@genny/contracts";
 import { useMemo, useLayoutEffect, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { base, type Batch } from "@genny/contracts";
+import { SavedPoses, type PoseIntent } from "./SavedPoses.js";
 import { Composer } from "./Composer.js";
 import { Dialog } from "./Dialog.js";
 import { DescribePanel, useDescription } from "./DescribePanel.js";
@@ -37,11 +38,29 @@ function empty(): Editing {
 }
 const pages = ["Create", "Describe", "Library"] as const;
 type StudioMode = (typeof pages)[number];
-function currentPage(): StudioMode {
+const tabs = {
+  uploads: "Uploaded images",
+  poses: "Poses",
+  results: "Results",
+  descriptions: "Descriptions",
+  references: "References",
+};
+type Tab = keyof typeof tabs;
+function currentRoute(hash = location.hash) {
+  const page = currentPage(hash);
+  const tab = new URLSearchParams(hash.split("?")[1]).get("tab");
+  return page === "Library"
+    ? {
+        page,
+        tab:
+          tab && Object.hasOwn(tabs, tab) ? (tab as Tab) : ("uploads" as const),
+      }
+    : { page };
+}
+function currentPage(hash: string): StudioMode {
   return (
-    pages.find(
-      (name) => location.hash.split("?")[0] === "#/" + name.toLowerCase(),
-    ) ?? "Create"
+    pages.find((name) => hash.split("?")[0] === "#/" + name.toLowerCase()) ??
+    "Create"
   );
 }
 
@@ -69,37 +88,85 @@ function Studio() {
   }, []);
 
   const [modal, open] = useState<
-    | { kind: "references"; images?: boolean; output?: string }
+    | { kind: "references"; output?: string }
     | { kind: "result"; selection: Selection }
     | { kind: "activity" }
     | { kind: "styles"; view: StyleView }
   >();
   const [uncertainProfile, warnProfile] = useState(false);
   const [uncertainUpload, warnUpload] = useState(false);
-  const [poseEditor, setPoseEditor] = useState<{ photo?: string }>();
+  const [poseEditor, setPoseEditor] = useState<PoseIntent>();
+  function launch(intent: PoseIntent) {
+    if (generation.blocked) return;
+    setPoseEditor(intent);
+    go("Create");
+  }
   const canLeavePose = useRef<(() => boolean) | null>(null);
   const canLeaveLibrary = useRef<(() => boolean) | null>(null);
-  const [page, setPage] = useState(currentPage);
+  const [{ page, tab }, setRoute] = useState(currentRoute);
+  function canNavigate() {
+    return (
+      canLeaveLibrary.current?.() !== false &&
+      canLeavePose.current?.() !== false
+    );
+  }
+  const position = useRef<number>(history.state?.genny ?? 0);
+  const acceptedHash = useRef(location.hash);
+  function push(hash: string) {
+    acceptedHash.current = hash;
+    history.pushState({ genny: ++position.current }, "", hash);
+    setRoute(currentRoute());
+  }
+  function changeTab(e: React.MouseEvent<HTMLAnchorElement>) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0)
+      return;
+    e.preventDefault();
+    const target = currentRoute(e.currentTarget.hash);
+    if (target.page === page && target.tab === tab) return;
+    if (!canNavigate()) return;
+    push(e.currentTarget.hash);
+  }
   useEffect(() => {
-    function changed(event: HashChangeEvent) {
+    history.replaceState({ genny: position.current }, "");
+    let restoring = false;
+    // Traversal between duplicate URLs emits popstate without hashchange.
+    function syncPosition(event: PopStateEvent) {
       if (
-        canLeaveLibrary.current?.() === false ||
-        canLeavePose.current?.() === false
-      ) {
-        history.pushState(null, "", event.oldURL);
+        location.hash === acceptedHash.current &&
+        event.state?.genny !== undefined
+      )
+        position.current = event.state.genny;
+    }
+    function changed() {
+      if (restoring) {
+        restoring = false;
         return;
       }
+      const target = history.state?.genny;
+      if (!canNavigate()) {
+        restoring = true;
+        history.go(target === undefined ? -1 : position.current - target);
+        return;
+      }
+      acceptedHash.current = location.hash;
+      position.current = target ?? position.current + 1;
+      if (target === undefined)
+        history.replaceState({ genny: position.current }, "");
       open(undefined);
-      if (currentPage() !== "Create") setPoseEditor(undefined);
-      setPage(currentPage());
+      setPoseEditor(undefined);
+      setRoute(currentRoute());
     }
     window.addEventListener("hashchange", changed);
-    return () => window.removeEventListener("hashchange", changed);
+    window.addEventListener("popstate", syncPosition);
+    return () => {
+      window.removeEventListener("hashchange", changed);
+      window.removeEventListener("popstate", syncPosition);
+    };
   }, []);
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
     document.title = page + " · Genny";
-  }, [page]);
+  }, [page, tab]);
 
   const extracting = modal?.kind === "styles" && modal.view === "From image";
   const {
@@ -156,10 +223,17 @@ function Studio() {
   }, [items]);
   const current = items.find((b) => b.id === selection?.batchId);
   function go(destination: StudioMode, focusPrompt = false) {
+    const hash = "#/" + destination.toLowerCase();
+    const samePage = page === destination;
+    if (location.hash !== hash) {
+      push(hash);
+    }
     open(undefined);
-    location.hash = "/" + destination.toLowerCase();
     requestAnimationFrame(() => {
-      if (!focusPrompt) return heading.current?.focus();
+      if (!focusPrompt) {
+        if (samePage) heading.current?.focus();
+        return;
+      }
       field.current?.focus({ preventScroll: true });
       field.current?.scrollIntoView({ block: "center" });
     });
@@ -210,7 +284,7 @@ function Studio() {
       (edit === clean.current || confirm("Replace the current draft?"))
     );
   }
-  const poseNeedsNewDraft = edit.kind !== "grid" || !!edit.draft.mapped;
+
   function installDraft(next: Editing, back = false) {
     restore(back ? (previous ?? { edit, clean: clean.current }) : undefined);
     clean.current = next;
@@ -351,10 +425,63 @@ function Studio() {
     });
     go("Create");
   }
+  const inline = tab === "uploads" || tab === "references";
   const frozen =
     edit.kind === "reroll"
       ? items.find((b) => b.id === edit.source)?.snapshot
       : undefined;
+  const references = (
+    <ReferenceLibrary
+      canLeave={canLeaveLibrary}
+      profileWarning={{ uncertain: uncertainProfile, warn: warnProfile }}
+      library={library}
+      key={tab ?? "quick"}
+      inline={inline}
+      images={tab === "uploads"}
+      actions={{
+        availability: libraryDown
+          ? "failed"
+          : libraryLoaded
+            ? "ready"
+            : "loading",
+        uncertain: uncertainUpload,
+        warn: warnUpload,
+        remember: rememberAsset,
+        prepare(role) {
+          if (role === "character") return true;
+          if (
+            generation.blocked ||
+            (role === "prompt-reference" &&
+              (description.busy ||
+                description.retrying ||
+                Object.values(reviews.edits).some((e) => e.busy)))
+          ) {
+            alert("Resolve the pending request first.");
+            return false;
+          }
+          if (
+            role === "prompt-reference" &&
+            description.choice.task &&
+            reviews.edits[description.choice.task.id] &&
+            !confirm("Leave the current prompt review?")
+          )
+            return false;
+          return true;
+        },
+        pose(asset) {
+          launch({ kind: "photo", asset });
+        },
+      }}
+      output={modal?.kind === "references" ? modal.output : undefined}
+      refresh={refresh}
+      close={() => open(undefined)}
+      add={add}
+      describe={(assetId, role) => {
+        description.choose({ assetId, role });
+        go("Describe");
+      }}
+    />
+  );
   return (
     <>
       <nav>
@@ -365,6 +492,7 @@ function Studio() {
           {pages.map((name) => (
             <a
               key={name}
+              onClick={changeTab}
               href={"#/" + name.toLowerCase()}
               aria-current={page === name ? "page" : undefined}
             >
@@ -372,7 +500,11 @@ function Studio() {
             </a>
           ))}
         </div>
-        <button onClick={() => open({ kind: "activity" })}>
+        <button
+          onClick={() => {
+            if (canNavigate()) open({ kind: "activity" });
+          }}
+        >
           Activity · {jobs.active.length} active · {jobs.review.length} review
         </button>
       </nav>
@@ -405,11 +537,14 @@ function Studio() {
         <Dialog title="Activity" close={() => open(undefined)} className="jobs">
           <Jobs
             jobs={jobs}
+            onSavedLink={() => {
+              open(undefined);
+              heading.current?.focus();
+            }}
             assets={library.assets}
             batches={items}
             navigate={navigate}
             showStyles={() => showStyles("My styles")}
-            showLibrary={() => go("Library")}
             reload={reloadJobs}
             describe={(job) => {
               if (job.target === "style") {
@@ -441,6 +576,9 @@ function Studio() {
           <Composer
             canLeavePose={canLeavePose}
             poseEditor={poseEditor}
+            poseAssets={library.assets}
+            remember={rememberAsset}
+            refresh={refresh}
             setPoseEditor={setPoseEditor}
             styles={{ show: showStyles, apply: applyStyle }}
             edit={edit}
@@ -505,17 +643,49 @@ function Studio() {
         />
       )}
       {page === "Library" && (
-        <main>
-          <RecentRail
-            items={items}
-            prompts={library.prompts.filter((p) => p.role !== "style")}
-            uploads={() => open({ kind: "references", images: true })}
-            manage={() => open({ kind: "references" })}
-            blocked={generation.blocked}
-            selection={selection}
-            pick={inspect}
-            apply={(p) => apply(p.text, p)}
-          />
+        <main className="library-page">
+          <div
+            className="library-tabs"
+            role="navigation"
+            aria-label="Library sections"
+          >
+            {Object.entries(tabs).map(([key, title]) => (
+              <a
+                key={key}
+                onClick={changeTab}
+                href={"#/library?tab=" + key}
+                aria-current={key === tab ? "location" : undefined}
+              >
+                {title}
+              </a>
+            ))}
+          </div>
+          {(tab === "results" || tab === "descriptions") && (
+            <RecentRail
+              key={tab}
+              view={tab}
+              items={items}
+              prompts={
+                tab === "descriptions"
+                  ? library.prompts.filter((p) => p.role !== "style")
+                  : undefined
+              }
+              blocked={generation.blocked}
+              selection={selection}
+              pick={inspect}
+              apply={
+                tab === "descriptions" ? (p) => apply(p.text, p) : undefined
+              }
+            />
+          )}
+          {tab === "poses" && (
+            <SavedPoses
+              launch={launch}
+              blocked={generation.blocked}
+              canLeave={canLeaveLibrary}
+            />
+          )}
+          {inline && references}
         </main>
       )}
       {page === "Describe" && (
@@ -532,62 +702,7 @@ function Studio() {
           />
         </main>
       )}
-      {modal?.kind === "references" && (
-        <ReferenceLibrary
-          canLeave={canLeaveLibrary}
-          profileWarning={{ uncertain: uncertainProfile, warn: warnProfile }}
-          library={library}
-          images={modal.images}
-          actions={{
-            availability: libraryDown
-              ? "failed"
-              : libraryLoaded
-                ? "ready"
-                : "loading",
-            uncertain: uncertainUpload,
-            warn: warnUpload,
-            remember: rememberAsset,
-            prepare(role) {
-              if (role === "character") return true;
-              if (
-                generation.blocked ||
-                (role === "prompt-reference" &&
-                  (description.busy ||
-                    description.retrying ||
-                    Object.values(reviews.edits).some((e) => e.busy)))
-              ) {
-                alert("Resolve the pending request first.");
-                return false;
-              }
-              if (
-                role === "prompt-reference" &&
-                description.choice.task &&
-                reviews.edits[description.choice.task.id] &&
-                !confirm("Leave the current prompt review?")
-              )
-                return false;
-              if (role === "pose" && poseNeedsNewDraft)
-                return confirm(
-                  "Start a new draft for this photo? This replaces the current draft and pose assignments.",
-                );
-              return true;
-            },
-            pose(id) {
-              if (poseNeedsNewDraft) installDraft(empty());
-              setPoseEditor({ photo: id });
-              go("Create");
-            },
-          }}
-          output={modal.output}
-          refresh={refresh}
-          close={() => open(undefined)}
-          add={add}
-          describe={(assetId, role) => {
-            description.choose({ assetId, role });
-            go("Describe");
-          }}
-        />
-      )}
+      {modal?.kind === "references" && !inline && references}
     </>
   );
 }

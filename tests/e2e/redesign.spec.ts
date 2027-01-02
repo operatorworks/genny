@@ -157,10 +157,11 @@ test("stage, keyboard, third result and explicit Turbo edit switch", async ({
   await shot(page, info, "pose");
   await page.keyboard.press("Escape");
   await mode(page, "Library");
+  await page.getByRole("link", { name: "Results", exact: true }).click();
   await expect(page.locator(".library .history").first()).toBeVisible();
-  await button(page, "Descriptions").click();
+  await page.getByRole("link", { name: "Descriptions", exact: true }).click();
   await expect(page.locator(".library .history")).toHaveCount(0);
-  await button(page, "Images").click();
+  await page.getByRole("link", { name: "Results", exact: true }).click();
   await expect(page.locator(".library .history img").first()).toBeVisible();
   await shot(page, info, "library");
   await button(page, "Batch " + batch.id.slice(0, 8) + " · result 3").click();
@@ -570,6 +571,7 @@ test("a late generation acknowledgement cannot redirect an open Library inspecto
   await button(page, "Generate 4").click();
   await held.promise;
   await mode(page, "Library");
+  await page.getByRole("link", { name: "Results", exact: true }).click();
   await button(page, "Batch " + first.id.slice(0, 8) + " · result 3").click();
   const download = page.getByRole("link", { name: "Download PNG" });
   const href = await download.getAttribute("href");

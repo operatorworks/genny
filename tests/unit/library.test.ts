@@ -75,10 +75,10 @@ test("two roles can share one normalized and rotated file across restarts", asyn
 });
 
 test("refuses newer schema versions without rewriting them", () => {
-  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
-  store.db.exec("PRAGMA user_version=7");
-  expect(() => new Store(root)).toThrow(/Unsupported/);
   expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(7);
+  store.db.exec("PRAGMA user_version=8");
+  expect(() => new Store(root)).toThrow(/Unsupported/);
+  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(8);
 });
 
 test("failed database commit leaves an orphan that a later upload safely reuses", async () => {
@@ -622,4 +622,83 @@ test("image metadata belongs to the original and each destination reuses one ref
       .page("assets")
       .items.filter((x) => x.name === "Independent" && !x.archived),
   ).toHaveLength(3);
+});
+
+import { CreatePose, PoseChange } from "@genny/contracts";
+import { scratch } from "../../apps/web/src/poseDraft.js";
+import { placeObject } from "../../apps/web/src/poseObjects.js";
+
+test("schema 6 upgrades transactionally and failed DDL retains the previous database", () => {
+  store.db.exec("PRAGMA user_version=6");
+  expect(() => new Store(root)).toThrow(/already exists/);
+  expect(store.db.prepare("PRAGMA user_version").get()?.user_version).toBe(6);
+  store.db.exec("DROP TABLE saved_poses");
+  store.close();
+  store = new Store(root);
+  expect(store.poses()).toEqual([]);
+});
+test("saved scenes survive restart, retry, archive, restore and stale writes", () => {
+  const { scene } = scratch();
+  scene.objects = [placeObject(scene, "cube")!];
+  const input = CreatePose.parse({ id: randomUUID(), name: "Reach", scene });
+  expect(CreatePose.safeParse({ ...input, bindings: [] }).success).toBe(false);
+  expect(
+    CreatePose.safeParse({ ...input, scene: { ...scene, figures: [] } })
+      .success,
+  ).toBe(false);
+  expect(PoseChange.safeParse({ revision: 1 }).success).toBe(false);
+  const saved = store.createPose(input);
+  expect(store.createPose(input)).toEqual(saved);
+  expect(() => store.createPose({ ...input, name: "Duplicate" })).toThrow(
+    /already/,
+  );
+  store.close();
+  store = new Store(root);
+  expect(store.poses()).toEqual([saved]);
+  expect(
+    store.updatePose(saved.id, { revision: 1, archived: true }).revision,
+  ).toBe(2);
+  expect(() =>
+    store.updatePose(saved.id, { revision: 1, name: "Stale" }),
+  ).toThrow(/changed/);
+  expect(store.updatePose(saved.id, { revision: 2, archived: false })).toEqual({
+    ...saved,
+    revision: 3,
+  });
+});
+test("photo source must be active and match at scene write only", async () => {
+  const a = await saveAsset(
+    store,
+    await image().png().toBuffer(),
+    "Source",
+    "pose",
+  );
+  const input = CreatePose.parse({
+    id: randomUUID(),
+    name: "Photo",
+    scene: {
+      ...scratch().scene,
+      width: 12,
+      height: 16,
+      camera: { mode: "photo" },
+      photoCrop: { left: 0, top: 0, size: 12 },
+      origin: {
+        kind: "photo",
+        assetId: a.id,
+        hash: store.input(a.id).hash,
+        detectorRevision: "test",
+      },
+    },
+  });
+  expect(() =>
+    store.createPose({ ...input, scene: { ...input.scene, width: 13 } }),
+  ).toThrow(/original/);
+  store.createPose(input);
+  store.patchAsset(a.id, { archived: true });
+  expect(() =>
+    store.updatePose(input.id, { revision: 1, scene: input.scene }),
+  ).toThrow(/archived/);
+  expect(
+    store.updatePose(input.id, { revision: 1, name: "Still here" }).revision,
+  ).toBe(2);
 });

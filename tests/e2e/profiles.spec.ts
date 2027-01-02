@@ -41,7 +41,7 @@ test("a profile matches manual selections, allows outfit swaps and rejects stale
   expect(saved.ok()).toBeTruthy();
   const jacket = await saved.json();
   await page.goto("/#/library");
-  await page.getByRole("button", { name: "Manage references" }).click();
+  await page.getByRole("link", { name: "References", exact: true }).click();
   await page.getByText("Character profiles", { exact: true }).click();
   await page.getByLabel("Profile name").fill(name);
   await page.locator('select[name="character"]').selectOption(person.id);
@@ -50,7 +50,7 @@ test("a profile matches manual selections, allows outfit swaps and rejects stale
   await expect(
     page.locator("details .row").filter({ hasText: name }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Close" }).click();
+
   await page.getByRole("link", { name: "Create", exact: true }).click();
   const main = page.getByRole("textbox", { name: "Prompt", exact: true });
   const preset = page.getByRole("combobox", { name: "Character profile" });

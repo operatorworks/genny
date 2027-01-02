@@ -1,6 +1,7 @@
 import { StyleRow, type StyleControls } from "./StyleDialog.js";
 import { roleName, type Asset, type SavedPrompt } from "@genny/contracts";
 import { applyCharacterProfile } from "./draft.js";
+import type { PoseIntent } from "./SavedPoses.js";
 import { PoseEditor } from "./PoseEditor.js";
 import { PoseReview } from "./PoseReview.js";
 import {
@@ -18,6 +19,9 @@ import type { Generation, Editing } from "./useGeneration.js";
 import { modelName } from "./useGeneration.js";
 export function Composer({
   canLeavePose,
+  poseAssets,
+  remember,
+  refresh,
   poseEditor,
   setPoseEditor,
   edit,
@@ -33,8 +37,11 @@ export function Composer({
   field,
 }: {
   canLeavePose: React.RefObject<(() => boolean) | null>;
-  poseEditor?: { photo?: string };
-  setPoseEditor: (editor?: { photo?: string }) => void;
+  poseAssets: Asset[];
+  remember: (asset: Asset) => void;
+  refresh: () => Promise<void>;
+  poseEditor?: PoseIntent;
+  setPoseEditor: (editor?: PoseIntent) => void;
   edit: Editing;
   styles: StyleControls;
   add: (entry: Asset | SavedPrompt) => string;
@@ -204,7 +211,7 @@ export function Composer({
         )}
         {kind === "grid" && (
           <div className="row">
-            <button onClick={() => setPoseEditor({})}>
+            <button onClick={() => setPoseEditor({ kind: "current" })}>
               {draft.mapped ? "Edit pose" : "Pose"}
             </button>
             {draft.mapped && (
@@ -444,20 +451,31 @@ export function Composer({
       {generation.uncertain && (
         <p role="alert" className="recovery">
           The server did not confirm this batch. It may already exist.{" "}
-          <a href="#/library">Check recent results</a>{" "}
+          <a href="#/library?tab=results">Check recent results</a>{" "}
           <button onClick={generation.discard}>Discard pending request</button>
         </p>
       )}
       {poseEditor && (
         <PoseEditor
           canLeave={canLeavePose}
-          initialPhoto={poseEditor.photo}
-          value={draft.mapped}
-          assets={library.assets}
+          intent={poseEditor}
+          value={poseEditor.kind === "current" ? draft.mapped : undefined}
+          assets={poseAssets}
+          remember={remember}
+          refresh={refresh}
           close={() => setPoseEditor(undefined)}
-          reload={generation.reload}
           save={(mapped) => {
+            if (busy) return;
             if (
+              (kind !== "grid" ||
+                (draft.mapped && poseEditor.kind !== "current")) &&
+              !confirm(
+                "Replace this draft and pose assignments? Your main text will be kept.",
+              )
+            )
+              return;
+            if (
+              kind === "grid" &&
               !draft.mapped &&
               (count ||
                 draft.style ||
@@ -469,7 +487,9 @@ export function Composer({
             )
               return;
             update({
-              ...edit,
+              kind: "grid",
+              instruction: "",
+              overflow: edit.overflow,
               draft: {
                 model: turbo,
                 character: [],

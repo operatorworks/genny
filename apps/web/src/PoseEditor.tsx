@@ -6,7 +6,10 @@ import {
   type Asset,
 } from "@genny/contracts";
 import { useState, useRef, useEffect, useImperativeHandle } from "react";
-import { api } from "./api.js";
+import { PhotoPicker, posePhoto } from "./PhotoPicker.js";
+import { type PoseIntent, writePose, listPoses } from "./SavedPoses.js";
+import { CreatePose, DraftScene, Asset as AssetSchema } from "@genny/contracts";
+import { api, ApiError } from "./api.js";
 import { Dialog } from "./Dialog.js";
 import { PoseViews, colors } from "./PoseViews.js";
 import { FigureControls } from "./FigureControls.js";
@@ -29,47 +32,82 @@ function sourceId({ scene: { origin } }: PoseDraft) {
 }
 export function PoseEditor({
   canLeave,
-  initialPhoto,
+  intent,
+  remember,
+  refresh,
   value,
   assets,
   save,
   close,
-  reload,
 }: {
   canLeave: React.RefObject<(() => boolean) | null>;
-  initialPhoto?: string;
+  intent: PoseIntent;
+  remember: (a: Asset) => void;
+  refresh: () => Promise<void>;
   value?: Mapped;
   assets: Asset[];
   save: (m: Mapped) => void;
   close: () => void;
-  reload: () => void;
 }) {
   const [unreachable, limit] = useState(false),
     [anchor, place] = useState(0);
   const [collapsed, collapse] = useState(false);
-  const [initial] = useState(() => value ?? scratch());
+  const [initial] = useState<PoseDraft>(() =>
+    "pose" in intent
+      ? { scene: intent.pose.scene, bindings: [] }
+      : (value ?? scratch()),
+  );
+  const [saved, setSaved] = useState(
+    intent.kind === "edit" ? intent.pose : undefined,
+  );
+  const [title, name] = useState(saved?.name ?? "");
+  const [saving, writing] = useState(false),
+    [notice, notify] = useState(""),
+    [conflict, stale] = useState(false);
+  const createId = useRef(crypto.randomUUID());
+  const [picker, showPicker] = useState(false),
+    [restore, offer] = useState<Asset>(),
+    [retry, setRetry] = useState<Asset>();
+  const [refreshError, failedRefresh] = useState(false);
+  function reload() {
+    void refresh().then(
+      () => failedRefresh(false),
+      () => failedRefresh(true),
+    );
+  }
   const [history, set] = useState<History>({ now: initial, past: [] });
   const [selection, setSelection] = useState(
       initial.scene.figures[0]?.id ?? "",
     ),
-    [joint, choose] = useState(15);
+    [lastJoint, rememberJoint] = useState(15),
+    [body, setBody] = useState(false);
+  const joint = body ? -1 : lastJoint;
+  function choose(i: number) {
+    setBody(i === -1);
+    if (i >= 0) rememberJoint(i);
+  }
+  const shortcuts = useRef<((key: string, step: number) => boolean) | null>(
+    null,
+  );
   function select(id: string) {
     pickObject("");
     objectReport("");
     setSelection(id);
     limit(false);
   }
-  const [selectedPhoto, pick] = useState(initialPhoto ?? sourceId(initial));
+
   const sources = assets.filter((a) => a.role === "pose" && !a.archived);
   const available = (assetId: string) => sources.some((a) => a.id === assetId);
-  const photo = available(selectedPhoto) ? selectedPhoto : "";
-  const [warning, warn] = useState("");
+
+  const [sceneWarning, warn] = useState("");
   const [error, report] = useState(""),
     [busy, working] = useState(false),
     [extra, resolve] = useState<Extraction>();
+  const warning = extra ? extra.warnings.join(" ") : sceneWarning;
   const flush = useRef<Flush>(null);
   const [objectId, pickObject] = useState(""),
     [objectError, objectReport] = useState("");
+  const confirmed = useRef<PoseDraft>(undefined);
   const version = useRef(0);
   useEffect(
     () => () => {
@@ -79,6 +117,8 @@ export function PoseEditor({
   );
   const { now: m, past } = history,
     { scene: s, bindings } = m;
+  const selectedPhoto = sourceId(m);
+  const photo = available(selectedPhoto) ? selectedPhoto : "";
   const f = s.figures.find((x) => x.id === selection) ?? s.figures[0],
     id = f?.id ?? "",
     b = bindings.find((x) => x.figureId === id);
@@ -89,28 +129,36 @@ export function PoseEditor({
         a.id === bindings.find((x) => x.figureId === key)?.characterAssetId,
     );
   function canDiscard() {
-    return !past.length || confirm("Discard pose changes?");
+    if (saving) return false;
+    const dirty =
+      extra ||
+      objectError ||
+      title !== (saved?.name ?? "") ||
+      JSON.stringify(DraftScene.parse(s)) !==
+        JSON.stringify(DraftScene.parse(saved?.scene ?? initial.scene)) ||
+      JSON.stringify(bindings) !== JSON.stringify(initial.bindings);
+    return !dirty || confirm("Discard pose changes?");
   }
   useImperativeHandle(canLeave, () => canDiscard);
   function change(next: PoseDraft) {
-    if (busy || extra) return;
+    if (busy || saving || extra) return;
+    notify("");
     set((h) => transition(h, next));
   }
   function update(patch: SceneEdit) {
     change({ ...m, scene: editScene(s, patch) });
   }
-  function syncSource(next: PoseDraft) {
-    pickObject("");
-    objectReport("");
-    limit(false);
-    pick(sourceId(next));
+  function clearFeedback() {
+    offer(undefined);
+    setRetry(undefined);
     report("");
-    warn("");
     resolve(undefined);
   }
   function replace(next: PoseDraft) {
-    syncSource(next);
+    clearFeedback();
+    warn("");
     select(next.scene.figures[0]?.id ?? "");
+    notify("");
     set((h) => transition(h, next));
   }
   function importPhoto(result: Extraction) {
@@ -125,56 +173,163 @@ export function PoseEditor({
     )
       next.scene.photoCrop = s.photoCrop;
     replace(next);
+
     warn(warnings.join(" "));
   }
   function undo() {
     const previous = past[past.length - 1];
-    syncSource(previous);
+    clearFeedback();
+    warn("");
     select(
       previous.scene.figures.find((x) => x.id === id)?.id ??
         previous.scene.figures[0]?.id ??
         "",
     );
+    notify("");
     set({ now: previous, past: past.slice(0, -1) });
   }
   function discard() {
     return (
-      (!value && !past.length && !extra) ||
+      (!value &&
+        !past.length &&
+        !extra &&
+        !objectError &&
+        !("pose" in intent)) ||
       confirm("Discard current pose edits, objects and portrait assignments?")
     );
   }
-  async function extract(file?: File) {
-    if (!discard()) return;
+  useEffect(() => {
+    if (intent.kind === "photo") void extract(intent.asset, false, true);
+  }, []);
+  async function extract(
+    source: Asset | File,
+    restoring = false,
+    alreadyConfirmed = false,
+  ) {
+    if (saving || busy || (!alreadyConfirmed && !discard())) return;
+    confirmed.current = m;
     const token = ++version.current;
     working(true);
-    report("");
-    warn("");
-    resolve(undefined);
+    clearFeedback();
+    showPicker(false);
+    let resolved = false;
     try {
-      let assetId = photo;
-      if (file) {
-        const data = new FormData();
-        data.set("role", "pose");
-        data.set("name", file.name.slice(0, 120));
-        data.set("file", file);
-        const asset = await api<Asset>("assets", data);
-        if (token !== version.current) return;
-        assetId = asset.id;
-        pick(assetId);
+      const asset = await posePhoto(source, restoring);
+      if (token !== version.current) return;
+      const assetId = asset.id;
+      resolved = true;
+
+      setRetry(asset);
+      if (source instanceof File || source.role === "image") {
+        remember(asset);
         reload();
       }
       const result = Extraction.parse(
         await api("pose/extract", { assetId, expectedCount: s.expectedCount }),
       );
       if (token !== version.current) return;
+      if (result.origin.assetId !== assetId)
+        throw Error("Pose result does not match this photo.");
       if (result.candidates.length > 3) {
         resolve(result);
-        warn(result.warnings.join(" "));
       } else importPhoto(result);
     } catch (e) {
-      if (token === version.current) report((e as Error).message);
+      if (token !== version.current) return;
+      if (!resolved && !(source instanceof File)) {
+        if (e instanceof ApiError && e.status === 409 && e.code === "restore") {
+          offer(source);
+          return;
+        }
+        setRetry(source);
+      }
+      report(
+        e instanceof ApiError && e.code === "pose_busy"
+          ? "Finishing the previous photo. Retry shortly."
+          : (e as Error).message,
+      );
     } finally {
       if (token === version.current) working(false);
+    }
+  }
+  async function persist(copy = false) {
+    const scene = flush.current?.();
+    if (!scene) return;
+    const current = copy ? undefined : saved;
+    const input = CreatePose.safeParse({
+      id: current?.id ?? createId.current,
+      name: title,
+      scene,
+    });
+    if (!input.success) {
+      notify("Enter a pose name and match the number of figures to People.");
+      return;
+    }
+    writing(true);
+    notify("");
+    try {
+      const record = await writePose(
+        current
+          ? {
+              original: current,
+              change: { name: input.data.name, scene: input.data.scene },
+            }
+          : input.data,
+      );
+      setSaved(record);
+      name(record.name);
+      createId.current = crypto.randomUUID();
+      stale(false);
+      notify("Saved to Library. Portrait assignments stay in this editor.");
+    } catch (e) {
+      notify((e as Error).message);
+      const collided = e instanceof ApiError && e.code === "conflict";
+      if (collided && !current) createId.current = crypto.randomUUID();
+      stale(collided);
+    } finally {
+      writing(false);
+    }
+  }
+  async function reloadPose() {
+    if (
+      !saved ||
+      !confirm(
+        "Replace the editor and portrait assignments with the latest saved pose?",
+      )
+    )
+      return;
+    writing(true);
+    try {
+      const latest = (await listPoses()).find((p) => p.id === saved.id);
+      if (!latest) throw Error("Pose unavailable.");
+      replace({ scene: latest.scene, bindings: [] });
+      setSaved(latest);
+      name(latest.name);
+      stale(false);
+      notify("");
+    } catch (e) {
+      notify((e as Error).message);
+    } finally {
+      writing(false);
+    }
+  }
+  async function restoreSource() {
+    if (s.origin.kind !== "photo") return;
+    writing(true);
+    try {
+      const asset = AssetSchema.parse(
+        await api(
+          "assets/" + s.origin.assetId,
+          { archived: false },
+          undefined,
+          "PATCH",
+        ),
+      );
+      remember(asset);
+      reload();
+    } catch (e) {
+      notify((e as Error).message);
+    } finally {
+      writing(false);
     }
   }
   function bind(key: string, asset: string) {
@@ -208,14 +363,32 @@ export function PoseEditor({
       {selectedPhoto && !photo && (
         <p role="alert">
           Pose photo unavailable.{" "}
+          {assets.some(
+            (a) => a.id === sourceId(m) && a.archived && a.role === "pose",
+          ) && (
+            <button
+              disabled={saving || busy}
+              onClick={() => void restoreSource()}
+            >
+              Restore original photo
+            </button>
+          )}
           <button onClick={reload}>Refresh library</button>
         </p>
       )}
-      <fieldset disabled={busy}>
+      {refreshError && (
+        <p role="alert">
+          Library refresh failed.{" "}
+          <button onClick={reload}>Refresh library</button>
+        </p>
+      )}
+      <fieldset disabled={busy || saving}>
         <div className="pose-controls">
           <button
             onClick={() => {
-              if (discard()) replace(scratch());
+              if (discard()) {
+                replace(scratch());
+              }
             }}
           >
             Start blank
@@ -234,26 +407,35 @@ export function PoseEditor({
               ))}
             </select>
           </label>
-          <label>
-            Pose photo
-            <select
-              value={photo}
-              onChange={(e) => {
-                pick(e.target.value);
-                report("");
-              }}
-            >
-              <option value="">Choose photo</option>
-              {sources.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button disabled={!photo} onClick={() => void extract()}>
-            {error ? "Retry" : "Extract pose"}
+          <button aria-expanded={picker} onClick={() => showPicker(!picker)}>
+            From photo…
           </button>
+          {error && retry && retry.id !== photo && (
+            <span aria-label="Retry photo" data-id={retry.id}>
+              Retry photo · {retry.name}
+            </span>
+          )}
+          {photo && (
+            <span aria-label="Pose photo" data-id={photo}>
+              {sources.find((a) => a.id === photo)?.name}
+            </span>
+          )}
+          {error && retry ? (
+            <button
+              onClick={() =>
+                void extract(retry, false, confirmed.current === m)
+              }
+            >
+              Retry
+            </button>
+          ) : (
+            <button
+              disabled={!photo}
+              onClick={() => void extract(sources.find((a) => a.id === photo)!)}
+            >
+              Extract pose
+            </button>
+          )}
           <label>
             Upload pose
             <input
@@ -267,6 +449,22 @@ export function PoseEditor({
             />
           </label>
         </div>
+        {picker && (
+          <PhotoPicker assets={assets} choose={(a) => void extract(a)} />
+        )}
+        {restore && (
+          <p role="alert">
+            The pose photo was archived.{" "}
+            <button
+              onClick={() =>
+                void extract(restore, true, confirmed.current === m)
+              }
+            >
+              Restore and extract
+            </button>{" "}
+            <button onClick={() => offer(undefined)}>Cancel</button>
+          </p>
+        )}
       </fieldset>
       {busy && (
         <p role="status">
@@ -274,6 +472,7 @@ export function PoseEditor({
           <button
             onClick={() => {
               version.current++;
+              setRetry(undefined);
               working(false);
             }}
           >
@@ -283,9 +482,9 @@ export function PoseEditor({
       )}
       {error && <p role="status">{error}</p>}
       {warning && <p role="status">{warning}</p>}
-      {extra && (
+      {extra && !busy && (
         <div className="row">
-          <button onClick={() => syncSource(m)}>Keep previous pose</button>
+          <button onClick={() => clearFeedback()}>Keep previous pose</button>
           {extra.candidates.map((c, i) => (
             <button
               key={c.id}
@@ -313,10 +512,32 @@ export function PoseEditor({
         {collapsed ? "Show controls" : "Hide controls"}
       </button>
       <fieldset
+        onKeyDown={(e) => {
+          if (
+            busy ||
+            saving ||
+            extra ||
+            e.defaultPrevented ||
+            (e.target as Element).closest(
+              "input,textarea,select,[contenteditable],.solid-controls",
+            )
+          )
+            return;
+          const key = e.key.toLowerCase();
+          if ((e.metaKey || e.ctrlKey) && key === "z" && !e.shiftKey) {
+            if (past.length) undo();
+          } else if (e.metaKey || e.ctrlKey || e.altKey) return;
+          else if (key === "m") {
+            if (!e.repeat) setBody(!body);
+          } else if (!f || !shortcuts.current?.(key, e.shiftKey ? 8 : 1))
+            return;
+          e.preventDefault();
+        }}
         className={collapsed ? "pose-layout collapsed" : "pose-layout"}
-        disabled={busy || !!extra}
+        disabled={busy || saving || !!extra}
       >
         <PoseViews
+          lastJoint={lastJoint}
           objectId={objectId}
           flush={() => (flush.current ? flush.current() : s)}
           objectReport={objectReport}
@@ -406,6 +627,7 @@ export function PoseEditor({
                 </button>
               </div>
               <FigureControls
+                shortcuts={shortcuts}
                 f={f}
                 scene={s}
                 joint={joint}
@@ -488,6 +710,31 @@ export function PoseEditor({
               )}
             </>
           )}
+          <label>
+            Pose name
+            <input
+              maxLength={120}
+              value={title}
+              onChange={(e) => {
+                name(e.target.value);
+                notify("");
+              }}
+            />
+          </label>
+          <div className="row">
+            <button onClick={() => void persist()}>
+              {saved ? "Update saved pose" : "Save to Library"}
+            </button>
+            {(saved || conflict) && (
+              <button onClick={() => void persist(true)}>Save as copy</button>
+            )}
+            {conflict && saved && (
+              <button onClick={() => void reloadPose()}>
+                Reload saved pose
+              </button>
+            )}
+          </div>
+          {notice && <p role="status">{notice}</p>}
           {issue && <small role="status">{issue}</small>}
           <button
             className="primary"
