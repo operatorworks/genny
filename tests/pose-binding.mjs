@@ -14,7 +14,7 @@ import {
   Command,
   Preview,
   QualifiedProfile,
-  turbo,
+  base,
   hash,
   id,
 } from "@genny/contracts";
@@ -233,7 +233,7 @@ export async function openTrial(env, transport = fetch) {
     (await api("profiles")).find((p) => p.id === spec.profileId),
   );
   assert(
-    profile.model === turbo &&
+    profile.model === base &&
       profile.action === "edit" &&
       profile.count === 1 &&
       profile.available &&
@@ -428,7 +428,7 @@ export async function runAssignments(session, cases, dir) {
       records[i],
       board.preparedHash,
       ({ snapshot: s }) => {
-        assert.equal(s.draft.model, turbo);
+        assert.equal(s.draft.model, base);
         assert.deepEqual(s.settings, spec.settings);
         assert.deepEqual(s.inputs, [board]);
         assert.deepEqual(s.draft.mapped, payload.command.draft.mapped);

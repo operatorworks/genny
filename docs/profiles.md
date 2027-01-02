@@ -40,12 +40,6 @@ Use one stable UUID per action and exact input count. Count zero means generate.
 
 Provision one existing writable `gpuLock` for all cooperating consumers. Creating the shared `pause` file or any state's `admissions-suspended` blocks dispatch. Keep state, runtime, evidence and qualification files at their pinned paths. Change installations only while drained. Replace configuration atomically. Discovery refreshes on demand after 60 seconds and before every launch. A changed revision requires a fresh recipe preview. A model fault suspends its other roots for at least 60 seconds.
 
-## Optional Turbo evaluation
-
-Omit Turbo entries outside scheduled private evaluation. Add `turboModelRoot` at the top level and use separate roots for `qwen-image-21-turbo-heretic`. Add a profile only for an independently accepted action. Each needs a UTC `windowEnds` timestamp such as `2026-01-01T12:00:00Z`. Install it at the start of the approved window and allow time to drain. The text service must remain masked and inactive.
-
-For each action, set `evidenceHash` to the accepted report digest in `qualified-images/qwen-image-21-turbo-heretic-<action>.json`. Verify it against the actual `<evidence>/<UUID>/cold.json`. For count 1, set `source` to an object with `width` and `height` matching the two integers in `control.frames[0].dimensions`. Omit `source` for count 0. The fitted PNG must fit the accepted frame length. A parent consumes the only edit input.
-
 ## Prompt reference images
 
 Set the optional top-level `visionRoot` to the local directory for `huihui-ai/Huihui-Qwen3-VL-4B-Instruct-abliterated` at revision `ce72a7c22aacb493fb94478de3bfbe834c61844a`. Include the tokenizer, Jinja chat template, processor configs, weight index and both safetensors shards. Verify all files against the archived manifest before enabling the model. The shard SHA-256 values are
@@ -87,7 +81,7 @@ Use Python 3.11 or later for this command. Lock down the directory before starti
 | Role | Candidate representation | Decision pending evidence |
 | --- | --- | --- |
 | Character | Photo | Hold for identity and donor-conflict trials |
-| Pose | One prepared composite | Turbo Heretic count 1 edit only. Check the [binding trial](heretic-binding.md) |
+| Pose | One prepared composite | Qwen count 1 edit only. Check the [binding trial](heretic-binding.md) |
 | Scene | Photo | Hold for setting and background leakage |
 | General | Whole-image text | Hold for comparison with manual intent |
 | Outfit | Text and isolated photo | Hold both for cut, pattern and identity |

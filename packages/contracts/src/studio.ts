@@ -11,9 +11,8 @@ export const libraryRoles = [
 ] as const;
 export const Role = z.enum(libraryRoles);
 export type Role = z.infer<typeof Role>;
-export const base = "qwen-image-21",
-  turbo = "qwen-image-21-turbo-heretic";
-export const Model = z.enum([base, turbo]);
+export const base = "qwen-image-21";
+export const Model = z.literal(base);
 export const id = z.uuid(),
   name = z.string().trim().min(1).max(120),
   hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -146,8 +145,7 @@ export const RecipeDraft = z
   .refine(
     (d) =>
       !d.mapped ||
-      (d.model === turbo &&
-        !d.style &&
+      (!d.style &&
         !d.directives &&
         !d.savedPromptIds.length &&
         roles.every((r) => !d[r]?.length)),
@@ -244,7 +242,6 @@ export const RecipeSnapshot = z
     if (
       s.region &&
       (m ||
-        s.draft.model !== turbo ||
         s.inputs.length !== 1 ||
         b.kind !== "asset" ||
         b.asset.role !== "output" ||

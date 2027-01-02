@@ -84,22 +84,13 @@ export async function prepare(
   bytes: Buffer,
   profile: Profile,
 ): Promise<Buffer> {
-  const fit = profile.source;
   try {
     const image = sharp(bytes, {
       limitInputPixels: 25_000_000,
       failOn: "warning",
     });
-    const { format, width, height, pages } = await image.metadata();
+    const { format, pages } = await image.metadata();
     if (format !== "png" || (pages ?? 1) !== 1) throw Error();
-    if (fit && (width !== fit.width || height !== fit.height)) {
-      const { data, info } = await image
-        .resize({ ...fit, fit: "contain", background: "#ffffff" })
-        .png()
-        .toBuffer({ resolveWithObject: true });
-      if (info.width !== fit.width || info.height !== fit.height) throw Error();
-      bytes = data;
-    }
   } catch {
     throw new Problem(
       422,

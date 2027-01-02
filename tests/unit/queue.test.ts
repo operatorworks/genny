@@ -417,15 +417,8 @@ test("person details follow the photo through parent variations and frozen rerol
 });
 import { solid } from "../fixtures/solid.js";
 import { scene, portraits } from "../fixtures/scene.js";
-import { EditProfiles } from "../fixtures/profiles.js";
-import { turbo } from "@genny/contracts";
 test("a rename invalidates approval without changing the rendered bytes", async () => {
-  const q = new Queue(
-    store,
-    new EditProfiles(makeConfig(root)),
-    () => {},
-    fatal,
-  );
+  const q = new Queue(store, new Profiles(makeConfig(root)), () => {}, fatal);
   const layout = scene(512, 512, 1),
     o = solid();
   layout.objects = [o];
@@ -441,7 +434,7 @@ test("a rename invalidates approval without changing the rendered bytes", async 
   };
   const request: Command = {
     kind: "grid",
-    draft: { ...command.draft, model: turbo, mapped },
+    draft: { ...command.draft, mapped },
   };
   const a = await q.preview(request);
   o.label = o.parts[0].name = "new name";

@@ -24,12 +24,7 @@ import {
   type History,
 } from "../../apps/web/src/poseDraft.js";
 import { generation } from "../../apps/web/src/useGeneration.js";
-import {
-  FigureRig,
-  turbo,
-  base,
-  type QualifiedProfile,
-} from "@genny/contracts";
+import { FigureRig, base, type QualifiedProfile } from "@genny/contracts";
 test("places a new mannequin within the scene at a boundary camera", () => {
   const { scene } = scratch();
   scene.camera = {
@@ -61,7 +56,7 @@ test.each([2, 3])("binding and approval profile for %i people", (n) => {
   const restored = assign(swapped, first.figureId, first.characterAssetId);
   expect(equivalent(m, restored)).toBe(true);
   const draft = {
-    model: turbo as typeof turbo,
+    model: base as typeof base,
     character: [],
     scene: [],
     freeText: "",
@@ -69,10 +64,9 @@ test.each([2, 3])("binding and approval profile for %i people", (n) => {
     mapped: m,
   };
   for (const [model, count, available] of [
-    [turbo, 1, true],
-    [turbo, 0, true],
-    [turbo, 1, false],
     [base, 1, true],
+    [base, 0, true],
+    [base, 1, false],
   ] as const) {
     const g = generation(
       { kind: "grid", draft, instruction: "" },
@@ -87,8 +81,7 @@ test.each([2, 3])("binding and approval profile for %i people", (n) => {
       [],
     );
     expect(g.total).toBe(1);
-    expect(g.switchToBase).toBe(false);
-    expect(!!g.command).toBe(model === turbo && count === 1 && available);
+    expect(!!g.command).toBe(count === 1 && available);
   }
 });
 test("drag beyond the shot, layer along the shot ray, and undo empty drafts", () => {

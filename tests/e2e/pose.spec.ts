@@ -1,6 +1,6 @@
 import { origin } from "../fixtureOrigin.js";
 import { expect, test } from "@playwright/test";
-import { Batch, type Asset } from "@genny/contracts";
+import { base, Batch, type Asset } from "@genny/contracts";
 import { createHash } from "node:crypto";
 import { projectScene } from "@genny/pose3d";
 import { portraits } from "../fixtures/scene.js";
@@ -100,6 +100,8 @@ test("pose assignments, review invalidation, approved frame and Repeat", async (
   await click("Generate pose (1)");
   const batch = Batch.parse(await (await submit).json());
   expect(batch.slots).toHaveLength(1);
+  expect(batch.snapshot.draft.model).toBe(base);
+  expect(batch.snapshot.settings.steps).toBe(25);
   expect(batch.snapshot.inputs[0].kind).toBe("board");
   await expect(page.locator(".photo")).toHaveCount(1, { timeout: 15000 });
   await click("Result options");

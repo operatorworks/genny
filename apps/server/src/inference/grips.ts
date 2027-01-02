@@ -6,7 +6,7 @@ import {
   gripCropSize,
   gripRadius,
   Command,
-  turbo,
+  base,
   type RecipeSnapshot,
 } from "@genny/contracts";
 import { digest, Problem } from "../common.js";
@@ -99,7 +99,6 @@ export async function planGripEdits(
     !characters ||
     board?.kind !== "board" ||
     board.renderer !== BOARD_RENDERER ||
-    draft.model !== turbo ||
     snapshot.settings.width !== 512 ||
     snapshot.settings.height !== 512
   )
@@ -197,7 +196,7 @@ export async function planGripEdits(
       },
       instruction,
       draft: {
-        model: turbo,
+        model: base,
         character: [],
         scene: [],
         savedPromptIds: [],

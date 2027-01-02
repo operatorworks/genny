@@ -4,13 +4,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, vi } from "vitest";
-import { Batch, Command, Preview, turbo } from "@genny/contracts";
+import { Batch, Command, Preview, base } from "@genny/contracts";
 import { Store } from "../../apps/server/src/store.js";
 import { Queue } from "../../apps/server/src/queue.js";
 import { routes } from "../../apps/server/src/routes.js";
 import { events } from "../../apps/server/src/events.js";
 import { saveAsset } from "../../apps/server/src/assets.js";
-import { EditProfiles, makeConfig } from "../fixtures/profiles.js";
+import { Profiles } from "../../apps/server/src/inference/profiles.js";
+import { makeConfig } from "../fixtures/profiles.js";
 import { scene, portraits, clasp } from "../fixtures/scene.js";
 
 test.each([2, 3])(
@@ -18,7 +19,7 @@ test.each([2, 3])(
   async (count) => {
     const root = mkdtempSync(join(tmpdir(), "mapped-"));
     const store = new Store(root),
-      profiles = new EditProfiles(makeConfig(root));
+      profiles = new Profiles(makeConfig(root));
     const q = new Queue(
       store,
       profiles,
@@ -53,7 +54,7 @@ test.each([2, 3])(
       const command = {
         kind: "grid",
         draft: {
-          model: turbo,
+          model: base,
           character: [],
 
           scene: [],
@@ -116,7 +117,7 @@ test.each([2, 3])(
         photoScene.width = 60;
         expect((await preview()).statusCode).toBe(409);
       }
-      const profile = await profiles.select(turbo, 1);
+      const profile = await profiles.select(base, 1);
       const selection = vi.spyOn(profiles, "select");
       selection.mockResolvedValueOnce({ ...profile, count: 0 });
       expect((await post("preview", command)).statusCode).toBe(409);
@@ -190,7 +191,7 @@ test.each([2, 3])(
       expect(
         JSON.parse(readFileSync(join(root, "jobs.jsonl"), "utf8")),
       ).toMatchObject({
-        model: turbo,
+        model: base,
         action: "edit",
         hashes: [p.mapped!.preparedHash],
         prompt: p.effectivePrompts[0],

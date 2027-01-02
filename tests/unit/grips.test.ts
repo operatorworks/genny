@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import sharp from "sharp";
-import { turbo, type RecipeSnapshot } from "@genny/contracts";
+import { base, type RecipeSnapshot } from "@genny/contracts";
 import { digest } from "../../apps/server/src/common.js";
 import { planGripEdits } from "../../apps/server/src/inference/grips.js";
 import { renderBoard } from "../../apps/server/src/inference/board.js";
@@ -61,7 +61,7 @@ async function fixture(button = false) {
   }));
   const snapshot = {
     inputs: [board],
-    draft: { model: turbo, mapped: { scene: layout, bindings } },
+    draft: { mapped: { scene: layout, bindings } },
     settings: { width: 512, height: 512 },
     characters,
   } as RecipeSnapshot;

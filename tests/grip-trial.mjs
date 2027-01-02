@@ -15,7 +15,7 @@ import {
   directory,
   shuffle,
   gradeArm,
-} from "./heretic-binding.mjs";
+} from "./pose-binding.mjs";
 import { privateFixture, read, write } from "./benchmark/protocol.mjs";
 
 const sha = (b) => createHash("sha256").update(b).digest("hex");

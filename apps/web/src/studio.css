@@ -687,10 +687,6 @@ dialog > header {
     display: none;
   }
 }
-.switch-model {
-  width: 100%;
-  margin-bottom: 8px;
-}
 .stage .strip span {
   display: block;
   line-height: 1.15;

@@ -54,9 +54,6 @@ test("compose, recover, reroll and branch without changing ancestors", async ({
   }
 
   await page.getByRole("link", { name: "Create", exact: true }).click();
-  const model = page.getByLabel("Model");
-  await expect(model.locator("option").nth(1)).toBeDisabled();
-  await model.selectOption({ index: 0 });
   async function history() {
     const data: Page<Batch> = await (
       await request.get("/api/v1/batches")
@@ -260,14 +257,12 @@ test("reconnect after gateway error, edit long prompt and retry a failed tile", 
   expect(latest.slots.map((s) => s.attempts.length)).toEqual([2, 1, 1, 1]);
   expect(drops).toBe(2);
 });
-test("generate with Turbo, vary and refine the same result with base Qwen", async ({
+test("generate with Qwen, vary and refine the same result with base Qwen", async ({
   page,
   request,
 }) => {
   await page.goto("/");
-  const model = page.getByLabel("Model");
-  const base = "qwen-image-21",
-    turbo = "qwen-image-21-turbo-heretic";
+  const base = "qwen-image-21";
   async function generate(count: number) {
     const posted = page.waitForResponse(
       (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
@@ -286,13 +281,12 @@ test("generate with Turbo, vary and refine the same result with base Qwen", asyn
     await expect(page.locator(".photo")).toHaveCount(count);
     return read();
   }
-  await model.selectOption(turbo);
   await page
     .getByLabel("Prompt", { exact: true })
     .fill("Tiny robot among wildflowers");
   const original = await generate(4);
-  expect(original.snapshot.settings.steps).toBe(8);
-  expect(original.snapshot.draft.model).toBe(turbo);
+  expect(original.snapshot.settings.steps).toBe(25);
+  expect(original.snapshot.draft.model).toBe(base);
   const parent = original.slots[1].outputId;
   const bytes = await (
     await request.get("/api/v1/assets/" + parent + "/image")
@@ -308,7 +302,6 @@ test("generate with Turbo, vary and refine the same result with base Qwen", asyn
         exact: true,
       })
       .click();
-    await model.selectOption(base);
     if (count === 1)
       await page
         .getByLabel("Change instruction")
@@ -439,7 +432,7 @@ test("turn a prompt reference into an edited reusable prompt", async ({
   );
 });
 
-test("extract only a corrected style and keep it through prompt and model changes", async ({
+test("extract only a corrected style and keep it through prompt changes", async ({
   page,
 }, info) => {
   const name = "Style " + info.project.name + ".png";
@@ -477,7 +470,6 @@ test("extract only a corrected style and keep it through prompt and model change
   expect(writes).toEqual([]);
   await expect(main).toHaveValue("A lighthouse");
   await main.fill("A sailboat");
-  await page.getByLabel("Model").selectOption({ index: 1 });
   const post = page.waitForResponse(
     (r) => r.url().endsWith("/batches") && r.request().method() === "POST",
   );

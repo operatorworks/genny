@@ -4,7 +4,7 @@
 
 Use the approved SSH alias only for administration. Check Linux aarch64, GB10, free storage, the pinned Node and npm versions with `uname -sm`, `nvidia-smi`, `df -h`, `node -v` and `npm -v`. On the host build the checked release with `npm ci && npm run build` and verify `node --input-type=module -e "import 'sharp'; import 'node:sqlite'"`. Switchboard is packed from b13f1fbcf1a2f220620c14e19c0d3f36ccb16216. In the separate Spark checkout at 94532f543eac3dfb26c422f33212a6f48c6bd6d9 run `python3 -BS -m unittest discover -s spark/worker`. Leave Crew services untouched.
 
-Schedule exclusive inference time before any probe. Verify manifests, isolated runtime, shared lease, memory threshold and disk with the operator. Configure [profiles](profiles.md). With the matching Spark environment and dedicated state and evidence pair for each N, run `OP_SPARK_E2E=1 python3 spark/runtime/qualify.py --model qwen-image-21` for generate in root 1. Repeat with N ordered `--input FILE` arguments for N from 1 to 10 in their respective roots. Inspect outputs and describe results. Never overwrite a count with another. Leave Turbo absent unless separately accepted per upstream README.
+Schedule exclusive inference time before any probe. Verify manifests, isolated runtime, shared lease, memory threshold and disk with the operator. Configure [profiles](profiles.md). With the matching Spark environment and dedicated state and evidence pair for each N, run `OP_SPARK_E2E=1 python3 spark/runtime/qualify.py --model qwen-image-21` for generate in root 1. Repeat with N ordered `--input FILE` arguments for N from 1 to 10 in their respective roots. Inspect outputs and describe results. Never overwrite a count with another.
 
 ## Service
 
@@ -16,7 +16,7 @@ The proxy must authenticate every request, reject other principals, strip all cl
 
 On a disposable Linux user account with systemd and the built release run `bash tests/systemd.sh`. It kills a service and separately exercises the watchdog while a detached process holds a fake lease. Require both drills to pass before live use. After a crash inspect interrupted attempts and quarantined job directories privately. Retry only after checking the cgroup is empty.
 
-For private live testing use a disposable owner library. Set GENNY_FIXTURES to a JSON object containing ordered arrays of asset UUIDs for character (4), scene (3), outfit (1) and object (1). Set GENNY_COOKIE privately to the short-lived authenticated proxy cookie, GENNY_ORIGIN and GENNY_DATA locally on the host. Run `OP_SPARK_E2E=1 node tests/live.mjs` during the approved window. Repeat with GENNY_TURBO=1 only for separately enabled evaluation actions. Record reported revision, elapsed times, sampled peak data usage and human verdict for each batch. Inspect identity, posture, scene, meaningful diversity, parent preservation, requested change and acceptable latency. Stop release for lost roles, duplicates, unusable latency or any failed isolation or recovery check. Revisit seed strategy if diversity fails.
+For private live testing use a disposable owner library. Set GENNY_FIXTURES to a JSON object containing ordered arrays of asset UUIDs for character (4), scene (3), outfit (1) and object (1). Set GENNY_COOKIE privately to the short-lived authenticated proxy cookie, GENNY_ORIGIN and GENNY_DATA locally on the host. Run `OP_SPARK_E2E=1 node tests/live.mjs` during the approved window. Record reported revision, elapsed times, sampled peak data usage and human verdict for each batch. Inspect identity, posture, scene, meaningful diversity, parent preservation, requested change and acceptable latency. Stop release for lost roles, duplicates, unusable latency or any failed isolation or recovery check. Revisit seed strategy if diversity fails.
 
 ## Restore and rollback
 
@@ -47,7 +47,7 @@ One pair of independent 512 × 512 text-to-image prompts ran under a single excl
 | Qwen Image 2.1, 25 steps | 88.2 s | 99.0 s | 45.47 GiB |
 | Turbo Heretic, 8 steps | 68.2 s | 43.87 s | 45.49 GiB |
 
-These are single samples. Earlier paired runs hit swap pressure, and the host nearly exhausted swap even with swap disabled for the benchmark workers. Three independent generations would exceed the 35 GiB reserve at the observed working sets. Production keeps one worker, half the two demonstrated concurrent workers. The pinned per-image launcher takes an exclusive lock. To use two Turbo workers in production, qualify a paired launcher that holds that same lease for both children and their cleanup. Do not replace the shared lock with separate lock files.
+These are single samples. Earlier paired runs hit swap pressure, and the host nearly exhausted swap even with swap disabled for the benchmark workers. Three independent generations would exceed the 35 GiB reserve at the observed working sets. Production keeps one worker, half the two demonstrated concurrent workers. The pinned per-image launcher takes an exclusive lock. Do not replace the shared lock with separate lock files.
 
 ### Offline pose extraction
 

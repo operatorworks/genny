@@ -41,9 +41,9 @@ export function Strip({
   );
 }
 export function metadata(batch: Batch) {
-  const { settings, draft } = batch.snapshot;
+  const { settings } = batch.snapshot;
   return [
-    modelName(draft.model),
+    modelName,
     settings.width + " × " + settings.height,
     settings.steps + " steps",
     batch.status,
