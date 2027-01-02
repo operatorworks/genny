@@ -184,7 +184,8 @@ export function PoseEditor({
   }
   function undo() {
     const previous = past[past.length - 1];
-    setFitting(previous.scene.origin.kind === "photo");
+    if (sourceId(previous) !== selectedPhoto)
+      setFitting(previous.scene.origin.kind === "photo");
     clearFeedback();
     warn("");
     select(

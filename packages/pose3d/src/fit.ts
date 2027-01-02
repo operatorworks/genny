@@ -366,8 +366,10 @@ export function fitRig(
   const points = skeleton(rig).p;
   const pins = new Map<number, V>();
   for (const { i, ray } of samples) {
-    if (articulated.includes(i) && points[i][2] < -near)
-      pins.set(i, mul(ray, -points[i][2]));
+    if (points[i][2] >= -near) continue;
+    const target = mul(ray, -points[i][2]);
+    if (i === 0) pins.set(neck, add(points[neck], sub(target, points[0])));
+    else if (articulated.includes(i)) pins.set(i, target);
   }
   if (pins.size) {
     const fitted = fitPins(rig, pins).rig;
@@ -379,6 +381,29 @@ export function fitRig(
 
 export type PhotoPin = { i: number; x: number; y: number };
 export const pinOrder = [11, 12, 23, 24, 0, 15, 16, 27, 28, 13, 14, 25, 26];
+
+// With no detector or previous edits to supply facing, align the template
+// to the marked torso before extrapolating the head and limbs.
+function orientMannequin(rig: FigureRig, pins: PhotoPin[]) {
+  if (rig.slots.some((s) => s.provenance !== "estimated")) return rig;
+  const at = (i: number) => pins.find((p) => p.i === i);
+  const a = at(11),
+    b = at(12),
+    c = at(23),
+    d = at(24);
+  if (!a || !b || !c || !d) return rig;
+  const upX = a.x + b.x - c.x - d.x,
+    upY = c.y + d.y - a.y - b.y;
+  if (Math.hypot(upX, upY) < 1e-6) return rig;
+  const leftX = a.x - b.x + c.x - d.x,
+    leftY = b.y - a.y + d.y - c.y;
+  const back = leftX * upY - leftY * upX < 0;
+  const roll = axis([0, 0, 1], Math.atan2(-upX, upY));
+  return {
+    ...rig,
+    orientation: compose(roll, axis([0, 1, 0], back ? Math.PI : 0)),
+  };
+}
 
 // Work in the uncropped photo. Estimate apparent size from the median
 // pairwise ratio, keeping the detector's relative depth between joints.
@@ -398,12 +423,24 @@ export function guidePhoto(
     },
     size,
   );
+  rig = orientMannequin(rig, pins);
   const points = skeleton(rig).p;
   const pixels = points.map(view.screen);
   if (!pins.length) return { rig, pixels, missed: [] };
+  // Corrections from earlier sessions are anchors too. A new mark for
+  // the same joint supersedes the old one.
+  const priorPins = pinOrder
+    .filter(
+      (i) =>
+        rig.slots[i].provenance === "edited" &&
+        !pixels[i].clipped &&
+        !pins.some((p) => p.i === i),
+    )
+    .map((i) => ({ i, x: pixels[i].x, y: pixels[i].y }));
+  const anchors = [...pins, ...priorPins];
   const ratios: number[] = [];
-  for (const [k, a] of pins.entries())
-    for (const b of pins.slice(k + 1)) {
+  for (const [k, a] of anchors.entries())
+    for (const b of anchors.slice(k + 1)) {
       const u = pixels[a.i],
         v = pixels[b.i];
       const prior = Math.hypot(u.x - v.x, u.y - v.y);
@@ -419,13 +456,13 @@ export function guidePhoto(
   const targets = new Map<number, V>();
   for (const i of pinOrder) {
     const p = pixels[i],
-      pin = pins.find((a) => a.i === i);
+      pin = anchors.find((a) => a.i === i);
     // Interpolate local corrections. Reliable unmarked detections can
     // resist distant corrections more than missing joints on a mannequin.
     let x = 0,
       y = 0,
       total = 0;
-    for (const a of pins) {
+    for (const a of anchors) {
       const origin = pixels[a.i];
       const dx = (p.x - origin.x) * scale,
         dy = (p.y - origin.y) * scale;
@@ -435,20 +472,32 @@ export function guidePhoto(
       y += w * (a.y + dy);
     }
     const slot = rig.slots[i];
-    const keep = slot.provenance === "detected" ? slot.confidence * 0.8 : 0;
+    const obs = slot.observation;
+    const measured =
+      slot.provenance === "detected" &&
+      obs &&
+      obs.confidence >= 0.5 &&
+      Math.abs(obs.x) < 2 &&
+      Math.abs(obs.y) < 2
+        ? obs
+        : undefined;
+    const keep = measured ? measured.confidence * 0.8 : 0;
     const depth = clamp(p.depth + depthShift, near, far);
     const v = view.world(
-      pin?.x ?? p.x * keep + (x / total) * (1 - keep),
-      pin?.y ?? p.y * keep + (y / total) * (1 - keep),
+      pin?.x ?? (measured?.x ?? 0) * width * keep + (x / total) * (1 - keep),
+      pin?.y ?? (measured?.y ?? 0) * height * keep + (y / total) * (1 - keep),
       depth,
     );
     if (i === 0) targets.set(neck, add(points[neck], sub(v, points[0])));
     else targets.set(i, v);
   }
   const fitted = fitPins(rig, targets).rig;
-  for (const { i } of pins) fitted.slots[i].provenance = "edited";
+  for (const { i } of pins) {
+    fitted.slots[i].provenance = "edited";
+    for (let j = i; j < 33; j = parents[j]) fitted.slots[j].hidden = false;
+  }
   const result = landmarks(fitted).map(view.screen);
-  const missed = pins.filter(
+  const missed = anchors.filter(
     ({ i, x, y }) =>
       Math.hypot(result[i].x - x, result[i].y - y) > size * 0.005,
   );

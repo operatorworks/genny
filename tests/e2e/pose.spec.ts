@@ -371,6 +371,9 @@ test("photo-first recovery, crop, offscreen edits and custom framing survive rev
     else await board.click({ position });
   };
   await pin(0.64, 0.28);
+  await pin(0.63, 0.28);
+  await expect(board.locator("[data-pin]")).toHaveCount(2);
+  await click("Remove last");
   await pin(0.36, 0.28);
   await pin(0.6, 0.56);
   await pin(0.4, 0.56);
@@ -380,6 +383,12 @@ test("photo-first recovery, crop, offscreen edits and custom framing survive rev
   await expect(shot.locator('[data-joint="23"]')).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Fit joints", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await click("Pose joints");
+  await shot.locator('[data-joint="23"]').press("ArrowDown");
+  await click("Undo");
+  await expect(
+    page.getByRole("button", { name: "Pose joints", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await click("Undo");
   await click("Mark joints on photo");

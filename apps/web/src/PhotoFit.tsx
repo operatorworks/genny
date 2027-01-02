@@ -22,7 +22,12 @@ export function PhotoFit({
   const [pins, set] = useState<PhotoPin[]>([]);
   const [joint, choose] = useState(pinOrder[0]);
   const [preview, show] = useState<PhotoPin>();
-  const pointer = useRef<number | null>(null);
+  const pointer = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    hit: number;
+  } | null>(null);
   const replace = (p: PhotoPin) => [...pins.filter((a) => a.i !== p.i), p];
   const active = preview ? replace(preview) : pins;
   const { rig, pixels, missed } = guidePhoto(figure.rig, width, height, active);
@@ -32,6 +37,17 @@ export function PhotoFit({
       e.currentTarget.getScreenCTM()!.inverse(),
     );
     return { i, x: clamp(p.x, 0, width), y: clamp(p.y, 0, height) };
+  }
+  function dragPoint(e: React.PointerEvent<SVGSVGElement>) {
+    const start = pointer.current;
+    if (!start || start.id !== e.pointerId) return;
+    // A tap can place overlapping landmarks. Only a drag grabs a mark.
+    return point(
+      e,
+      Math.hypot(start.x - e.clientX, start.y - e.clientY) < 4
+        ? joint
+        : start.hit,
+    );
   }
   function stop() {
     pointer.current = null;
@@ -86,24 +102,34 @@ export function PhotoFit({
           if (!e.isPrimary || e.button !== 0 || pointer.current !== null)
             return;
           const key = (e.target as SVGElement).dataset.pin;
-          pointer.current = e.pointerId;
+          pointer.current = {
+            id: e.pointerId,
+            x: e.clientX,
+            y: e.clientY,
+            hit: key === undefined ? joint : +key,
+          };
           e.currentTarget.setPointerCapture(e.pointerId);
-          show(point(e, key === undefined ? joint : +key));
+          if (key === undefined) show(point(e, joint));
         }}
         onPointerMove={(e) => {
-          if (e.pointerId === pointer.current && preview)
-            show(point(e, preview.i));
+          const next = dragPoint(e);
+          if (next) show(next);
         }}
         onPointerUp={(e) => {
-          if (e.pointerId !== pointer.current || !preview) return;
-          const next = replace(point(e, preview.i));
+          const pin = dragPoint(e);
+          if (!pin) return;
+          const next = replace(pin);
           set(next);
-          if (preview.i === joint)
+          if (pin.i === joint)
             choose(pinOrder.find((i) => !next.some((p) => p.i === i)) ?? joint);
           stop();
         }}
-        onLostPointerCapture={stop}
-        onPointerCancel={stop}
+        onLostPointerCapture={(e) => {
+          if (e.pointerId === pointer.current?.id) stop();
+        }}
+        onPointerCancel={(e) => {
+          if (e.pointerId === pointer.current?.id) stop();
+        }}
       >
         <image href={imageUrl(assetId)} width={width} height={height} />
         <g stroke="#64e5ff" strokeWidth={2} fill="none" pointerEvents="none">

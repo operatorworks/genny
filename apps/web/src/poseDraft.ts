@@ -19,6 +19,7 @@ import {
   square,
   fitRig,
   fitPins,
+  pinOrder,
   solveLimb,
   skeleton,
   parents,
@@ -175,12 +176,10 @@ export function move(
   if (p.clipped) return { rig, unreachable: true };
   const target = lens.world(p.x + dx, p.y + dy, clamp(p.depth + dz, near, far)),
     delta = sub(target, origin);
-  if (fit && index >= 0) {
+  if (fit && pinOrder.includes(index)) {
     if (norm(delta) < 1e-9) return { rig, unreachable: false };
     const points = skeleton(rig).p;
-    const pins = new Map<number, V>();
-    for (const i of [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, neck])
-      pins.set(i, points[i]);
+    const pins = new Map(points.entries());
     // Keep the last reachable point instead of dragging adjacent landmarks
     // along when one segment runs out of length.
     let lo = 0,
@@ -189,6 +188,12 @@ export function move(
     for (let n = 0; n < 13; n++) {
       const t = n === 0 ? 1 : (lo + hi) / 2;
       pins.set(index, add(origin, mul(delta, t)));
+      if (index === 0) {
+        // The nose locates the head, as it does in the photo overlay.
+        for (let i = 0; i <= 10; i++)
+          pins.set(i, add(points[i], mul(delta, t)));
+        pins.set(neck, add(points[neck], mul(delta, t)));
+      }
       for (const center of [pelvis, chest])
         pins.set(
           center,
