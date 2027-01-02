@@ -1,6 +1,4 @@
 import {
-  base,
-  turbo,
   Directives,
   roles,
   imageIds,
@@ -26,9 +24,7 @@ export type Editing = {
   | { kind: "reroll"; source: string; parent?: string }
 );
 
-export function modelName(model: RecipeDraft["model"]) {
-  return model === turbo ? "Turbo Heretic" : "Qwen Image 2.1";
-}
+export const modelName = "Qwen Image 2.1";
 
 export function generation(
   edit: Editing,
@@ -46,12 +42,6 @@ export function generation(
       p.count === total &&
       (!draft.mapped || p.action === "edit"),
   );
-  const switchToBase =
-    !draft.mapped &&
-    draft.model === turbo &&
-    kind !== "reroll" &&
-    !profile?.available &&
-    profiles.some((p) => p.model === base && p.count === total && p.available);
   function validate() {
     if (kind === "reroll" && !items.some((b) => b.id === edit.source))
       return "Choose a source batch.";
@@ -68,8 +58,6 @@ export function generation(
     if (draft.directives && !Directives.safeParse(draft.directives).success)
       return "Give all four directions distinct text, up to 2048 characters each.";
     if (count > 9) return "Remove references to keep nine or fewer.";
-    if (switchToBase)
-      return "Turbo unavailable for these inputs. Switch to base Qwen to keep your references.";
     if (
       !total &&
       !draft.style &&
@@ -82,7 +70,7 @@ export function generation(
     if (!profile?.available)
       return (
         profile?.reason ??
-        "No qualified profile for these inputs. Change model or reference count."
+        "No qualified profile for these inputs. Change the reference count."
       );
     return "";
   }
@@ -102,7 +90,6 @@ export function generation(
     profile,
     total,
     count,
-    switchToBase,
     locked,
     command: issue ? undefined : command,
   };

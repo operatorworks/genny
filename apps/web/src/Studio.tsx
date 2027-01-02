@@ -595,7 +595,6 @@ function Studio() {
                   }
                 : library
             }
-            profiles={profiles}
             open={() => open({ kind: "references" })}
             field={field}
             back={

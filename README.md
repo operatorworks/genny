@@ -2,11 +2,11 @@
 
 A web-first private image studio for one owner. Combine a main prompt with reusable attributes and reference photos. Generate a grid, then reroll, vary a result or refine it. References guide the model and do not guarantee fidelity.
 
-## Start with Turbo and edit in Qwen
+## Generate and edit with Qwen Image 2.1
 
-During a Turbo evaluation window, choose **Turbo Heretic · Evaluation only**, enter a text prompt without photos and select **Generate 4**. Pick a result and choose **Edit** for a specific change or **Result options → Vary 4** for four alternatives.
+Enter a prompt or attach references and select **Generate 4**. Pick a result and choose **Edit** for a specific change or **Result options → Vary 4** for four alternatives.
 
-Set **Model** to **Qwen Image 2.1** before generating with references. If Turbo is qualified only for generation, the edit will show as unavailable until you switch. For a refinement, enter the change instruction. The selected image becomes the first reference and the original grid stays in Library. **Reroll 4** keeps the original model.
+For a refinement, enter the change instruction. The selected image becomes the first reference and the original grid stays in Library. **Reroll 4** keeps the original model.
 
 ## Use the library in Studio
 
@@ -45,7 +45,7 @@ A character profile copies a character and optional body, hair and outfit select
    - Frame a square in the photo. **Shot** shows the saved composition. In **Inspect**, orbit, pan or zoom to reach joints outside the shot. **Use custom shot** saves the inspection view and hides the photo. **Match photo** restores the last photo crop.
    - Select a joint in **Move** and use **Focus** to find it. Drag a bone to move the whole person. Drag a wrist or ankle to bend its limb, then adjust depth or flip the bend. **Layer nearer** and **Layer farther** adjust depth and scale together to preserve framing. Check overlaps in the preview.
 3. Select a letter and choose a portrait. Swap moves its face, hair, body and outfit directions together. Leave each field empty to preserve that trait. Assignments stay attached when figures cross. Use the main prompt for action and setting.
-4. Choose **Use pose**, then **Review pose**. Inspect the actual prepared composite and prompt and approve both before generating one Turbo Heretic edit. Changes require another review. **Repeat** uses the frozen inputs and seed. **Edit as draft** allows changes. **Compare** links pan and zoom across an adjustable split.
+4. Choose **Use pose**, then **Review pose**. Inspect the actual prepared composite and prompt and approve both before generating one Qwen edit. Changes require another review. **Repeat** uses the frozen inputs and seed. **Edit as draft** allows changes. **Compare** links pan and zoom across an adjustable split.
 5. For joined hands, open **Result options → Refine joined hands**. Review each grip and apply it separately. Each uses one extra edit. Use the mirrored option for standing groups. Download the combined PNG from the original result. The original remains intact.
 
 Hand anatomy, physical contact and identity can drift. Hands resting on shoulders remain a known limitation. Check results individually. See [private trial results](docs/heretic-binding.md).

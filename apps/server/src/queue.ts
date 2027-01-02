@@ -51,8 +51,6 @@ function prepareCrop(
   if (
     profile.action !== "edit" ||
     profile.count !== 1 ||
-    profile.source?.width !== 512 ||
-    profile.source.height !== 512 ||
     profile.settings.width !== 512 ||
     profile.settings.height !== 512
   )
@@ -84,9 +82,8 @@ export class Queue extends Jobs {
     profile: Profile,
     submit?: Submit,
   ): Promise<PreparedRecipe> {
-    const { source, settings } = profile;
+    const { settings } = profile;
     if (
-      !source ||
       profile.count !== 1 ||
       profile.model !== recipe.draft.model ||
       profile.action !== "edit" ||
@@ -104,7 +101,7 @@ export class Queue extends Jobs {
       compilePrompt: () => ReturnType<typeof compile>,
     ): PreparedRecipe => {
       const { board, bytes } = frame;
-      if (board.width !== source.width || board.height !== source.height)
+      if (board.width !== settings.width || board.height !== settings.height)
         throw stale();
       if (bytes.length > Math.min(profile.maxBytes, 32 << 20))
         throw new Problem(
@@ -142,7 +139,7 @@ export class Queue extends Jobs {
       const frame = await renderBoard(
         mapped.scene,
         portrait,
-        source,
+        settings,
         settings.width,
       );
       console.info("pose.frame", {

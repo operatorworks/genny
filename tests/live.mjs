@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { setTimeout as wait } from "node:timers/promises";
 import sharp from "sharp";
-import { base, turbo, imageUrl, Batch } from "@genny/contracts";
+import { base, imageUrl, Batch } from "@genny/contracts";
 const {
   GENNY_ORIGIN: origin,
   GENNY_COOKIE: cookie,
@@ -164,16 +164,7 @@ async function exercise(command) {
   return batch;
 }
 const grid = (draft) => exercise({ kind: "grid", draft });
-if (process.env.GENNY_TURBO === "1") {
-  const enabled = profiles.filter((p) => p.model === turbo && p.available);
-  assert(enabled.length);
-  for (const p of enabled)
-    await grid({
-      ...empty,
-      model: turbo,
-      character: p.count ? [inputs.character[0]] : [],
-    });
-} else {
+{
   for (let count = 0; count <= 10; count++)
     assert(
       profiles.some(

@@ -8,16 +8,17 @@ import {
   realpathSync,
   rmSync,
 } from "node:fs";
-import { turbo } from "@genny/contracts";
+import { base } from "@genny/contracts";
 import { Store } from "../../apps/server/src/store.js";
 import { Queue } from "../../apps/server/src/queue.js";
 import { events } from "../../apps/server/src/events.js";
 import { routes } from "../../apps/server/src/routes.js";
 import { saveAsset } from "../../apps/server/src/assets.js";
-import { EditProfiles, makeConfig } from "../fixtures/profiles.js";
+import { Profiles } from "../../apps/server/src/inference/profiles.js";
+import { makeConfig } from "../fixtures/profiles.js";
 import { scene, portraits, clasp } from "../fixtures/scene.js";
 // @ts-expect-error standalone Node harness
-import { run, score } from "../heretic-binding.mjs";
+import { run, score } from "../pose-binding.mjs";
 // @ts-expect-error shared private journal
 import { read, write } from "../benchmark/protocol.mjs";
 
@@ -35,7 +36,7 @@ async function exerciseTrial(mode: "qualification" | "grip") {
     data = join(root, "data"),
     file = join(root, "fixtures");
   const store = new Store(data),
-    profiles = new EditProfiles(makeConfig(root));
+    profiles = new Profiles(makeConfig(root));
   const queue = new Queue(
     store,
     profiles,
@@ -50,7 +51,7 @@ async function exerciseTrial(mode: "qualification" | "grip") {
     const ids: string[] = [];
     for (const photo of await portraits())
       ids.push((await saveAsset(store, photo, "photo", "character")).id);
-    const p = await profiles.select(turbo, 1),
+    const p = await profiles.select(base, 1),
       editReport = "a".repeat(64);
     const scenes = Array.from({ length: 6 }, (_, i) => {
       const layout = scene(512, 512, i < 3 ? 2 : 3);
@@ -70,7 +71,7 @@ async function exerciseTrial(mode: "qualification" | "grip") {
         command: {
           kind: "grid",
           draft: {
-            model: turbo,
+            model: base,
             character: [],
 
             scene: [],
@@ -99,7 +100,7 @@ async function exerciseTrial(mode: "qualification" | "grip") {
       revision: p.revision,
       settings: p.settings,
       maxBytes: p.maxBytes,
-      source: p.source,
+      source: { width: p.settings.width, height: p.settings.height },
       editReport,
       budgetMs: 60000,
     });

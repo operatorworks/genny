@@ -7,15 +7,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { base, turbo } from "@genny/contracts";
+import { base } from "@genny/contracts";
 import sharp from "sharp";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { makeConfig } from "../fixtures/profiles.js";
 import { digest } from "../../apps/server/src/common.js";
-import {
-  Profiles,
-  checkProjection,
-} from "../../apps/server/src/inference/profiles.js";
+import { Profiles } from "../../apps/server/src/inference/profiles.js";
 import { compile, prepare } from "../../apps/server/src/inference/compile.js";
 import { runJob } from "../../apps/server/src/inference/spark.js";
 
@@ -46,8 +43,10 @@ it("discovers only qualified actions, masks private configuration and routes by 
   await expect(profiles.select(base, 11)).rejects.toMatchObject({
     status: 503,
   });
-  await expect(profiles.select(turbo, 2)).rejects.toMatchObject({
-    status: 422,
+  await expect(
+    profiles.select("qwen-image-21-turbo-heretic", 2),
+  ).rejects.toMatchObject({
+    status: 503,
   });
 });
 it("revalidates before launch and rejects unapproved configuration or evidence drift", async () => {
@@ -99,29 +98,20 @@ it("counts UTF-8 bytes, freezes edited directives and rotates the bank on reroll
     "2048 UTF-8 byte limit by " + cost + " bytes",
   );
 });
-it("fits to approved Turbo dimensions before enforcing byte limits", async () => {
-  const p = {
-    ...(await profiles.select(base, 1)),
-    model: turbo as typeof turbo,
-    source: { width: 128, height: 128 },
-  };
+it("preserves valid PNGs and enforces byte limits", async () => {
+  const p = await profiles.select(base, 1);
   const png = await sharp({
     create: { width: 10, height: 5, channels: 3, background: "red" },
   })
     .png()
     .toBuffer();
-  const fitted = await prepare(png, p);
-  expect(await sharp(fitted).metadata()).toMatchObject({
-    width: 128,
-    height: 128,
+  expect(await prepare(png, p)).toEqual(png);
+  await expect(
+    prepare(png, { ...p, maxBytes: png.length - 1 }),
+  ).rejects.toMatchObject({ status: 422 });
+  await expect(prepare(Buffer.from("invalid"), p)).rejects.toMatchObject({
+    status: 422,
   });
-  expect(fitted.length).toBeGreaterThan(png.length);
-  await expect(
-    prepare(png, { ...p, maxBytes: png.length }),
-  ).rejects.toMatchObject({ status: 422 });
-  await expect(
-    prepare(png, { ...p, source: { width: -1, height: 1 } }),
-  ).rejects.toMatchObject({ status: 422 });
 });
 const control = () => ({
   signal: new AbortController().signal,
@@ -176,22 +166,6 @@ it.each([
   ).toBe(expected);
 });
 
-it("checks Turbo dimensions and byte budget against the accepted projection", () => {
-  const source = { width: 640, height: 480 };
-  const report = {
-    control: {
-      model: turbo,
-      operation: "edit",
-      size: 512,
-      frames: [{ length: 37010, dimensions: [640, 480] }],
-    },
-  };
-  expect(checkProjection(report, source, "edit", 512)).toBe(37010);
-  expect(() =>
-    checkProjection(report, { ...source, width: 641 }, "edit", 512),
-  ).toThrow();
-  expect(() => checkProjection(report, undefined, "generate", 512)).toThrow();
-});
 it("does not start if evidence is withdrawn while spooling inputs", async () => {
   const p = await profiles.select(base, 0);
   rmSync(join(root, "1/qualified-images", base + ".json"));

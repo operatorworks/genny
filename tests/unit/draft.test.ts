@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   base,
-  turbo,
   type Asset,
   type SavedPrompt,
   RecipeDraft,
@@ -84,7 +83,7 @@ describe("draft choices", () => {
     const m = scratch();
     const mapped = assign(m, m.scene.figures[0].id, person.id);
     const pose: RecipeDraft = {
-      model: turbo,
+      model: base,
       character: [],
       scene: [],
       savedPromptIds: [],

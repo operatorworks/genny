@@ -6,7 +6,6 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import {
   base,
-  turbo,
   hash,
   id,
   Model,
@@ -30,8 +29,6 @@ const entry = z.strictObject({
   evidence: path,
   evidenceHash: hash,
   size: z.union([z.literal(512), z.literal(1024)]),
-  source: dimensions.optional(),
-  windowEnds: z.iso.datetime().optional(),
 });
 const config = z
   .strictObject({
@@ -42,14 +39,13 @@ const config = z
     pause: path,
     runtime: path,
     requiredMemoryBytes: positive,
-    turboModelRoot: path.optional(),
     visionRoot: path.optional(),
     visionManifestHash: hash.optional(),
-    profiles: z.array(entry).max(13),
+    profiles: z.array(entry).max(11),
   })
   .refine(({ profiles }) => {
-    const edits = profiles.filter((p) => p.model === base && p.count);
-    const generate = profiles.find((p) => p.model === base && !p.count);
+    const edits = profiles.filter((p) => p.count);
+    const generate = profiles.find((p) => !p.count);
     return (
       new Set(profiles.map((p) => p.id)).size === profiles.length &&
       new Set(profiles.map((p) => p.model + p.count)).size ===
@@ -97,7 +93,6 @@ export type Profile = QualifiedProfile & {
   settings: z.infer<typeof Settings>;
   executable: string;
   env: Record<string, string>;
-  source?: z.infer<typeof dimensions>;
   assertCurrent: () => void;
 };
 
@@ -107,70 +102,13 @@ function bytes(file: string) {
   return readFileSync(file);
 }
 
-function checkEvidence(p: Entry, action: "edit" | "generate") {
-  const dir = join(p.state, "qualified-images");
-  if (p.model === base) {
-    if (p.source || digest(bytes(join(dir, base + ".json"))) !== p.evidenceHash)
-      throw Error();
-    return;
-  }
-  const acceptance = JSON.parse(
-    bytes(join(dir, turbo + "-" + action + ".json")).toString(),
-  );
-  const report = bytes(
-    join(p.evidence, id.parse(acceptance.evidence), "cold.json"),
-  );
+function checkEvidence(p: Entry) {
   if (
-    acceptance.accepted !== true ||
-    acceptance.report !== p.evidenceHash ||
-    digest(report) !== p.evidenceHash
+    digest(bytes(join(p.state, "qualified-images", base + ".json"))) !==
+    p.evidenceHash
   )
     throw Error();
-  return checkProjection(
-    JSON.parse(report.toString()),
-    p.source,
-    action,
-    p.size,
-  );
 }
-
-// Spark's describe omits source dimensions. Only the accepted cold report
-// establishes the exact conditioning format for the installed Turbo action.
-export function checkProjection(
-  report: unknown,
-  source: Profile["source"],
-  action: "edit" | "generate",
-  size: number,
-) {
-  const { control } = z
-    .object({
-      control: z.object({
-        model: z.literal(turbo),
-        operation: z.literal(action),
-        size: z.literal(size),
-        frames: z
-          .array(
-            z.object({
-              length: positive.max(8 << 20),
-              dimensions: z.tuple([positive, positive]),
-            }),
-          )
-          .length(action === "edit" ? 1 : 0),
-      }),
-    })
-    .parse(report);
-  const frame = control.frames[0];
-  if (
-    frame
-      ? !source ||
-        frame.dimensions[0] !== source.width ||
-        frame.dimensions[1] !== source.height
-      : source
-  )
-    throw Error();
-  return frame?.length;
-}
-
 async function discover(
   c: Config,
   p: Entry,
@@ -194,26 +132,6 @@ async function discover(
     timeout: 60_000,
     killSignal: "SIGKILL" as const,
   };
-  if (p.model === turbo) {
-    if (
-      p.count > 1 ||
-      !c.turboModelRoot ||
-      !p.windowEnds ||
-      Date.parse(p.windowEnds) <= Date.now()
-    )
-      throw Error();
-    env.OP_TURBO_MODEL_ROOT = c.turboModelRoot;
-    const fence = await execute(
-      "/usr/bin/systemctl",
-      ["show", "ollama.service", "-p", "ActiveState", "-p", "LoadState"],
-      options,
-    );
-    if (
-      fence.stdout.trim().split("\n").sort().join(" ") !==
-      "ActiveState=inactive LoadState=masked"
-    )
-      throw Error();
-  }
   const { stdout } = await execute(c.executable, ["describe"], options);
   const models = inventory
     .parse(JSON.parse(stdout))
@@ -228,7 +146,7 @@ async function discover(
     inputs,
     maxPromptBytes,
   } = desc;
-  const acceptedBytes = assertCurrent();
+  assertCurrent();
   if (
     defaults.width !== p.size ||
     defaults.height !== p.size ||
@@ -242,19 +160,13 @@ async function discover(
       ? !!inputs
       : inputs?.min !== p.count ||
         inputs.max !== p.count ||
-        inputs.maxBytes > 8 << 20 ||
-        inputs.maxBytes !== (p.model === base ? 8 << 20 : acceptedBytes))
+        inputs.maxBytes !== 8 << 20)
   )
     throw Error();
   function assertCurrent() {
-    if (
-      p.model === turbo &&
-      (!p.windowEnds || Date.parse(p.windowEnds) <= Date.now())
-    )
-      throw Error();
     if (digest(bytes(c.executable)) !== c.executableHash) throw Error();
     if (digest(bytes(configFile)) !== configDigest) throw Error();
-    return checkEvidence(p, action);
+    return checkEvidence(p);
   }
   const revision = digest({
     sparkPin,
@@ -275,7 +187,6 @@ async function discover(
     revision,
     available: true,
     assertCurrent,
-    source: p.source,
     executable: c.executable,
     env,
   };
@@ -340,12 +251,7 @@ export class Profiles {
   private resolve(c: Config, p: Entry, force: boolean) {
     const key = p.id;
     const cached = this.cache.get(key);
-    if (
-      !force &&
-      cached &&
-      Date.now() - cached.at < 60_000 &&
-      (!p.windowEnds || Date.parse(p.windowEnds) > Date.now())
-    )
+    if (!force && cached && Date.now() - cached.at < 60_000)
       return cached.profile;
     const profile = discover(c, p, this.file, this.configDigest);
     this.cache.set(key, { at: Date.now(), profile });
@@ -356,7 +262,7 @@ export class Profiles {
     return Promise.all(
       c.profiles.map(async (p) => {
         try {
-          const { env, executable, source, assertCurrent, ...safe } =
+          const { env, executable, assertCurrent, ...safe } =
             await this.resolve(c, p, force);
           return QualifiedProfile.parse(safe);
         } catch {
@@ -366,10 +272,7 @@ export class Profiles {
             count: p.count,
             action: p.count ? "edit" : "generate",
             available: false,
-            reason:
-              p.model === turbo
-                ? "Check Turbo acceptance, evaluation window and text service fence."
-                : "Check Spark installation and qualification.",
+            reason: "Check Spark installation and qualification.",
             maxBytes: 0,
             maxPromptBytes: 2048,
             revision: digest(p),
@@ -379,12 +282,6 @@ export class Profiles {
     );
   }
   async select(model: string, count: number, force = false) {
-    if (model === turbo && count > 1)
-      throw new Problem(
-        422,
-        "turbo_inputs",
-        "Turbo accepts one photo or one parent. Switch to base Qwen for more inputs.",
-      );
     const c = this.read(),
       p = c.profiles.find((e) => e.count === count && e.model === model);
     if (!p) throw unavailable();

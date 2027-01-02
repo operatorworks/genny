@@ -130,7 +130,7 @@ export function HandTools({
       <summary>Refine joined hands</summary>
       <fieldset disabled={busy}>
         <p>
-          Each grip uses one additional Heretic edit. Check the combined image
+          Each grip uses one additional Qwen edit. Check the combined image
           before saving.
         </p>
         <label>

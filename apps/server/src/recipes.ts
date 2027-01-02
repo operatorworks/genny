@@ -1,5 +1,4 @@
 import {
-  turbo,
   roles,
   roleName,
   promptRoles,
@@ -176,7 +175,6 @@ export function resolveRecipe(store: Store, command: Command): Recipe {
   if (command.kind === "refine" && command.region) {
     if (
       !source?.snapshot.draft.mapped ||
-      draft.model !== turbo ||
       roles.some((role) => imageIds(draft, role).length) ||
       inputs[0].asset.width !== 512 ||
       inputs[0].asset.height !== 512

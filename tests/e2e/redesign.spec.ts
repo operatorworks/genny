@@ -1,5 +1,5 @@
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
-import { base, turbo, Batch, type SavedPrompt } from "@genny/contracts";
+import { base, Batch, type SavedPrompt } from "@genny/contracts";
 import sharp from "sharp";
 import { origin } from "../fixtureOrigin.js";
 test.use({ extraHTTPHeaders: { "x-genny-owner": "fixture" } });
@@ -68,19 +68,10 @@ async function upload(p: Page, name: string) {
     .setInputFiles({ name, mimeType: "image/png", buffer });
   await expect(p.locator(".drop img")).toHaveAttribute("alt", name);
 }
-test("stage, keyboard, third result and explicit Turbo edit switch", async ({
+test("stage, keyboard, third result and Qwen edits", async ({
   page,
   request,
 }, info) => {
-  await page.route("**/api/v1/profiles", async (route) => {
-    const rows = await (await route.fetch()).json();
-    await route.fulfill({
-      json: rows.filter(
-        (r: { model: string; count: number }) =>
-          r.model !== turbo || r.count === 0,
-      ),
-    });
-  });
   await page.route("**/api/v1/batches/*", (route) => route.abort());
   await page.route("**/api/v1/batches", (route) =>
     route.request().method() === "GET"
@@ -89,9 +80,7 @@ test("stage, keyboard, third result and explicit Turbo edit switch", async ({
   );
   await page.goto("/#/studio");
   await expect(page.locator(".blank")).toBeVisible();
-  await expect(
-    page.getByLabel("Model").locator("option").first(),
-  ).toBeEnabled();
+  await expect(page.locator(".ready")).toBeVisible();
   await shot(page, info, "empty");
   await page.unroute("**/api/v1/batches/*");
   await page.unroute("**/api/v1/batches");
@@ -114,9 +103,8 @@ test("stage, keyboard, third result and explicit Turbo edit switch", async ({
   await page.setViewportSize(size);
   await expect(page.locator("main button.primary")).toHaveCount(1);
   await prompt(page).fill("Paper lanterns");
-  await page.getByLabel("Model").selectOption(turbo);
   const batch = await generate(page);
-  expect(batch.snapshot.draft.model).toBe(turbo);
+  expect(batch.snapshot.draft.model).toBe(base);
   expect(batch.slots).toHaveLength(4);
   await shot(page, info, "progress");
   await expect(page.locator(".photo")).toHaveCount(4, { timeout: 15000 });
@@ -130,7 +118,6 @@ test("stage, keyboard, third result and explicit Turbo edit switch", async ({
     ratio: 0.99,
   });
   await shot(page, info, "edit");
-  await button(page, "Use Qwen Image 2.1").click();
   await page.getByLabel("Change instruction").fill("Cooler shadows");
   let confirmed = false;
   page.once("dialog", async (d) => {
@@ -186,15 +173,14 @@ test("expired preview, conflict and ambiguous batch replay retain exact intent a
     const rows = await (await route.fetch()).json();
     await route.fulfill({
       json: rows.map((r: { model: string }) =>
-        r.model === turbo && expired
-          ? { ...r, available: false, reason: "Evaluation expired" }
+        r.model === base && expired
+          ? { ...r, available: false, reason: "Profile unavailable" }
           : r,
       ),
     });
   });
   await page.goto("/");
   await prompt(page).fill("Silver birch");
-  await page.getByLabel("Model").selectOption(turbo);
   await page.getByText("More", { exact: true }).click();
   await button(page, "Preview prompts").click();
   await expect(page.locator(".prompt-preview")).toBeVisible();
@@ -204,7 +190,7 @@ test("expired preview, conflict and ambiguous batch replay retain exact intent a
   await page.route("**/api/v1/batches", async (route) => {
     const r = route.request();
     if (r.method() !== "POST") return route.continue();
-    expect(r.postDataJSON().command.draft.model).toBe(turbo);
+    expect(r.postDataJSON().command.draft.model).toBe(base);
     if (conflict) {
       conflict = false;
       return route.fulfill({
@@ -224,9 +210,9 @@ test("expired preview, conflict and ambiguous batch replay retain exact intent a
   await expect(prompt(page)).toHaveValue("Bronze birch " + info.project.name);
   expired = true;
   await button(page, "Reload profiles and library").click();
-  await expect(
-    page.getByLabel("Model").locator("option").nth(1),
-  ).toBeDisabled();
+  await expect(page.locator(".unavailable")).toContainText(
+    "Profile unavailable",
+  );
   await expect(button(page, "Generate 4")).toBeDisabled();
   await prompt(page).press("Control+Enter");
   expect(requests).toHaveLength(0);
@@ -250,7 +236,7 @@ test("expired preview, conflict and ambiguous batch replay retain exact intent a
     batches.items.filter(
       (b: Batch) =>
         b.snapshot.draft.freeText === "Bronze birch " + info.project.name &&
-        b.snapshot.draft.model === turbo,
+        b.snapshot.draft.model === base,
     ).length,
   ).toBe(1);
 });

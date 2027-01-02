@@ -4,14 +4,7 @@ import { applyCharacterProfile } from "./draft.js";
 import type { PoseIntent } from "./SavedPoses.js";
 import { PoseEditor } from "./PoseEditor.js";
 import { PoseReview } from "./PoseReview.js";
-import {
-  roles,
-  base,
-  turbo,
-  imageUrl,
-  type RecipeDraft,
-  type QualifiedProfile,
-} from "@genny/contracts";
+import { roles, base, imageUrl, type RecipeDraft } from "@genny/contracts";
 import { useState } from "react";
 import type { Library } from "./ReferenceLibrary.js";
 
@@ -30,7 +23,6 @@ export function Composer({
   update,
   library,
   open,
-  profiles,
   generation,
   reset,
   back,
@@ -48,7 +40,6 @@ export function Composer({
   update: (e: Editing) => void;
   library: Library;
   open: () => void;
-  profiles: QualifiedProfile[];
   generation: Generation;
   field: React.RefObject<HTMLTextAreaElement | null>;
   back?: () => void;
@@ -59,7 +50,6 @@ export function Composer({
     issue,
     profile,
     count,
-    switchToBase,
     locked,
     prepared,
     act,
@@ -169,46 +159,14 @@ export function Composer({
             prompt.
           </small>
         )}
-        <label>
-          Model
-          <select
-            disabled={!!draft.mapped}
-            value={draft.model}
-            onChange={(e) =>
-              change({ model: e.target.value as RecipeDraft["model"] })
-            }
-          >
-            {([base, turbo] as const).map((model) => {
-              const row = profiles.find(
-                (p) => p.model === model && p.count === generation.total,
-              );
-              return (
-                <option key={model} value={model} disabled={!row?.available}>
-                  {modelName(model)}
-                  {model === turbo && " · Evaluation only"}
-                  {!row?.available ? " · Unavailable" : ""}
-                </option>
-              );
-            })}
-          </select>
-        </label>
+        <span aria-label="Model">{modelName}</span>
         <small className={profile?.available ? "ready" : "unavailable"}>
-          {draft.model === turbo && "Evaluation only · "}
           {generation.total} image {generation.total === 1 ? "input" : "inputs"}{" "}
           ·{" "}
           {profile?.available
             ? "● Ready · " + profile.settings?.width + " px"
             : (profile?.reason ?? "Profile unavailable")}
         </small>
-        {switchToBase && !locked && (
-          <button
-            className="switch-model"
-            disabled={busy}
-            onClick={() => change({ model: base })}
-          >
-            Use {modelName(base)}
-          </button>
-        )}
         {kind === "grid" && (
           <div className="row">
             <button onClick={() => setPoseEditor({ kind: "current" })}>
@@ -491,7 +449,7 @@ export function Composer({
               instruction: "",
               overflow: edit.overflow,
               draft: {
-                model: turbo,
+                model: base,
                 character: [],
                 scene: [],
                 savedPromptIds: [],
