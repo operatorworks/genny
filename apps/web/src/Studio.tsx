@@ -46,9 +46,9 @@ const tabs = {
   references: "References",
 };
 type Tab = keyof typeof tabs;
-function currentRoute() {
-  const page = currentPage();
-  const tab = new URLSearchParams(location.hash.split("?")[1]).get("tab");
+function currentRoute(hash = location.hash) {
+  const page = currentPage(hash);
+  const tab = new URLSearchParams(hash.split("?")[1]).get("tab");
   return page === "Library"
     ? {
         page,
@@ -57,11 +57,10 @@ function currentRoute() {
       }
     : { page };
 }
-function currentPage(): StudioMode {
+function currentPage(hash: string): StudioMode {
   return (
-    pages.find(
-      (name) => location.hash.split("?")[0] === "#/" + name.toLowerCase(),
-    ) ?? "Create"
+    pages.find((name) => hash.split("?")[0] === "#/" + name.toLowerCase()) ??
+    "Create"
   );
 }
 
@@ -122,8 +121,8 @@ function Studio() {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0)
       return;
     e.preventDefault();
-    const current = e.currentTarget.getAttribute("aria-current");
-    if (current && !(current === "page" && tab && tab !== "uploads")) return;
+    const target = currentRoute(e.currentTarget.hash);
+    if (target.page === page && target.tab === tab) return;
     if (!canNavigate()) return;
     push(e.currentTarget.hash);
   }
@@ -666,11 +665,17 @@ function Studio() {
               key={tab}
               view={tab}
               items={items}
-              prompts={library.prompts.filter((p) => p.role !== "style")}
+              prompts={
+                tab === "descriptions"
+                  ? library.prompts.filter((p) => p.role !== "style")
+                  : undefined
+              }
               blocked={generation.blocked}
               selection={selection}
               pick={inspect}
-              apply={(p) => apply(p.text, p)}
+              apply={
+                tab === "descriptions" ? (p) => apply(p.text, p) : undefined
+              }
             />
           )}
           {tab === "poses" && (

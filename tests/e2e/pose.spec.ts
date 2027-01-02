@@ -201,6 +201,11 @@ test("Undo and Reset sync the pose photo, warnings and availability", async ({
   await page.route("**/api/v1/pose/extract", async (route) => {
     const { assetId } = route.request().postDataJSON();
     attempts.push(assetId);
+    if (attempts.length === 3)
+      return route.fulfill({
+        status: 503,
+        json: { message: "Replacement failed" },
+      });
     const id = crypto.randomUUID(),
       joints = Array(33).fill(null);
     joints[0] = { x: 0.5, y: 0.4, confidence: 0.95 };
@@ -238,13 +243,16 @@ test("Undo and Reset sync the pose photo, warnings and availability", async ({
   await click(character.name);
   await extract(b);
   await expect(dialog.getByText("Check second photo")).toBeVisible();
+  await click("Extract pose");
+  await expect(dialog.getByText("Replacement failed")).toBeVisible();
+  await expect(dialog.getByText("Check second photo")).toBeVisible();
   await click("Undo");
   await expect(source).toHaveAttribute("data-id", a.id);
   await expect(canvas).toHaveAttribute("href", a.imageUrl);
   await expect(dialog.getByText("Check second photo")).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Use pose" })).toBeEnabled();
   await click("Extract pose");
-  await expect.poll(() => attempts).toEqual([a.id, b.id, a.id]);
+  await expect.poll(() => attempts).toEqual([a.id, b.id, b.id, a.id]);
   await click("Reset");
   await expect(source).toHaveCount(0);
   await expect(canvas).toHaveCount(0);

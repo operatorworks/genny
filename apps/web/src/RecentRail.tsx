@@ -95,7 +95,7 @@ export function RecentRail({
       view === "descriptions" && !p.archived && match(p.name + " " + p.text),
   );
   return (
-    <section className={prompts ? "library" : "recent"}>
+    <section className={view ? "library" : "recent"}>
       <header>
         <h2>
           {view === "descriptions"
@@ -115,7 +115,7 @@ export function RecentRail({
       {!groups.size && !saved?.length && (
         <p>{query ? "No matches" : "No results yet"}</p>
       )}
-      <Timeline controls={!prompts && items.length > 1}>
+      <Timeline controls={!view && items.length > 1}>
         {!!saved?.length && (
           <section>
             <h3>Saved descriptions</h3>
@@ -139,7 +139,7 @@ export function RecentRail({
             <h3>{day}</h3>
             <div className="gallery">
               {rows.flatMap((b) =>
-                (prompts
+                (view
                   ? b.slots
                   : [b.slots.find((s) => s.outputId) ?? b.slots[0]]
                 ).map((s) => (
@@ -148,7 +148,7 @@ export function RecentRail({
                     className="history"
                     aria-pressed={
                       b.id === selection?.batchId &&
-                      (!prompts || s.index === selection.index)
+                      (!view || s.index === selection.index)
                     }
                     aria-label={
                       "Batch " + b.id.slice(0, 8) + " · result " + (s.index + 1)
@@ -160,7 +160,7 @@ export function RecentRail({
                     )}
                     <small>
                       {s.outputId ? b.status : s.attempts.at(-1)?.state} ·{" "}
-                      {prompts ? s.index + 1 : b.slots.length}
+                      {view ? s.index + 1 : b.slots.length}
                     </small>
                   </button>
                 )),

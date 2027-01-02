@@ -31,7 +31,7 @@ import {
   type Page,
 } from "@genny/contracts";
 import { insertAsset } from "./assets.js";
-import { digest, Problem } from "./common.js";
+import { digest, Problem, requireActive } from "./common.js";
 
 type Library = {
   assets: Asset;
@@ -211,12 +211,7 @@ export class Store {
     const { origin } = scene;
     if (origin.kind !== "photo") return;
     const { asset, hash } = this.input(origin.assetId);
-    if (asset.archived)
-      throw new Problem(
-        409,
-        "archived",
-        "Restore or remove the archived selection.",
-      );
+    requireActive(asset);
     if (
       asset.role !== "pose" ||
       hash !== origin.hash ||

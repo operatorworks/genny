@@ -383,10 +383,6 @@ export function ReferenceLibrary({
               actions={{
                 ...actions,
                 prepare,
-                pose: (asset) => {
-                  canLeave.current = null;
-                  actions.pose(asset);
-                },
               }}
               launch={(asset, name) => {
                 if (asset.role === "character")
@@ -395,10 +391,7 @@ export function ReferenceLibrary({
                     name,
                     request: (profile?.request ?? 0) + 1,
                   });
-                else {
-                  canLeave.current = null;
-                  describe(asset.id, "general");
-                }
+                else describe(asset.id, "general");
               }}
             />
           </fieldset>

@@ -13,7 +13,7 @@ import {
   type RecipeSnapshot,
   type SavedPrompt,
 } from "@genny/contracts";
-import { Problem } from "./common.js";
+import { Problem, requireActive } from "./common.js";
 import type { Store } from "./store.js";
 
 type RecipeInfo = {
@@ -59,15 +59,6 @@ const instructions = {
   object: "Borrow only the object from",
   output: "Start with and preserve unchanged details from",
 };
-
-function requireActive(item: Asset | SavedPrompt) {
-  if (item.archived)
-    throw new Problem(
-      409,
-      "archived",
-      "Restore or remove the archived selection.",
-    );
-}
 
 export function resolveRecipe(store: Store, command: Command): Recipe {
   if (command.kind === "reroll") {

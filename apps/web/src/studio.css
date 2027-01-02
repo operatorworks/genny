@@ -1170,7 +1170,7 @@ aside label[for="main-prompt"] {
   color: var(--accent);
 }
 .uploads .results {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
 }
 .uploads .row {
   flex-wrap: wrap;
@@ -1232,12 +1232,6 @@ aside label[for="main-prompt"] {
 }
 .uploads [hidden] {
   display: none;
-}
-.uploads > button {
-  justify-self: start;
-}
-.uploads .results {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
 }
 .uploads .results :is(img, svg) {
   width: 100%;

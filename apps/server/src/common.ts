@@ -24,3 +24,12 @@ export function digest(value: unknown) {
       );
   return createHash("sha256").update(data).digest("hex");
 }
+
+export function requireActive(item: { archived: boolean }) {
+  if (item.archived)
+    throw new Problem(
+      409,
+      "archived",
+      "Restore or remove the archived selection.",
+    );
+}

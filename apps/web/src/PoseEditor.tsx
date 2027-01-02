@@ -99,10 +99,11 @@ export function PoseEditor({
   const sources = assets.filter((a) => a.role === "pose" && !a.archived);
   const available = (assetId: string) => sources.some((a) => a.id === assetId);
 
-  const [warning, warn] = useState("");
+  const [sceneWarning, warn] = useState("");
   const [error, report] = useState(""),
     [busy, working] = useState(false),
     [extra, resolve] = useState<Extraction>();
+  const warning = extra ? extra.warnings.join(" ") : sceneWarning;
   const flush = useRef<Flush>(null);
   const [objectId, pickObject] = useState(""),
     [objectError, objectReport] = useState("");
@@ -147,19 +148,15 @@ export function PoseEditor({
   function update(patch: SceneEdit) {
     change({ ...m, scene: editScene(s, patch) });
   }
-  function syncSource(next: PoseDraft) {
-    pickObject("");
-    objectReport("");
-    limit(false);
-
+  function clearFeedback() {
     offer(undefined);
     setRetry(undefined);
     report("");
-    warn("");
     resolve(undefined);
   }
   function replace(next: PoseDraft) {
-    syncSource(next);
+    clearFeedback();
+    warn("");
     select(next.scene.figures[0]?.id ?? "");
     notify("");
     set((h) => transition(h, next));
@@ -181,7 +178,8 @@ export function PoseEditor({
   }
   function undo() {
     const previous = past[past.length - 1];
-    syncSource(previous);
+    clearFeedback();
+    warn("");
     select(
       previous.scene.figures.find((x) => x.id === id)?.id ??
         previous.scene.figures[0]?.id ??
@@ -206,16 +204,14 @@ export function PoseEditor({
   async function extract(
     source: Asset | File,
     restoring = false,
-    launch = false,
+    alreadyConfirmed = false,
   ) {
-    if (saving || busy || (!launch && !discard())) return;
+    if (saving || busy || (!alreadyConfirmed && !discard())) return;
     confirmed.current = m;
     const token = ++version.current;
     working(true);
-    report("");
-    offer(undefined);
+    clearFeedback();
     showPicker(false);
-    setRetry(undefined);
     let resolved = false;
     try {
       const asset = await posePhoto(source, restoring);
@@ -236,7 +232,6 @@ export function PoseEditor({
         throw Error("Pose result does not match this photo.");
       if (result.candidates.length > 3) {
         resolve(result);
-        warn(result.warnings.join(" "));
       } else importPhoto(result);
     } catch (e) {
       if (token !== version.current) return;
@@ -273,11 +268,12 @@ export function PoseEditor({
     notify("");
     try {
       const record = await writePose(
-        {
-          ...input.data,
-          ...(current && { revision: current.revision }),
-        },
-        current,
+        current
+          ? {
+              original: current,
+              change: { name: input.data.name, scene: input.data.scene },
+            }
+          : input.data,
       );
       setSaved(record);
       name(record.name);
@@ -476,6 +472,7 @@ export function PoseEditor({
           <button
             onClick={() => {
               version.current++;
+              setRetry(undefined);
               working(false);
             }}
           >
@@ -487,7 +484,7 @@ export function PoseEditor({
       {warning && <p role="status">{warning}</p>}
       {extra && !busy && (
         <div className="row">
-          <button onClick={() => syncSource(m)}>Keep previous pose</button>
+          <button onClick={() => clearFeedback()}>Keep previous pose</button>
           {extra.candidates.map((c, i) => (
             <button
               key={c.id}
